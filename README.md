@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <img src=".github/assets/minnicode.png" alt="MinniCode in a terminal, in auto mode. It was asked to build a budget tracker app with charts. It wrote index.html with 234 lines, ran a check and said the app is built." width="820">
+  <img src=".github/assets/minnicode.png" alt="The MinniCode terminal in auto mode. It was asked to build a budget tracker app with charts. It wrote index.html with 234 lines, ran a check that passed and said the app is built." width="820">
 </p>
 
 <p align="center">If MinniCode helps you, <a href="https://github.com/MinniAI-com/minnicode-cli">star it on GitHub</a>.</p>
