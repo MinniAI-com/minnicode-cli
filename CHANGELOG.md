@@ -6,6 +6,22 @@ date. Newest first. Versions follow `MAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
+## 0.25.1 (2026-12-24)
+
+- An MCP server from your own settings now starts as the one you named, not a copy the project
+  ships, when its command is `uv run`, `pipx run`, `pnpm dlx`, `yarn dlx` or a shell line
+  (`sh -c "npx ..."`). When MinniCode cannot be sure of that, the server does not start and
+  MinniCode says what to change. 0.24.0 did the same for `npx`, `bunx` and `python -m`.
+- Auto mode asks before it changes your computer's own Python:
+  - an install forced past that Python's guard (`--break-system-packages` with pip or uv, or the
+    same setting as a variable)
+  - an install made there as administrator (`sudo pip install`, `sudo uv pip install --system`)
+  - turning that guard off for good (`pip config set global.break-system-packages true`, or the same
+    setting written into pip's or uv's settings file)
+
+  Say no and MinniCode is told to use a virtual environment in the project instead. An ordinary
+  install still runs without a question.
+
 ## 0.25.0 (2026-12-24)
 
 - MinniCode asks if you want to star it on GitHub: when setup ends, once after your first finished

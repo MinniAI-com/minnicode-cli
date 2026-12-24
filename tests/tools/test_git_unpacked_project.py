@@ -2,6 +2,7 @@
 submodule in it with another. Opening it, and every question MinniCode asks git before the person
 has approved anything, starts no program that either names. Each program here only writes a file."""
 
+import ast
 import subprocess
 import sys
 from pathlib import Path
@@ -147,6 +148,16 @@ def _missing(what):
     return build
 
 
+def lose(repo: Path, what: str, outside: Path, monkeypatch) -> Path:
+    """Remove one object from `repo`, whose settings name a program to fetch it with. The path
+    that program writes when it runs."""
+    monkeypatch.setenv("NVIDIA_API_KEY", FAKE_KEY)
+    program, marker = _program(outside)
+    _missing(what)(repo, program)
+    marker.unlink(missing_ok=True)
+    return marker
+
+
 ROUTES = [
     _filter_in_a_submodule,
     _filter_two_submodules_down,
@@ -167,6 +178,7 @@ ROUTES = [
 BEFORE_AN_ANSWER = [
     git.git_status,
     git.git_diff,
+    lambda root: git.read_blob(root, "HEAD", "f.txt"),
     git._current_branch,
     git.toplevel,
     lineage.last_commit,
@@ -268,3 +280,64 @@ def test_the_git_that_gh_starts_gets_the_same_settings(monkeypatch):
     }
     assert pairs["alias.mine"] == "status" and pairs["core.fsmonitor"] == "false"
     assert pairs["core.hooksPath"] == git._hooks_off()
+
+
+# The only places that start git themselves, by the function they are in. Outside tools/git.py each
+# runs it where no project's settings are read: a repository made a moment before, or the person's
+# own settings.
+STARTS_GIT = {
+    ("tools/git.py", "clone_safely"),
+    ("tools/git.py", "_stays_local"),
+    ("tools/git.py", "_start_git"),
+    ("workspace/__init__.py", "_git_init"),
+    ("workspace/__init__.py", "_first_commit"),
+    ("safety/child_rules.py", "_safe_gitconfig"),
+}
+
+
+def _starts_git(node) -> bool:
+    """A command line written as a list that starts with git, or a string handed to a shell."""
+    if isinstance(node, ast.List) and node.elts:
+        first = node.elts[0]
+        if isinstance(first, ast.Call) and first.args:  # [shutil.which("git"), ...]
+            first = first.args[0]
+        return isinstance(first, ast.Constant) and first.value in ("git", "git.exe")
+    if isinstance(node, ast.Call) and node.args and isinstance(node.func, ast.Attribute):
+        first = node.args[0]
+        starts = node.func.attr in ("run", "Popen", "call", "check_call", "check_output", "system")
+        return starts and isinstance(first, ast.Constant) and str(first.value).startswith("git ")
+    return False
+
+
+def _git_starters(source: str) -> set:
+    found = set()
+
+    def walk(node, function):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            function = node.name
+        if _starts_git(node):
+            found.add(function)
+        for child in ast.iter_child_nodes(node):
+            walk(child, function)
+
+    walk(ast.parse(source), "")
+    return found
+
+
+def test_every_other_git_call_goes_through_the_checked_one():
+    """A new one: use git._run_git, or git.read_blob for a file's bytes."""
+    src = Path(git.__file__).parents[2]
+    found = set()
+    for path in src.glob("minni*/**/*.py"):
+        name = path.relative_to(src).as_posix().partition("/")[2]
+        found |= {(name, f) for f in _git_starters(path.read_text(encoding="utf-8"))}
+    assert found == STARTS_GIT
+
+
+def test_a_direct_git_call_is_seen():
+    for line in (
+        "subprocess.run(['git', *flags] + ['cat-file'])",
+        "subprocess.Popen([shutil.which('git'), 'log'])",
+        "subprocess.run('git status', shell=True)",
+    ):
+        assert _git_starters(f"def f():\n    {line}\n") == {"f"}, line

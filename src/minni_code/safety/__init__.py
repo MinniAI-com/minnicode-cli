@@ -271,9 +271,13 @@ def _startup_why(place: str) -> str:
 
 def always_asks(tool_name: str, args, root: str = None) -> bool:
     """A call 'a' never covers although its tool is in _AUTO_APPROVABLE: a file that runs code
-    later (startup_file), and a user-scope save_memory, which is loaded into every project's
-    system prompt from then on, so each one is shown and asked, even after 'a'."""
-    if startup_file(tool_name, args, root):
+    later (startup_file), a setting that turns off the system Python's guard (forced_install),
+    and a user-scope save_memory, which is loaded into every project's system prompt from then
+    on, so each one is shown and asked, even after 'a'. In a branch task, a write to the main
+    folder outside the task's worktree (task_main_folder)."""
+    if startup_file(tool_name, args, root) or forced_install(tool_name, args):
+        return True
+    if task_main_folder(root, tool_name, args):
         return True
     if tool_name != "save_memory" or not isinstance(args, dict):
         return False
@@ -372,9 +376,9 @@ def not_from_user(auto, kind: str = "") -> Optional[str]:
     return None
 
 
-# Auto mode (/auto, --auto) runs every tool unasked except a pull request or a merge, so it
-# does not ask for pushes, MCP calls or paths outside the folder. Refused folders and secret
-# files stay refused.
+# Auto mode (/auto, --auto) runs every tool unasked except a pull request, a merge and the few
+# risky steps auto_mode_asks names, so it does not ask for pushes, MCP calls or paths outside the
+# folder. Refused folders and secret files stay refused.
 AUTO_MODE_ASKS = {"pr_create"}
 
 
@@ -451,12 +455,153 @@ def leaves_root(root: str, tool_name: str, args) -> bool:
     for p in paths:
         if not _inside(root, os.path.join(root, os.path.expanduser(str(p)))):
             return True
+    if tool_name == "run_tests":
+        # Safe elsewhere (it runs only the project's own test command or a saved rule), so the
+        # agent sends it here only in a branch task, and asks when this is not None.
+        return _shell_main_folder(root, test_command_of(args), root)
     if tool_name == "run_shell":
         cwd = os.path.join(root, os.path.expanduser(str(args.get("cwd") or ".")))
         if not _inside(root, cwd):
             return True
         return _command_leaves_root(root, str(args.get("command") or ""), cwd)
     return False
+
+
+# A "New task on a branch" works in a worktree inside the main checkout
+# (<top>/.minnicode/worktrees/<name>), so the main folder is one trimmed path away. A call that
+# lands there asks every time, with a warning: no standing yes covers it (confirm_action).
+_MAIN_FOLDER_TOOLS = _WRITES | {"delete_file"}
+
+
+def _linked(path: str) -> bool:
+    """A bare name in a command that is a link or a junction: it may lead out of the folder."""
+    try:
+        isjunction = getattr(os.path, "isjunction", None)  # Python 3.12 and later
+        return os.path.islink(path) or bool(isjunction and isjunction(path))
+    except (OSError, ValueError):
+        return False
+
+
+def _shell_main_folder(root: str, command: str, cwd: str) -> Optional[str]:
+    """The main checkout when a branch task's command text names a path in it: the folder's
+    own text (quoted paths with spaces included), a path token (a relative one with `..`, and a
+    link or junction in the task's folder that leads there, by its real path), or a cd into it.
+    Judged on the text before the command runs, so a path the command works out only when it
+    runs is not seen: an environment variable, inline code (python -c, node -e), or a script or
+    program that writes somewhere else."""
+    from minni_code.workspace import worktrees
+
+    top = worktrees.main_checkout(root)
+    if not top or not command:
+        return None
+    own = os.path.realpath(root)
+
+    def flat(text: str) -> str:
+        return os.path.normcase(text.replace("/", os.sep).replace("\\", os.sep))
+
+    text, top_text, own_text = flat(command), flat(top), flat(own)
+    at = text.find(top_text)
+    while at != -1:
+        rest = text[at:]
+        nxt = rest[len(top_text) : len(top_text) + 1]
+        if nxt in ("", os.sep, '"', "'", " ", ";", "&", "|", ">", "<", ")") and not (
+            rest.startswith(own_text)
+            and rest[len(own_text) : len(own_text) + 1] in ("", os.sep, '"', "'", " ")
+        ):
+            return top
+        at = text.find(top_text, at + 1)
+    here = cwd
+    for segment in _SEGMENTS.split(command):
+        program = _program(segment)
+        name = program.replace("\\", "/").rsplit("/", 1)[-1].lower()
+        name = name[:-4] if name.endswith(".exe") else name
+        tokens = [t for t in _SPLIT.split(segment.strip()) if t]
+        if name in _CD:
+            rest = [t for t in tokens[1:] if t.lower() not in ("/d", "-path", "-literalpath")]
+            if rest:
+                here = os.path.join(here, rest[0])
+                if worktrees.in_main_checkout(root, here):
+                    return top
+            continue
+        for i, token in enumerate(tokens):
+            if i == 0 and os.path.isabs(token) and os.path.isfile(token):
+                continue
+            if token.startswith("-") or "://" in token:
+                continue
+            if os.name == "nt" and _WIN_SWITCH.match(token):
+                continue
+            target = token.split("::", 1)[0]
+            full = os.path.join(here, target)
+            if not ("/" in token or "\\" in token or token.strip(".") == "") and not _linked(full):
+                continue
+            if worktrees.in_main_checkout(root, full):
+                return top
+    return None
+
+
+def task_main_folder(root: str, tool_name: str, args) -> Optional[str]:
+    """The main checkout when this call, in a branch task's worktree, changes something in the
+    main folder outside the task's own folder, else None. A file write or delete by its paths;
+    run_shell by its cwd and command text (_shell_main_folder). None outside a branch task, so a
+    normal session and a fleet agent are judged as before. Paths are judged by their real path, so
+    a different letter case on Windows, a `..` or a link inside the task's folder does not hide
+    the main folder. Not seen: a path a command works out only when it runs
+    (_shell_main_folder), and what an MCP server's own tool does with its arguments, which the
+    engine cannot read as paths (mcp_call asks by its own rules). A worktree shares the main
+    repository's .git, so a plain git command in the task's folder (a commit, `git config`)
+    writes into the main repository's .git and is not treated as the main folder."""
+    from minni_code.workspace import worktrees
+
+    if not isinstance(args, dict):
+        return None
+    root = root or os.getcwd()
+    if not worktrees.main_checkout(root):
+        return None
+    if tool_name in _MAIN_FOLDER_TOOLS:
+        paths = [args.get(k) for k in _PATH_ARGS if args.get(k)]
+        edits = args.get("edits")
+        for edit in edits if isinstance(edits, list) else []:
+            if isinstance(edit, dict) and edit.get("path"):
+                paths.append(edit["path"])
+        for path in paths:
+            top = worktrees.in_main_checkout(root, str(path))
+            if top:
+                return top
+        return None
+    if tool_name == "run_tests":
+        # Safe elsewhere (it runs only the project's own test command or a saved rule), so the
+        # agent sends it here only in a branch task, and asks when this is not None.
+        return _shell_main_folder(root, test_command_of(args), root)
+    if tool_name == "run_shell":
+        cwd = os.path.join(root, os.path.expanduser(str(args.get("cwd") or ".")))
+        top = worktrees.in_main_checkout(root, cwd)
+        if top:
+            return top
+        return _shell_main_folder(root, str(args.get("command") or ""), cwd)
+    return None
+
+
+def test_command_of(args) -> str:
+    """The command run_tests would run: the one given, else the project's test command, with
+    the paths it was given."""
+    from minni_code.tools import testing
+
+    if not isinstance(args, dict):
+        return ""
+    command = str(args.get("command") or "").strip() or (testing._TEST_COMMAND or "")
+    paths = args.get("paths")
+    if isinstance(paths, list) and paths:
+        command += " " + " ".join(str(p) for p in paths)
+    return command
+
+
+def main_folder_note(tool_name: str, top: str) -> str:
+    """The dim line confirm_action prints before it asks."""
+    reach = "may reach" if tool_name in ("run_shell", "run_tests") else "is in"
+    return (
+        f"(this {reach} the main folder {clean(top)}, outside this task's branch folder: "
+        "it asks every time)"
+    )
 
 
 # Shell commands careful_mode_asks names (auto mode does not use them). A publish asks by any
@@ -497,6 +642,60 @@ _INLINE_CODE = re.compile(
     r"\b[^&|;\n]*?\s(?:-c|-e|-r|-command|-encodedcommand)(?=[\s\"']|$)",
     re.IGNORECASE,
 )
+
+
+# A pip or uv command told to override the system Python's own guard (PEP 668): the flag, cut
+# short too (pip takes any clear start of an option), or the same setting as a variable. Both are
+# looked for anywhere in the text, so a chain, `sh -c` and sudo hide neither.
+_PIP = re.compile(
+    r"(?:^|[^\w.-]|-m)pip(?:3(?:\.\d+)?)?(?:\.exe)?(?![\w.-])",
+    re.IGNORECASE,
+)
+_FORCE_FLAG = re.compile(
+    r"(?<![\w-])(?:"
+    + "|".join("--break-system-packages"[:n] for n in range(len("--break-system-packages"), 2, -1))
+    + r")(?![\w-])"
+)
+_FORCE_SETTING = re.compile(
+    r"\b(?:PIP|UV)_BREAK_SYSTEM_PACKAGES[\"'}]*(?:\s*[=,]\s*|\s+)[\"']?(?:(?:1|true|t|yes|y|on)\b|\$)",
+    re.IGNORECASE,
+)
+FORCED_INSTALL_QUESTION = (
+    "Do you want to run this? It installs into the system's Python, or turns off the guard that "
+    "protects it, and can break other programs. The safe way: say no, and MinniCode installs into "
+    "a virtual environment in the project."
+)
+FORCED_INSTALL_DECLINED = (
+    "User declined to run this action: it installs into the system's Python, or turns off the "
+    "guard that protects it. Do not try another flag, setting, installer or sudo to get past that. "
+    "Make a virtual environment in the project (python3 -m venv .venv) and install "
+    "there with that environment's own Python "
+    "(.venv/bin/python -m pip install ..., or .venv\\Scripts\\python on Windows)."
+)
+
+
+def forced_install(tool_name: str, args) -> bool:
+    """Whether a call makes pip or uv install into the system's Python over its guard or as
+    administrator, or turns that guard off for good (system_python): a command, or a file tool
+    that writes the setting into pip's or uv's own settings file."""
+    from minni_code.safety import system_python
+
+    if tool_name in _EDITS and isinstance(args, dict):
+        edits = args.get("edits")
+        return any(
+            system_python.saves_setting(e.get("path"), e.get("content") or e.get("new_text"))
+            for e in (args, *(edits if isinstance(edits, list) else []))
+            if isinstance(e, dict)
+        )
+    if tool_name not in ("run_shell", "run_tests") or not isinstance(args, dict):
+        return False
+    command = str(args.get("command") or "")
+    if tool_name == "run_tests":
+        command = test_command_of(args)
+    return any(
+        _FORCE_SETTING.search(t) or (_PIP.search(t) and _FORCE_FLAG.search(t))
+        for t in (command, shell_flatten(command))
+    ) or system_python.command_reaches(command)
 
 
 # Shell commands that destroy work: recursive deletes, discarding uncommitted changes or
@@ -614,7 +813,8 @@ def chrome_always_asks(tool_name: str, args) -> Optional[str]:
 def auto_mode_asks(root: str, tool_name: str, args, guard: bool = False) -> Optional[str]:
     """Why auto mode asks for this call anyway, or None when it may run unasked: a pull
     request or a merge, a git pull, page JavaScript or an upload in the terminal's Chrome
-    (JavaScript on a local page runs unasked), and with `guard` (auto_mode_guard) a shell
+    (JavaScript on a local page runs unasked), an install into the system's Python or its
+    guard turned off (forced_install), and with `guard` (auto_mode_guard) a shell
     command that destroys work."""
     if tool_name in AUTO_MODE_ASKS:
         return "a pull request always asks"
@@ -639,6 +839,8 @@ def auto_mode_asks(root: str, tool_name: str, args, guard: bool = False) -> Opti
     startup = startup_file(tool_name, args, root)
     if startup:
         return _startup_why(startup)
+    if forced_install(tool_name, args):
+        return "this installs into the system's Python or turns off its guard"
     if tool_name == "run_shell" and isinstance(args, dict):
         command = str(args.get("command") or "")
         # As written and as the shell reads it, so `g^h pr merge` and `gi^t merge` are caught.
@@ -822,6 +1024,8 @@ def rule_covers(command: str, rules, root: Optional[str] = None) -> bool:
     # main` unasked. Typed in full on the list, it still runs.
     if any(p.search(text) for p in (DESTRUCTIVE, _PUSH_MAIN) for text in (cmd, shell_flatten(cmd))):
         return False
+    if forced_install("run_shell", {"command": cmd}):  # `pip config` never covers its guard
+        return False
     base = root or os.getcwd()
     if _command_leaves_root(base, cmd, base):
         return False
@@ -983,11 +1187,25 @@ _EDITS = {"write_file", "edit_file", "multi_edit", "replace_lines"}
 _MAX_BOX_ROWS = 40
 
 
-def _question(tool_name: str, args: dict, preview: str) -> str:
+MAIN_FOLDER_WARNING = " It is in the main folder, outside this task's branch folder."
+
+
+def _question(tool_name: str, args: dict, preview: str, root: str = None) -> str:
+    """The approval's question. In a branch task, a call that lands in the main folder says so
+    (task_main_folder), in the terminal's box and on Desktop's card alike."""
+    question = _plain_question(tool_name, args, preview)
+    if task_main_folder(root, tool_name, args):
+        question += MAIN_FOLDER_WARNING
+    return question
+
+
+def _plain_question(tool_name: str, args: dict, preview: str) -> str:
     # Model-written: no escape code may reach the terminal through the question line.
     path = reveal_all(str(args.get("path") or ""))
     from minni_code.cli import ui
 
+    if forced_install(tool_name, args):
+        return FORCED_INSTALL_QUESTION
     if ui.creates_file(tool_name, preview):
         return f"Do you want to create {path}?"
     if tool_name in _EDITS:
@@ -1004,16 +1222,18 @@ def _question(tool_name: str, args: dict, preview: str) -> str:
         return "Do you want to remove this GitHub sign-in?"
     if tool_name == "run_shell":
         return "Do you want to run this command?"
+    if tool_name == "run_tests":
+        return f"Do you want to run the tests with {reveal_all(test_command_of(args))}?"
     return "Do you want to proceed?"
 
 
 def print_approval_box(
-    console: Console, tool_name: str, args, preview: str, whole: bool = False
+    console: Console, tool_name: str, args, preview: str, whole: bool = False, root: str = None
 ) -> None:
     """The approval box printed into the transcript: the typed prompt's way (a pipe, a
     script, a test), where nothing can be erased afterwards, and what Show it all prints."""
     console.print()
-    shown = approval_box(console, tool_name, args, preview, whole=whole)
+    shown = approval_box(console, tool_name, args, preview, whole=whole, root=root)
     console.print(shown)
     if shown.cut:
         console.print("[dim]Type v to see it all.[/dim]")
@@ -1036,7 +1256,13 @@ def _ansi(console: Console, renderable) -> str:
 
 
 def approval_box(
-    console: Console, tool_name: str, args, preview: str, max_rows: int = 0, whole: bool = False
+    console: Console,
+    tool_name: str,
+    args,
+    preview: str,
+    max_rows: int = 0,
+    whole: bool = False,
+    root: str = None,
 ):
     """What is about to happen, in a rounded box: the file and its numbered diff, the
     command, or the preview text, then the question. The text is
@@ -1085,7 +1311,9 @@ def approval_box(
         Text("! " + note, style="bold yellow")
         for note in preview_warnings(sanitize(preview), max(20, console.width - 4))
     ]
-    body = Group(*notes, *rows, Text(""), Text(_question(tool_name, args, preview), style="bold"))
+    body = Group(
+        *notes, *rows, Text(""), Text(_question(tool_name, args, preview, root), style="bold")
+    )
     title = _BOX_TITLES.get(tool_name) or ui.tool_label(tool_name, args)
     if ui.creates_file(tool_name, preview):
         title = "Create file"
@@ -1286,7 +1514,7 @@ def _remote_answer(console, auto, tool_name, args, preview, explicit, savable, c
         "label": ui.tool_label(tool_name, args),
         "kind": approval_kind(tool_name),
         "title": title,
-        "question": _question(tool_name, args, preview),
+        "question": _question(tool_name, args, preview, getattr(auto, "root", None)),
         "preview": _remote_preview(preview),
         "diff": _remote_diff(tool_name, args, preview),
         "cwd": cwd,
@@ -1366,6 +1594,10 @@ def confirm_action(
                 console, auto, tool_name, args, preview, explicit, False, command, reader.approve
             )
         return False
+    # A branch task's call into the main folder: no standing yes below covers it.
+    main_folder = task_main_folder(getattr(auto, "root", None), tool_name, args)
+    if main_folder:
+        console.print(f"[dim]{main_folder_note(tool_name, main_folder)}[/dim]")
     if tool_name == "run_shell" and admin_run(args):
         # Admin mode (admin.py): Windows' own prompt is the one approval for an elevated run.
         console.print(
@@ -1391,7 +1623,7 @@ def confirm_action(
         printer = prints_sign_in(str(args.get("command", "")))
     if printer:
         console.print(f"[dim]({printer} can print a saved sign-in: it asks every time)[/dim]")
-    elif getattr(auto, "auto_mode", False):
+    elif getattr(auto, "auto_mode", False) and not main_folder:
         why = auto_mode_asks(
             getattr(auto, "root", None), tool_name, args, getattr(auto, "guard", False)
         )
@@ -1406,7 +1638,7 @@ def confirm_action(
     chrome_why = chrome_always_asks(tool_name, args)
     if chrome_why and not getattr(auto, "auto_mode", False):
         console.print(f"[dim]({chrome_why})[/dim]")
-    every_time = manager or printer or chrome_why
+    every_time = manager or printer or chrome_why or main_folder
     if auto.full_auto and tool_name not in NEVER_AUTO_TOOLS and not every_time:
         console.print(f"[dim](auto-approved by auto_approve_all: {clean(tool_name)})[/dim]")
         return True
@@ -1418,7 +1650,7 @@ def confirm_action(
     ):
         console.print(f"[dim](auto-approved: {clean(tool_name)})[/dim]")
         return True
-    if tool_name == "run_shell" and not manager and not printer:
+    if tool_name == "run_shell" and not manager and not printer and not main_folder:
         command = str(args.get("command", ""))
         if auto.shell:
             console.print(f"[dim](auto-approved by --allow-shell: {clean(command)})[/dim]")
@@ -1441,7 +1673,9 @@ def confirm_action(
     startup = startup_file(tool_name, args, getattr(auto, "root", None))
     if startup and not getattr(auto, "auto_mode", False):
         console.print(f"[dim]({clean(_startup_why(startup))}: it asks)[/dim]")
-    explicit = tool_name in EXPLICIT_YES_TOOLS or bool(startup) or bool(chrome_why)
+    explicit = (
+        tool_name in EXPLICIT_YES_TOOLS or bool(startup) or bool(chrome_why) or bool(main_folder)
+    )
     prompt = EXPLICIT_PROMPT if explicit else PROMPT
     from minni_code.tools.shell import has_shell_operators
 
@@ -1452,10 +1686,12 @@ def confirm_action(
         and not has_shell_operators(command)
         and not manager  # an app change is never an 'always allow' rule
         and not printer
+        and not main_folder  # never an 'always allow' rule into the main folder
         and rule_folder(getattr(auto, "root", None), args.get("cwd"))
     )
     if savable:
         prompt = SHELL_PROMPT
+    root = getattr(auto, "root", None)
     reader = active_reader()
     if getattr(reader, "remote", False) is True:
         # The Desktop app answers: checked
@@ -1469,7 +1705,7 @@ def confirm_action(
         # Claude Code, so the transcript shows the change once, under the tool's own line,
         # and no answered box stays on screen.
         room = max(4, console.size.height - 16)
-        shown = approval_box(console, tool_name, args, preview, room)
+        shown = approval_box(console, tool_name, args, preview, room, root=root)
         picked = _menu_answer(
             console,
             auto,
@@ -1480,14 +1716,18 @@ def confirm_action(
             command,
             _ansi(console, shown),
             (
-                (lambda: print_approval_box(console, tool_name, args, preview, whole=True))
+                (
+                    lambda: print_approval_box(
+                        console, tool_name, args, preview, whole=True, root=root
+                    )
+                )
                 if shown.cut
                 else None
             ),
         )
         if picked is not None:
             return picked
-    print_approval_box(console, tool_name, args, preview)
+    print_approval_box(console, tool_name, args, preview, root=root)
     for _ in range(MAX_RETRIES):
         try:
             raw = ask(console, prompt)
@@ -1496,7 +1736,7 @@ def confirm_action(
             raise SessionQuit() from None
         choice = (raw or "").strip().strip("\r\n").lower()
         if choice == "v":
-            print_approval_box(console, tool_name, args, preview, whole=True)
+            print_approval_box(console, tool_name, args, preview, whole=True, root=root)
             continue
         if choice == "" and explicit:
             return False

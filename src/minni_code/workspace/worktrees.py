@@ -8,8 +8,10 @@ git rules apply as for the agent's own git tools: hooks off, a hostile config re
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
+from typing import Optional
 
 from minni_code.memory.project import WORKTREES_EXCLUDE, update_exclude
 from minni_code.tools.git import _refuse_hostile_config, _run_git
@@ -17,6 +19,9 @@ from minni_code.tools.git import _refuse_hostile_config, _run_git
 WORKTREES = ".minnicode/worktrees"
 BRANCH_PREFIX = "task/"
 _NAME = re.compile(r"[^a-z0-9]+")
+# A fleet agent's folder (fleet-<id>...) or a /spawn run's (r_<id>) under WORKTREES: the same
+# test as engine/sessions._AGENT_FOLDER (a lower layer cannot import it; a test keeps them equal).
+AGENT_FOLDER = re.compile(r"fleet-|r_[a-z0-9]{8}$")
 
 
 class WorktreeError(Exception):
@@ -63,3 +68,51 @@ def create(root: str, name: str) -> tuple[str, str]:
     if made.returncode != 0:
         raise WorktreeError(f"git could not make the worktree: {made.stderr.strip()[:200]}")
     return str(path), branch
+
+
+def main_checkout(root) -> Optional[str]:
+    """The main checkout when `root` is a "New task on a branch" worktree MinniCode made
+    (<top>/.minnicode/worktrees/<name>), else None. A fleet agent's or a /spawn run's folder
+    (AGENT_FOLDER) is not a branch task. Judged on the real path's shape only,
+    with no git run: safety asks it on every tool call."""
+    if not root:
+        return None
+    try:
+        real = os.path.realpath(str(root))
+    except (OSError, ValueError):
+        return None
+    parent = os.path.dirname(real)
+    dot = os.path.dirname(parent)
+    top = os.path.dirname(dot)
+    name = os.path.basename(real)
+    if (
+        not name
+        or top == dot
+        or os.path.normcase(os.path.basename(parent)) != "worktrees"
+        or os.path.normcase(os.path.basename(dot)) != ".minnicode"
+        or AGENT_FOLDER.match(name.lower())
+    ):
+        return None
+    return top
+
+
+def _under(base: str, path: str) -> bool:
+    base = os.path.normcase(base).rstrip(os.sep)
+    path = os.path.normcase(path)
+    return path == base or path.startswith(base + os.sep)
+
+
+def in_main_checkout(root, path) -> Optional[str]:
+    """The main checkout when `path` (relative to `root`) lands in it and not in the task's own
+    worktree `root`, else None; None too when `root` is not a branch task's worktree."""
+    top = main_checkout(root)
+    if not top or not path:
+        return None
+    try:
+        real = os.path.realpath(os.path.join(str(root), os.path.expanduser(str(path))))
+        own = os.path.realpath(str(root))
+    except (OSError, ValueError):
+        return None
+    if _under(top, real) and not _under(own, real):
+        return top
+    return None
