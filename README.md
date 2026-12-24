@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <img src=".github/assets/minnicode.png" alt="MinniCode in a terminal. It was asked to skip hidden files. It read sync.py, shows the one line it wants to change, and asks before it writes." width="820">
+  <img src=".github/assets/minnicode.png" alt="MinniCode in a terminal, in auto mode. It was asked to build a budget tracker app with charts. It wrote index.html with 234 lines, ran a check and said the app is built." width="820">
 </p>
 
 <p align="center">If MinniCode helps you, <a href="https://github.com/MinniAI-com/minnicode-cli">star it on GitHub</a>.</p>
@@ -59,8 +59,10 @@ you want in plain words. It reads your code, makes the changes, runs your tests 
 
 - **You pick the model.** NVIDIA, OpenRouter, Claude on your own Anthropic key, or a model on your
   computer, including free ones. It runs on your own key.
-- **You see every change first.** It asks before each edit and command, and `/undo` takes back the
-  last change. In auto mode it asks only before pull requests, merges and a few risky steps.
+- **It gets on with the work.** In auto mode, the choice Enter picks the first time you start in a
+  folder, it edits files, runs commands and pushes without asking. It stops before pull requests,
+  merges and a few risky steps. Turn it off with `/auto off` and it asks before each edit and
+  command. `/undo` puts back the files it edited in its last turn.
 - **It plans bigger jobs.** `/plan <task>` writes a plan for you to read, and `/go` carries it out.
 - **It keeps memory small.** Our memory layer is built in: a short core loads every turn, and the
   rest only when a task needs it. For Claude Code and Codex, that is
@@ -125,8 +127,8 @@ Type what you want, in plain words, and press Enter:
 add a --dry-run flag to sync.py that prints the plan and writes nothing
 ```
 
-MinniCode reads the files it needs, shows you each change, asks before it writes, runs your tests
-if the project has them, and tells you what it did.
+MinniCode reads the files it needs, makes the change, runs your tests if the project has them, and
+tells you what it did.
 
 ## Update or remove
 
@@ -141,13 +143,13 @@ request. Neither sends anything anywhere.
 
 ## Safety
 
-Reading/searching files/directories and `git status`/`git diff` run automatically. Writing files,
-editing files, running shell commands, git commits, branch creation, and git push always show a
-preview (diff / literal command / branch name / commit list) and ask.
+Reading/searching files/directories and `git status`/`git diff` run automatically. With auto
+mode off, writing files, editing files, running shell commands, git commits, branch creation, and
+git push show a preview (diff / literal command / branch name / commit list) and ask.
 
 **Auto mode** (`/auto`, `--auto`, or `/settings` > Project) goes further: everything runs without
 asking except pull requests, merges and a few risky steps. The refused folders and secret files are
-still out of reach, and the header shows `AUTO` while it is on.
+still out of reach, and the status line shows "auto mode on" while it is on.
 
 The whole safety model, with what it does not cover: [Safety](docs/GUIDE.md#safety). To report a
 security problem, see [SECURITY.md](SECURITY.md).

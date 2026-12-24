@@ -45,7 +45,7 @@ QUESTIONS = [
     # Added after review: a how/what question about a feature finds the guide, not only
     # runbook messages that name it.
     ("how do I turn on auto mode", "guide/in-session-commands/3"),
-    ("what is auto mode", "guide/everyday-use"),
+    ("what is auto mode", "readme/safety"),  # the section that defines it
     # The guide's "Retrying a blocked step" part: /4 since section 17 gained "One window at a
     # time" and the approval paragraphs grew.
     ("how do I retry a failed step", "fleets-guide/17-editing-a-fleet-and-retrying-a-step/4"),
