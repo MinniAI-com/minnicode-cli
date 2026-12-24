@@ -7,6 +7,7 @@ Now the line being typed carries on in the menu and never answers it."""
 
 import io
 
+import pytest
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
 from rich.console import Console
@@ -15,6 +16,14 @@ from minni_code.cli import input as input_mod
 from minni_code.cli.input import InputReader, set_active_reader
 from minni_code.core import interrupt
 from minni_code.safety import AutoApprove, confirm_action
+
+
+@pytest.fixture(autouse=True)
+def _no_active_reader():
+    """These readers' input pipes close with the test: one left active answers the next test's
+    approval with an end of input, which stops it (SessionQuit)."""
+    yield
+    set_active_reader(None)
 
 
 def _reader(tmp_path, pipe):

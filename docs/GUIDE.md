@@ -1256,7 +1256,7 @@ cannot see images gets a description of the picture written by Nemotron 3.5 Supe
 provider and key (NVIDIA or OpenRouter), and MinniCode says on screen each time a picture is sent;
 `stop_background` stops a program you started that way, and MinniCode stops any it left running
 when you `/exit`), `git_commit`, `git_checkout_branch` (from the current commit, or from a named
-`base` branch), `git_push`, `pr_create` all show a preview and ask. With MCP servers connected,
+`base` branch), `git_push`, `pr_create` all show a preview and ask (auto mode runs most of them unasked). With MCP servers connected,
 `mcp_tools` (a server's tool list, no approval) and `mcp_call` (one tool call, a typed `y` every
 time) are added; see MCP servers above. `change_folder` moves the session to another folder (see
 `/cd`): at once when your latest message names that folder, otherwise only after a typed `y`, which
@@ -1287,9 +1287,9 @@ per turn.
 
 ### Safety
 
-Reading/searching files/directories and `git status`/`git diff` run automatically. Writing files,
-editing files, running shell commands, git commits, branch creation, and git push always show a
-preview (diff / literal command / branch name / commit list) and ask. **Enter, `y`, `Y`, `yes`, `Yes`
+Reading/searching files/directories and `git status`/`git diff` run automatically. With auto
+mode off, writing files, editing files, running shell commands, git commits, branch creation, and
+git push show a preview (diff / literal command / branch name / commit list) and ask. **Enter, `y`, `Y`, `yes`, `Yes`
 all approve; `n`/`no` declines; anything else re-asks.** The approval prompt goes through the same
 line editor as the main prompt, so it behaves identically in the exe and from source. `a`
 auto-approves further **file writes/edits/renames and project-scope saved memories only** for the rest of the
@@ -1303,7 +1303,7 @@ started), finished edits and tool results are kept, and you type what to do inst
 course without stopping, type while it works and press Enter: the message shows under the
 spinner and goes in at the model's next step (Backspace edits, Ctrl+U clears; what the turn
 never took comes back in the prompt). The only way to run shell commands unattended is `--allow-shell`,
-which exists for scripted one-shot runs and is ignored interactively. **Auto mode** (`/auto`, `--auto`, or `/settings` > Project) goes further than `a`: everything runs without asking except pull requests, merges and a few risky steps (the `/auto` row above lists them). Pushes, MCP calls and starts, app changes, user-scope memories and most calls outside the folder MinniCode started in run too. The refused folders and secret files are still out of reach; the header shows `AUTO` while it is on.
+which exists for scripted one-shot runs and is ignored interactively. **Auto mode** (`/auto`, `--auto`, or `/settings` > Project) goes further than `a`: everything runs without asking except pull requests, merges and a few risky steps (the `/auto` row above lists them). Pushes, MCP calls and starts, app changes, user-scope memories and most calls outside the folder MinniCode started in run too. The refused folders and secret files are still out of reach; the status line shows "auto mode on" while it is on.
 
 **Things no tool may touch, whatever the model asks.** `.git/` is refused by every file tool: a
 writable `.git/hooks/pre-commit` (or a `.git/config` naming `core.hooksPath` or `core.sshCommand`)
