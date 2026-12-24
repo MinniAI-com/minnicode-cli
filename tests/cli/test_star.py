@@ -5,6 +5,7 @@ import io
 import json
 import re
 import sys
+from types import SimpleNamespace
 
 from rich.console import Console
 
@@ -289,7 +290,10 @@ def test_star_is_in_the_menu_and_help():
 def test_star_opens_the_page_or_prints_its_address_and_counts_as_done(monkeypatch, tmp_path):
     def case(env, platform, browser, opens, words, monkeypatch, tmp_path):
         opened = _person(monkeypatch, tmp_path, browser)
-        monkeypatch.setattr(star.sys, "platform", platform)
+        # star's own sys: the real one's platform is also the file lock's, which would then look
+        # for fcntl on Windows.
+        here = SimpleNamespace(platform=platform, stdin=sys.stdin, stdout=sys.stdout)
+        monkeypatch.setattr(star, "sys", here)
         monkeypatch.delenv("DISPLAY", raising=False)
         monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
         for name in env:

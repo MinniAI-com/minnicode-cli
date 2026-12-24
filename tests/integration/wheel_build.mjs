@@ -53,7 +53,9 @@ if (!VERSION) {
   process.exit(2);
 }
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "minnicode-wheel-"));
+// The real path: a GitHub Windows runner's temp folder has a short name (RUNNER~1), and the folders
+// Python prints are compared with this one.
+const tmp = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), "minnicode-wheel-"));
 
 // setuptools builds in <repo>/build by default and packs whatever an earlier build left there, so
 // a file since moved out of the open package would be back in the wheel. Build in the scratch folder.
