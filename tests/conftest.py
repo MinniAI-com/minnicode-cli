@@ -224,6 +224,18 @@ def no_leftover_typing():
 
 
 @pytest.fixture(autouse=True)
+def no_reader_left_active():
+    """The session's line reader (input.set_active_reader) is module state, and it answers every
+    approval while it is set. One left by a test, or by a session a test started, must never
+    answer the next test's."""
+    from minni_code.cli.input import set_active_reader
+
+    set_active_reader(None)
+    yield
+    set_active_reader(None)
+
+
+@pytest.fixture(autouse=True)
 def no_leftover_editor_state():
     """The unsaved-files list (fs._UNSAVED) and the editor's Problems check
     (agent.PROBLEMS_CHECK) are module state set by `minnicode serve`; a test that set them,
@@ -248,10 +260,12 @@ def isolated_home(monkeypatch, tmp_path_factory):
 def fresh_state():
     """The module state the autouse fixtures clear before a test; tests.cases runs it before
     every row of a folded table too, so a row starts as a test did."""
+    from minni_code.cli.input import set_active_reader
     from minni_code.core import interrupt, keys
     from minni_code.engine import agent
     from minni_code.tools import fs
 
+    set_active_reader(None)
     keys._READ.clear()
     keys._SAID.clear()
     keys.UNREAD.clear()
