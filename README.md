@@ -52,10 +52,11 @@ anything else installed first.
 ([What the install does](docs/GUIDE.md#install-update-and-uninstall-in-detail).)
 To run it from this code instead, see [Running from source](docs/GUIDE.md#running-from-source-developers).
 
-## What it does
+## An open source coding agent for your terminal
 
-MinniCode is a coding assistant that works in your terminal, like Claude Code. You tell it what
-you want in plain words. It reads your code, makes the changes, runs your tests and uses git.
+MinniCode is our own low-cost, open-model coding agent, open source under the MIT License. It
+works in your terminal, like Claude Code. You tell it what you want in plain words. It reads your
+code, makes the changes, runs your tests and uses git.
 
 - **You pick the model.** NVIDIA, OpenRouter, Claude on your own Anthropic key, or a model on your
   computer, including free ones. It runs on your own key.
@@ -68,7 +69,8 @@ you want in plain words. It reads your code, makes the changes, runs your tests 
   rest only when a task needs it. For Claude Code and Codex, that is
   [MinniMemoryMCP](https://minniai.com/minnimemorymcp).
 - **It connects to your tools.** GitHub, MCP servers, and your own [skills](docs/SKILLS.md).
-- **Your model keys stay on your computer.** Minni never sees them. Here is
+- **Your model keys stay on your computer.** They are saved in your system's credential store and
+  sent only to the service they belong to. Minni never sees them. Here is
   [everything MinniCode sends](#what-minnicode-sends).
 
 ## Start a project
@@ -93,7 +95,7 @@ way. A run with `-p` on your own key needs no account.
 
 More on each way to sign in: [Signing in](docs/GUIDE.md#signing-in).
 
-## Choose a model
+## Choose a model: NVIDIA, OpenRouter, Claude or Ollama
 
 The first time, MinniCode opens its **Models** screen: each way to reach a model with its status.
 Set one up, then **Start MinniCode**. Later, `/models` (or `/settings`, **Models**) opens it again.
@@ -115,9 +117,6 @@ or create a free account, create a key and paste it into MinniCode.
 
 With both keys, NVIDIA goes first and OpenRouter takes over when NVIDIA is busy. The first option
 you set up is what sessions start on; the screen's **Start on** row changes it.
-
-**Your keys stay on your computer.** They are saved in your system's credential store and sent
-only to the service they belong to. Minni never sees them.
 
 ## Ask for something
 
@@ -176,6 +175,39 @@ security problem, see [SECURITY.md](SECURITY.md).
 - Commands and tools you approve, such as a `git push` or an MCP server you added, reach wherever
   they point.
 
+## Common questions
+
+### Is MinniCode open source?
+
+Yes. The MinniCode terminal agent is open source under the MIT License, and
+[the code is on GitHub](https://github.com/MinniAI-com/minnicode-cli). MinniCode Desktop, which is
+in development, and MinniCode Pro, our paid plan, are not part of it. To see what other agents'
+licenses allow, read
+[open source coding agents compared](https://minniai.com/learn/open-source-coding-agents).
+
+### Which models does it run?
+
+Any model from NVIDIA or OpenRouter on your own key, free ones included. Claude on your own
+Anthropic API key. A local model through Ollama or LM Studio, or any OpenAI-compatible endpoint.
+
+### Can it run on a local model?
+
+Yes, with no key and no account with a model provider. MinniCode can set up Ollama for you, and it
+works offline once the model is on your computer. The steps are in
+[an open source coding agent on a local model](https://minniai.com/learn/open-source-coding-agent-local-model).
+
+### How is it different from Claude Code and OpenCode?
+
+Claude Code is Anthropic's agent and is not open source. MinniCode is, and it runs on the model you
+pick. OpenCode is also open source under the MIT License and runs the model you pick. It has
+desktop and phone apps today, and it can start with no key. MinniCode works in the terminal, sends
+a small memory each turn and stops before pull requests and merges. Side by side:
+[MinniCode vs OpenCode](https://minniai.com/learn/minnicode-vs-opencode).
+
+### Is MinniCode the same as MiniCode?
+
+No. They are two different projects. MinniCode has two n's and is made by Minni AI.
+
 ## Read more
 
 | Where | What is in it |
@@ -184,7 +216,7 @@ security problem, see [SECURITY.md](SECURITY.md).
 | [Support](docs/SUPPORT.md) | every message MinniCode shows when something goes wrong, and its fix |
 | [Models on your computer](docs/LOCAL_MODELS.md) | setting up Ollama, LM Studio and others |
 | [Skills](docs/SKILLS.md) | writing your own steps and using them by name |
-| [Changelog](CHANGELOG.md) | what changed in each release |
+| [Changelog](CHANGELOG.md) | what changed in each release, also [on our website](https://minniai.com/minnicode/changelog) |
 
 ## Contributing
 
