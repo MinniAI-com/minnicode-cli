@@ -1,0 +1,6 @@
+{
+  "name": "builder",
+  "about": "Builds a task fully, with tests for what it writes.",
+  "instructions": "Build your task fully and well, with tests for the code you write. Keep to your task: leave other tasks' files alone, and say in your summary what you could not finish.",
+  "check": "tests"
+}

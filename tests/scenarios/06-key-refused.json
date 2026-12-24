@@ -1,0 +1,49 @@
+{
+  "name": "06-key-refused",
+  "feature": "Key and Claude status",
+  "about": "A key NVIDIA (the stand-in) refuses is not saved, and the user is told.",
+  "steps": [
+    {
+      "open": "add_key",
+      "only": "desktop"
+    },
+    {
+      "pick": "NVIDIA",
+      "only": "desktop"
+    },
+    {
+      "pick": "Paste",
+      "only": "desktop"
+    },
+    {
+      "send": "/settings",
+      "only": "terminal"
+    },
+    {
+      "pick": "Provider",
+      "only": "terminal"
+    },
+    {
+      "pick": "NVIDIA",
+      "only": "terminal"
+    },
+    {
+      "paste": "nvapi-ey_Fake0Key_Fake0Key_Fake0Key_Fake0Key_Fake0Key_Fake0Key_bad9999"
+    },
+    {
+      "close": true
+    }
+  ],
+  "expect": {
+    "keys": {
+      "nvidia_api_key": ""
+    },
+    "key_checks": 1,
+    "says": [
+      "rejected"
+    ],
+    "never_says": [
+      "nvapi-ey_Fake0Key_Fake0Key_Fake0Key_Fake0Key_Fake0Key_Fake0Key_bad9999"
+    ]
+  }
+}

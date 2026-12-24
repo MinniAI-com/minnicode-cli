@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.woff2 binary
+*.exe binary
+*.mp4 binary
+*.jpg binary
+*.vtt text eol=lf
+*.sha256 text eol=lf

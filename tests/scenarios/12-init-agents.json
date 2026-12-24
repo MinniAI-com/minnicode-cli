@@ -1,0 +1,36 @@
+{
+  "name": "12-init-agents",
+  "feature": "/init agents",
+  "about": "The model drafts the repo's AGENTS.md; MinniCode shows it and asks, and the person's yes writes it.",
+  "model": [
+    {
+      "tool": "list_dir",
+      "args": {
+        "path": "."
+      }
+    },
+    {
+      "text": "Here is the draft.\n<<<AGENTS.md\n# demo\n\n## Overview\nA scenario project.\n\n## Commands\n- Test: `python -m pytest`\n>>>"
+    }
+  ],
+  "steps": [
+    {
+      "send": "/init agents"
+    },
+    {
+      "pick": "Yes, write"
+    }
+  ],
+  "expect": {
+    "files": {
+      "AGENTS.md": "# demo\n\n## Overview\nA scenario project.\n\n## Commands\n- Test: `python -m pytest`\n"
+    },
+    "says": [
+      "New AGENTS.md (7 lines)",
+      "Wrote AGENTS.md (7 lines)"
+    ],
+    "never_says": [
+      "AGENTS.md was not written."
+    ]
+  }
+}

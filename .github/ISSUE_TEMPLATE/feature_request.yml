@@ -1,0 +1,44 @@
+name: Feature request
+description: Something MinniCode should do, or do differently.
+title: "(feature) "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tell us the problem first, then the idea. A clear problem often has a better answer than the first one that comes to mind.
+
+        A security problem does not go here. Report it privately: see SECURITY.md.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you were trying to do, and what got in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you would like
+      description: What MinniCode would do. What you would type or click, and what you would see.
+    validations:
+      required: true
+  - type: dropdown
+    id: front_end
+    attributes:
+      label: Where
+      multiple: true
+      options:
+        - The terminal
+        - MinniCode Desktop
+        - All of them
+  - type: textarea
+    id: today
+    attributes:
+      label: What you do today instead
+      description: A workaround, another tool, or nothing.
+  - type: textarea
+    id: safety
+    attributes:
+      label: Does it change what runs without asking?
+      description: |
+        MinniCode asks before a risky action. If your idea would let something run, write or leave the machine without that question, say so here. It can still be a good idea; it just gets a closer look.

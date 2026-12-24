@@ -1,0 +1,74 @@
+name: Bug report
+description: Something MinniCode did wrong, or did not do.
+title: "(bug) "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. A few rules first:
+
+        - **A security problem does not go here.** Report it privately: see SECURITY.md.
+        - **Never paste an API key, token or password.** Check logs and screenshots before you attach them.
+        - `docs/SUPPORT.md` lists each message MinniCode shows, with its cause and fix. Your answer may already be there.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, in your own words. Paste the exact message if there was one.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest set of steps that shows it. What you typed, what you approved.
+      placeholder: |
+        1. Open MinniCode in a folder with ...
+        2. Ask it to ...
+        3. Approve ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The line `minnicode --version` prints, or the version in Desktop's header.
+      placeholder: MinniCode 0.21.0
+    validations:
+      required: true
+  - type: dropdown
+    id: front_end
+    attributes:
+      label: Where
+      options:
+        - The terminal
+        - MinniCode Desktop
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Provider and model
+      description: As the status line shows them, for example NVIDIA and the model's name. Leave empty if it does not matter.
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: |
+        `minnicode diagnose` matches your recent errors against the support runbook, and `minnicode report` writes a file about your install with no keys in it. Read either before you paste it here: this issue is public.

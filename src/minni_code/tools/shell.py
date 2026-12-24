@@ -1,0 +1,2401 @@
+import fnmatch
+import glob
+import itertools
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from typing import Optional
+
+from minni_code.core import interrupt
+from minni_code.tools import ran, wildcards
+from minni_code.tools.fs import (
+    FLEET_STATE,
+    NOISE_DIRS,
+    SECRET_PATTERNS,
+    SYSTEM_FOLDER,
+    ToolError,
+    _resolve,
+    assert_allowed_root,
+    holds_credentials,
+    is_fleet_state_path,
+    is_memory_dir_path,
+    is_secret_path,
+    may_be_code,
+    refused_location,
+    unsafe_name_form,
+    wildcard_location,
+)
+
+MAX_OUTPUT_CHARS = 4000
+DEFAULT_TIMEOUT = 60
+# A test suite or a build can legitimately run for minutes; a model can ask
+# for more time up to this, never unbounded.
+MAX_TIMEOUT = 600
+
+
+# --- Command gate ----------------------------------------------------------
+#
+# The file tools judge a path with _resolve(); a shell command is not, because
+# the shell resolves its own paths. Pinning only the working directory would let
+# `type C:\Users\me\.ssh\id_rsa` walk straight past the checks. This gate refuses a
+# command whose TEXT names a place no tool may touch (fs.refused_location: system
+# and program folders, MinniCode's home and install folder, credential folders), a
+# UNC network path, the registry, `.minni_code`, secrets files, machine-level
+# commands (shutdown, reg, schtasks, diskpart, sudo, package installers), launchers
+# and `-EncodedCommand`, before it runs. %VAR%, $env:VAR, $VAR and ~ are expanded
+# first and judged by where they land. Paths outside the working root are otherwise
+# allowed.
+#
+# What it cannot catch, and does not claim to: a program that computes a path
+# at runtime (`python -c "open(os.environ['USERPROFILE'])"`) is invisible to a
+# text check. This is a guardrail against the escapes a model actually
+# produces, not OS sandboxing; the README says so.
+
+# First word of a command segment (after `&&`, `|`, `;`, newline). Lowercase,
+# `.exe`/path stripped. Windows system tools, POSIX privilege/system tools, and
+# system package managers.
+SYSTEM_COMMANDS = frozenset(
+    {
+        "shutdown",
+        "reboot",
+        "halt",
+        "poweroff",
+        "logoff",
+        "format",
+        "diskpart",
+        "bcdedit",
+        "bootrec",
+        "reg",
+        "regedit",
+        "regini",
+        "schtasks",
+        "sc",
+        "wmic",
+        "runas",
+        "vssadmin",
+        "wevtutil",
+        "netsh",
+        "rundll32",
+        "powercfg",
+        "msiexec",
+        "net",
+        "takeown",
+        "cipher",
+        "mkfs",
+        "fdisk",
+        "dd",
+        "sudo",
+        "su",
+        "doas",
+        "systemctl",
+        "launchctl",
+        "crontab",
+        "mount",
+        "umount",
+        "apt",
+        "apt-get",
+        "yum",
+        "dnf",
+        "pacman",
+        "brew",
+        # Interpreters and downloaders whose whole purpose is to run or fetch
+        # something the command text does not show.
+        "mshta",
+        "wscript",
+        "cscript",
+        "regsvr32",
+        "certutil",
+        "bitsadmin",
+        # macOS, the same reach as the Windows names above: osascript runs
+        # any AppleScript (other apps, keystrokes, an administrator prompt), as wscript does;
+        # security reads the Keychain (MinniCode's own keys among it); defaults writes system
+        # and app settings, as reg does; xattr, spctl and csrutil take down Gatekeeper and SIP;
+        # the rest change disks, power, network, accounts, privacy grants or the system.
+        "osascript",
+        "security",
+        "defaults",
+        "xattr",
+        "spctl",
+        "csrutil",
+        "tccutil",
+        "nvram",
+        "diskutil",
+        "hdiutil",
+        "pmset",
+        "systemsetup",
+        "networksetup",
+        "scutil",
+        "dscl",
+        "kextload",
+        "kmutil",
+        "profiles",
+        "softwareupdate",
+        "installer",
+    }
+)
+
+# Windows app managers: installing and uninstalling apps is allowed, but every command that
+# runs one asks, starts on No and is never approved unseen, not by auto mode, a saved rule,
+# auto_approve_all or --allow-shell (safety.confirm_action). apt, brew and the other system
+# package managers stay in SYSTEM_COMMANDS.
+APP_MANAGERS = frozenset({"winget", "choco", "scoop"})
+_APP_MANAGER = re.compile(r"(?<![\w.-])(winget|choco|scoop)(?:\.exe)?(?![\w.-])", re.IGNORECASE)
+
+
+def flatten(command: str) -> str:
+    """The command as the shell reads its words: cmd drops a `^` escape and joins quoted
+    pieces (`.e^nv`, `".e"nv` and `win^get` are `.env` and `winget` to it); sh does the same
+    with a backslash and both quotes. Every name check runs on this as well as on the text as
+    written, or `type .e^nv` and `win^get` would pass every check."""
+    text = command or ""
+    if os.name == "nt":
+        return text.replace("^", "").replace('"', "")
+    return re.sub(r"[\\\"']", "", text)  # sh: a backslash and both quotes
+
+
+def app_manager(command: str) -> Optional[str]:
+    """The app manager a command runs (winget, choco, scoop), anywhere in its text (a chain, or
+    nested in powershell -c), or None."""
+    m = _APP_MANAGER.search(command or "") or _APP_MANAGER.search(flatten(command))
+    return m.group(1).lower() if m else None
+
+
+# Commands that hand execution to another program or window: the gate can see
+# `start x` but not what `x` then does, and the user approving `start` is not
+# approving whatever it launches.
+# `open` (macOS) and `xdg-open` (Linux) are `start`: they run whatever the file names, a
+# .command or an .app included. A project page still opens, by its bare path with background.
+LAUNCHER_COMMANDS = frozenset(
+    {"start", "explorer", "wt", "conhost", "cmd.exe /c start", "open", "xdg-open"}
+)
+
+# PowerShell cmdlets with the same reach, matched anywhere in the text (they are
+# usually nested inside `powershell -c "..."`).
+_SYSTEM_CMDLETS = re.compile(
+    r"\b(?:Stop-Computer|Restart-Computer|Set-ExecutionPolicy|New-ScheduledTask|"
+    r"Register-ScheduledTask|Set-Service|Stop-Service|Start-Service|Add-LocalGroupMember|"
+    r"New-LocalUser|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty)\b",
+    re.IGNORECASE,
+)
+_REGISTRY = re.compile(r"\bHK(?:LM|CU|CR|U|CC)\b|\bHKEY_", re.IGNORECASE)
+
+# A quoted or bare token that starts an absolute path. Each is resolved and
+# judged by fs.refused_location.
+_ABS_WINDOWS = re.compile(
+    r"\"([A-Za-z]:[\\/][^\"]*)\"|'([A-Za-z]:[\\/][^']*)'|([A-Za-z]:[\\/][^\s\"'&|;<>]*)"
+)
+# What may precede a path token. `(` and `,` are in here because cmd's own
+# syntax puts paths there: without them `for /f %i in (\Windows\win.ini)` walks
+# straight through the gate (the path is real, only the character in front of
+# it is unexpected).
+_B = r"(?:^|(?<=[\s\"'=(,]))"
+
+_ABS_POSIX = re.compile(_B + r"(/[A-Za-z0-9_.+-]+/[^\s\"'&|;<>)]*)")  # /name/rest
+_UNC = re.compile(_B + r"\\\\[^\s\"']+")
+# `\Users\me\x` or `\Windows`: a path from the drive root. Must look like one
+# (a folder name followed by another backslash, or a well-known top-level
+# folder) so that string escapes inside a quoted program (`b'\xff\xfe'`,
+# `"\n"`) are not mistaken for paths.
+_DRIVE_ROOT_SEGMENT = re.compile(_B + r"\\([A-Za-z0-9_.$~-]+)(?=\\)[^\s\"'&|;<>]*")
+_DRIVE_ROOT_TOPLEVEL = re.compile(
+    _B + r"\\(?:Users|Windows|Program Files|ProgramData|Temp|tmp|etc|home|root)" r"(?=[\s\"'\\]|$)",
+    re.IGNORECASE,
+)
+_STRING_ESCAPE = re.compile(r"^(?:x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|[ntr0abfv])$")
+
+
+def _drive_root_paths(text: str) -> list[str]:
+    paths = [m.group(0).strip() for m in _DRIVE_ROOT_TOPLEVEL.finditer(text)]
+    for m in _DRIVE_ROOT_SEGMENT.finditer(text):
+        if not _STRING_ESCAPE.match(m.group(1)):
+            paths.append(m.group(0).strip())
+    return paths
+
+
+_PS_ENV = re.compile(r"\$env:([A-Za-z_][A-Za-z0-9_()]*)", re.IGNORECASE)
+_CMD_ENV = re.compile(r"%([A-Za-z_][A-Za-z0-9_()]*)%")
+_POSIX_ENV = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?")
+# Git Bash, Cygwin and MSYS name a Windows drive /c/..., /cygdrive/c/... or /mnt/c/...; joined to
+# the working folder they were D:\c\Users\... and passed the checks while bash read C:\Users\...
+# instead. A run of one-letter parts only (`dir /s/b`) is cmd's switches, not a drive.
+_DRIVE_B = r"(?:^|(?<=[\s\"'=(,<>|;&]))"
+_POSIX_DRIVE = re.compile(
+    _DRIVE_B + r"/(?:cygdrive|mnt)/([A-Za-z])(?:/|(?=[\s\"';&|<>)]|$))"
+    r"|" + _DRIVE_B + r"/([A-Za-z])/(?!(?:[A-Za-z]/)*[A-Za-z](?=[\s\"';&|<>)]|$))"
+)
+
+
+def _windows_drives(text: str) -> str:
+    """The text with each Git Bash or Cygwin drive spelling written as the Windows path."""
+    if os.name != "nt":
+        return text
+    return _POSIX_DRIVE.sub(lambda m: (m.group(1) or m.group(2)).upper() + ":/", text)
+
+
+def _expand_env(text: str) -> str:
+    """The command text with %VAR%, $env:VAR, $VAR and ${VAR} replaced by their current
+    values, and ~ by the home folder, for the path check only: the shell would expand
+    them, so the gate judges the place they expand to. Unknown names are left as written."""
+
+    def env(m):
+        value = os.environ.get(m.group(1))
+        if value is None and os.name == "nt" and m.group(1) == "HOME":
+            # Unset for MinniCode on Windows, but Git's bash sets it and PowerShell's $HOME is
+            # the profile: `bash -c 'cat $HOME/.aws/credentials'` was judged as written.
+            value = os.path.expanduser("~")
+        return value if value is not None else m.group(0)
+
+    text = _CMD_ENV.sub(env, text)
+    text = _PS_ENV.sub(env, text)
+    text = _POSIX_ENV.sub(env, text)
+    text = re.sub(
+        r"(?:^|(?<=[\s\"'=(,]))~(?=[\\/\s\"']|$)", lambda m: os.path.expanduser("~"), text
+    )
+    return _windows_drives(text)
+
+
+_ASSIGNED = re.compile(
+    r"(?:^|(?<=[\s;&|(]))([A-Za-z_][A-Za-z0-9_]*)="
+    r"(\"[^\"]*\"|'[^']*'|(?:\\.|[^\s;&|<>()\"'\\])*)"
+)
+_PARAM_OP = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)[^A-Za-z0-9_{}][^{}]*\}")
+_ANSI_C = re.compile(r"\$'((?:\\.|[^'\\])*)'")
+_QUOTED_ECHO = re.compile(
+    r"\$\(\s*(?:echo|printf)\s+([^()`$;|&<>]*)\)|`\s*(?:echo|printf)\s+([^`$;|&<>()]*)`"
+)
+_BRACED = re.compile(
+    r"((?:\\.|[^\s\\;|&<>(){}])*)\{((?:\\.|[^\s\\{}])*,(?:\\.|[^\s\\{}])*)\}"
+    r"((?:\\.|[^\s\\;|&<>()])*)"
+)
+_MAX_BRACES = 200
+_PIPED_DECODE = re.compile(
+    r"\bbase64\b[^|;&\n]*(?:\s-[A-Za-z]*[dD]\b|\s--decode\b)[^|;&\n]*\|\s*"
+    r"(?:env\s+)?(?:\S*/)?(?:ba|z|da|k)?sh\b"
+)
+
+
+def _unescape(m) -> str:
+    try:
+        return m.group(1).encode("latin-1", "backslashreplace").decode("unicode_escape")
+    except UnicodeDecodeError:
+        return m.group(1)
+
+
+def _braces(text: str) -> str:
+    """The words of {a,b} written out, for the check only. Bounded: the text of a command that
+    nests past the limit is judged as far as it got."""
+    for _ in range(_MAX_BRACES):
+        m = _BRACED.search(text)
+        if m is None:
+            break
+        head, body, tail = m.groups()
+        parts = re.split(r"(?<!\\),", body)[:_MAX_BRACES]
+        text = text[: m.start()] + " ".join(head + p + tail for p in parts) + text[m.end() :]
+        if len(text) > 20_000:
+            break
+    return text
+
+
+def _fill_in(text: str, every_os: bool = False) -> str:
+    """What sh fills in before a program sees its words, for the path check only: variables the
+    command sets itself, ${NAME<op>...}, $'...', a quoted echo and braces. Not a shell: what a
+    program works out at run time stays out of sight. Off Windows only, unless
+    `every_os`: a check that only adds a question (tools/sign_ins.py) reads Git Bash's too."""
+    if os.name == "nt" and not every_os:
+        return text
+    text = _ANSI_C.sub(_unescape, text)
+    text = _QUOTED_ECHO.sub(lambda m: (m.group(1) or m.group(2) or "").strip().strip("\"'"), text)
+    text = _PARAM_OP.sub(r"${\1}", text)
+    for m in list(_ASSIGNED.finditer(text))[:50]:
+        name, value = m.group(1), m.group(2)
+        if len(value) > 1 and value[0] in "\"'":
+            value = value[1:-1].replace(" ", "\\ ")
+        if f"${name}" in text or f"${{{name}}}" in text:
+            text = re.sub(rf"\$(?:{name}\b|\{{{name}\}})", lambda _m, v=value: v, text[: len(text)])
+        if len(text) > 20_000:
+            break
+    return _braces(text)
+
+
+def _refused_place(path: str) -> Optional[str]:
+    """fs.refused_location for a path as written in a command: resolved against the
+    current drive/cwd the way the shell would."""
+    try:
+        return refused_location(os.path.realpath(path))
+    except (OSError, ValueError):
+        return None
+
+
+# MinniCode's own folder inside the root (settings, sessions, the backend
+# key's .env): sealed from the file tools by fs.RESERVED_DIRS, so a shell
+# command must not be the way around that.
+_MEMORY_DIR = re.compile(r"(?:^|(?<=[\s\"'=\\/(,]))\.minni_code(?=[\\/\s\"']|$)", re.IGNORECASE)
+
+# PowerShell accepts any unambiguous prefix of -EncodedCommand, whose argument
+# is base64 the gate cannot read. Approving one means approving an opaque
+# blob, so refuse the flag outright rather than pretend to have inspected it.
+_PS_HOSTS = re.compile(r"\b(?:powershell|pwsh)(?:\.exe)?\b", re.IGNORECASE)
+_ENCODED_FLAG = re.compile(r"^-{1,2}e(?:n(?:c(?:o(?:d(?:e(?:d(?:c(?:ommand)?)?)?)?)?)?)?)?$", re.I)
+
+
+def _encoded_powershell(text: str) -> bool:
+    if not _PS_HOSTS.search(text):
+        return False
+    return any(_ENCODED_FLAG.match(tok) for tok in re.split(r"[\s\"']+", text) if tok)
+
+
+# Splitting a command into path-ish tokens, to spot a secret file by name.
+# fs.py refuses .env and friends in read_file/write_file; the shell had no
+# such filter, so `type .env` would dump a credential straight into the model's
+# context.
+_TOKENS = re.compile(r"[\s\"'=(),;|&<>]+")
+
+
+# A name for each secrets pattern, to test a wildcard against: `type .en?` would print the
+# .env it matched. "*.env" is judged by the real files instead.
+_SECRET_SAMPLES = tuple(pat.replace("*", "x") for pat in SECRET_PATTERNS if pat != "*.env")
+_ENV_FILES = 50_000
+_ENV_SECONDS = 2.0
+
+
+def _env_file_there(root: str, token: str) -> bool:
+    """Whether a `prod.env` a command names is a file here, by itself or below the folder (a
+    find, an xargs), and not code (`grep -rn self.env src`). A file somewhere else is judged by
+    its path (_alias_or_resolved_reason). Too many files to look through counts as there."""
+    if ":" in token:
+        return True  # git show HEAD:prod.env
+    name = token.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower()
+    looked, until = 0, time.monotonic() + _ENV_SECONDS
+    for _here, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in NOISE_DIRS and d != ".git"]
+        if any(fnmatch.fnmatchcase(f.lower(), name) for f in files):
+            return True
+        looked += len(files)
+        if looked > _ENV_FILES or time.monotonic() > until:
+            return True
+    return False
+
+
+def _secret_reference(text: str, root: str) -> Optional[str]:
+    for token in _TOKENS.split(text or ""):
+        token = token.strip()
+        if not token or token.startswith("-"):
+            continue
+        if is_secret_path(token) and (not may_be_code(token) or _env_file_there(root, token)):
+            return token
+        name = token.replace("\\", "/").rsplit("/", 1)[-1]
+        if any(c in name for c in "*?[") and name not in ("*", "*.*"):
+            folded = name.lower()
+            if any(fnmatch.fnmatchcase(sample.lower(), folded) for sample in _SECRET_SAMPLES):
+                return token
+    return None
+
+
+_GIT_DIR = re.compile(r"(?:^|[\\/\s\"'=(])\.git(?=[\\/\s\"')]|$)", re.IGNORECASE)
+_WRITES_CONFIG = re.compile(
+    r"(?:>\s*|\b(?:copy|move|ren|rename|cp|mv|tee|set-content|add-content|out-file|ln|mklink)\b"
+    r"[^&|;\n]*)\.minnicode\.json\b",
+    re.IGNORECASE,
+)
+
+
+def _path_tokens(text: str):
+    for token in _TOKENS.split(text or ""):
+        token = token.strip().strip("\"'")
+        if token and not token.startswith("-") and "://" not in token:
+            yield token
+
+
+def _program_in_system_folder(root: str, segment: str) -> Optional[str]:
+    """The token that runs `segment`, when it is an existing file. A virtualenv's python is a
+    link into /usr or /opt on Linux, so `.venv/bin/python -m pytest` lands in a system folder:
+    running it is no wider than running python by name. The link's real name is judged too, so
+    a link to `shutdown` gets nothing. Only the system-folder refusal is waived, and only for
+    this token: arguments, MinniCode's own folders and credential folders stay refused."""
+    raw, _word = _first_word(segment)
+    if not raw:
+        return None
+    path = os.path.join(root, os.path.expanduser(raw))
+    if not os.path.isfile(path):
+        return None
+    _raw, real_word = _first_word(f'"{os.path.realpath(path)}"')
+    if real_word in SYSTEM_COMMANDS or real_word in LAUNCHER_COMMANDS:
+        return None
+    return raw
+
+
+def _colon_only_mid_path(token: str) -> bool:
+    """True only for code text such as `:\\n` (what is left of "f(e):\\n" once the quotes and
+    brackets split it): every part holding a colon is a bare ":" with no name before it, and
+    no name, no stream. A named part with a colon anywhere stays refused, in the middle too,
+    since NTFS takes a folder stream there (dir::$INDEX_ALLOCATION\\file)."""
+    parts = [p for p in re.split(r"[\\/]", token) if p]
+    if parts and re.fullmatch(r"[A-Za-z]:", parts[0]):
+        parts = parts[1:]
+    with_colon = [p for p in parts if ":" in p]
+    return bool(with_colon) and all(p == ":" for p in with_colon)
+
+
+_SWITCH_WITH_VALUE = re.compile(r"/([A-Za-z?]{1,16}):[^:\\/]*")
+
+
+def _colon_is_code(cwd: str, token: str) -> bool:
+    """True when every colon in `token` is code or a switch, never a stream name:
+    - a Windows switch whose value is quoted beside it (`findstr /C:"text"` leaves `/C:`), or
+    - a name ending in ONE colon where no file or folder of that name exists (`True:` in
+      `python -c "while True:\\n ..."`).
+    Windows refuses a name that ends in a lone colon (`sub:\\f.txt` and
+    `f.txt:` are invalid names, while `sub::$INDEX_ALLOCATION\\f.txt` and `f.txt::$DATA` open),
+    and a colon after a name that exists stays refused, since quotes can join `f.txt:` to a
+    `:$DATA` written beside it. Refusing both forms stops a model in the middle of ordinary
+    work."""
+    switch = _SWITCH_WITH_VALUE.fullmatch(token)
+    if switch and not os.path.lexists(os.path.join(cwd, "/" + switch.group(1))):
+        return True  # `/C:text`: no file named C at the drive's root, so nothing has a stream
+    parts = [p for p in re.split(r"[\\/]", token) if p]
+    if parts and re.fullmatch(r"[A-Za-z]:", parts[0]):
+        parts = parts[1:]
+    seen = False
+    for i, part in enumerate(parts):
+        if ":" not in part or part == ":":
+            seen = seen or part == ":"
+            continue
+        if part.count(":") != 1 or not part.endswith(":"):
+            return False
+        if os.path.lexists(os.path.join(cwd, *parts[:i], part[:-1])):
+            return False
+        seen = True
+    return seen
+
+
+def _alias_or_resolved_reason(root: str, text: str, waive: bool = True) -> Optional[str]:
+    """Filename aliases (8.3 short names, ADS, trailing dots) are refused by
+    form; every remaining path-like token is then RESOLVED against the root
+    and judged by where it really lands. The text
+    regexes above are the fast path; this is the one the aliases cannot
+    talk their way around. `waive`: the text starts a command (_starts_command), so the
+    program it runs may live in a system folder."""
+    program = _program_in_system_folder(root, text) if waive else None
+    for token in _path_tokens(text):
+        has_separator = "/" in token or "\\" in token
+        # A bare word with a colon is usually an option (no:cacheprovider) or
+        # prose (done:); an alternate data stream is name:stream where name
+        # is a real file. Pytest node ids (file.py::test) keep working.
+        if ":" in token and not has_separator:
+            before, _, after = token.partition(":")
+            if before and os.path.isfile(os.path.join(root, before)) and not after.startswith(":"):
+                return f"'{token}': an alternate data stream hides which file is really read"
+            if after.startswith(":$"):
+                return f"'{token}': an alternate data stream hides which file is really read"
+        if has_separator:
+            reason = unsafe_name_form(token)
+            if (
+                reason
+                and "8.3" in reason
+                and "~" in token
+                and not os.path.exists(os.path.join(root, token))
+            ):
+                reason = None  # git's HEAD~1 style refs are not files
+            if reason and "::" in token and token.count(":") == 2:
+                reason = None  # tests/test_x.py::test_a
+            if reason and "data stream" in reason and os.name != "nt":
+                # A colon is an ordinary character off Windows, and there are no streams: a
+                # `try:` inside python3 -c is not a stream.
+                reason = None
+            if reason and "data stream" in reason and _colon_only_mid_path(token):
+                # A stream is only ever the last part of a path; a colon in a middle part is
+                # code text ("x):\n" in python -c), a path Windows refuses anyway.
+                reason = None
+            if reason and "data stream" in reason and _colon_is_code(root, token):
+                reason = None
+            if reason:
+                return f"'{token}': {reason}"
+        looks_like_path = has_separator or os.path.exists(os.path.join(root, token))
+        if not looks_like_path:
+            continue
+        real = os.path.realpath(os.path.join(root, os.path.expanduser(token)))
+        if is_memory_dir_path(real):
+            return ".minni_code/ holds MinniCode's own settings, sessions and keys; hands off"
+        why = refused_location(real)
+        if why == SYSTEM_FOLDER and token == program:
+            program, why = None, None  # the program itself, not a later mention of it
+        if why:
+            return f"'{token}' is inside {why}"
+        if is_secret_path(os.path.basename(real)):
+            return f"'{token}' is a secrets file; its contents must not reach the model"
+    return None
+
+
+_WORD_BREAKS = frozenset(" \t\r\n;|&<>()`")
+_NESTED = re.compile(r"[\s\"'()]")
+_MAX_NESTING = 3
+
+
+def _shell_words(text: str) -> list[str]:
+    """The words of a command as the shell joins them: quotes removed, a backslash escape read
+    (sh only; in cmd it is a path separator), split at spaces and operators outside quotes. An
+    unclosed quote runs to the end of the text."""
+    escapes = os.name != "nt"
+    words, word, quote, i = [], [], "", 0
+    while i < len(text):
+        c = text[i]
+        follows = text[i + 1 : i + 2]
+        if escapes and c == "\\" and quote != "'" and (not quote or follows in '"\\$`\n'):
+            if follows != "\n":
+                word.append(follows)
+            i += 1
+        elif quote:
+            if c == quote:
+                quote = ""
+            else:
+                word.append(c)
+        elif c in "\"'":
+            quote = c
+        elif c in _WORD_BREAKS:
+            words.append("".join(word))
+            word = []
+        else:
+            word.append(c)
+        i += 1
+    words.append("".join(word))
+    return [w for w in words if w]
+
+
+def _whole_paths(text: str, nesting: int = 0):
+    """Everything in a command that could be one path with a space in it: each shell word, what
+    follows its `=` (if=..., --file=...), the same inside a word that is itself a command
+    (bash -c '...'), and the text between any two quotes, which also covers quotes nested in a
+    "$(...)"."""
+    for word in _shell_words(text):
+        yield word
+        if "=" in word:
+            yield word.partition("=")[2]
+        if nesting < _MAX_NESTING and word != text and _NESTED.search(word):
+            yield from _whole_paths(word, nesting + 1)
+    for quote in "\"'":
+        if quote in text:
+            yield from text.split(quote)
+
+
+def _spaced_program(root: str, text: str) -> Optional[str]:
+    """The program `text` starts with, when it is an existing file named once in the text: the
+    same waiver the token checks give (_program_in_system_folder), for a path with a space in it
+    ("C:\\Program Files\\Git\\bin\\bash.exe" tools/test.sh). Only the first program:
+    the segment split cuts at `;` and at an escaped `^&` or `\\&`, which cmd hands on as an
+    argument, so a later "program" may be an argument (`type x ; "C:\\Program Files\\...\\file"`
+    would print the file), and a cd before it resolves it somewhere else
+    (`cd /d C:\\ && type x ; "Program Files\\...\\file"`). So no later segment
+    gets it, only the first, which runs in the root."""
+    program = _program_in_system_folder(root, text)
+    # Counted as shell words too: `"C:\Program Files\x.exe" C:\"Program Files"\x.exe` names it
+    # once in the text and twice to the shell.
+    named = sum(1 for word in _shell_words(text) if word.strip() == program)
+    return program if program and text.count(program) == 1 and named <= 1 else None
+
+
+def _whole_path_reason(root: str, text: str, waive: bool) -> Optional[str]:
+    """Judges each path as the shell will see it, in one piece. The token checks split at every
+    space and quote, so "Library/Application Support/Google/Chrome" is two harmless halves to
+    them and `cat` would print the browser's saved logins. Tokens those
+    checks already judge whole are left to them, with their exemption for the program itself.
+    `waive`: the text starts the whole command, so its spaced program may run (_spaced_program)."""
+    seen = set(_path_tokens(text))
+    program = _spaced_program(root, text) if waive else None
+    for word in _whole_paths(text):
+        word = word.strip()
+        if not word or word in seen:
+            continue
+        seen.add(word)
+        path = os.path.join(root, os.path.expanduser(word))
+        try:
+            if not ("/" in word or os.sep in word or os.path.lexists(path)):
+                continue
+            real = os.path.realpath(path)
+            why = refused_location(real)
+        except (OSError, ValueError):
+            continue
+        if is_memory_dir_path(real):
+            return ".minni_code/ holds MinniCode's own settings, sessions and keys; hands off"
+        if why == SYSTEM_FOLDER and word == program:
+            continue  # the program itself; its name was judged, and its arguments still are
+        if why:
+            return f"'{word}' is inside {why}"
+    return None
+
+
+def _wildcard_reason(root: str, text: str) -> Optional[str]:
+    """A path whose wildcard could name a credential folder (Library/App*/Google/Chrome)."""
+    for word in _whole_paths(text):
+        word = word.strip()
+        if not any(c in word for c in "*?["):
+            continue
+        try:
+            why = wildcard_location(os.path.join(root, os.path.expanduser(word)))
+        except (OSError, ValueError):
+            continue
+        if why:
+            return f"'{word}' can name a place inside {why}"
+    return None
+
+
+# These print names only, so what a wildcard gives them is never opened; with a pipe or a $(...)
+# the names can go to a program that does.
+_NAME_LISTERS = frozenset({"ls", "dir", "gls", "echo", "pwd", "true"})
+_HANDS_ON = re.compile(r"(?<!\|)\|(?!\|)|`|\$\(|<\(")
+_WILD_FILES = 20_000
+_WILD_SECONDS = 2.0
+
+
+def _only_lists(text: str) -> bool:
+    if _HANDS_ON.search(text):
+        return False
+    programs = [_program_name(words[0]).lower() for words in _commands(text)]
+    return bool(programs) and all(p in _NAME_LISTERS | _CD_COMMANDS for p in programs)
+
+
+def _filled(cwd: str, word: str):
+    """What the shell puts in place of a wildcard, up to a limit. A name with a leading dot is
+    matched too: a shell can be told to (dotglob)."""
+    path = os.path.join(cwd, os.path.expanduser(word)).replace("[^", "[!")
+    folder, name = os.path.split(path)
+    patterns = [path] + ([os.path.join(folder, "." + name)] if name[:1] in "*?[" else [])
+    until = time.monotonic() + _WILD_SECONDS
+    for pattern in patterns:
+        for found in itertools.islice(glob.iglob(pattern, recursive=True), _WILD_FILES):
+            yield found
+            if time.monotonic() > until:
+                return
+
+
+def _wildcard_files_reason(cwd: str, text: str) -> Optional[str]:
+    """A wildcard that stands for a file no command may open, judged on the real files behind it
+    (the name itself passes the other checks, what it stands for may not)."""
+    for word in {w.strip() for w in _whole_paths(text)}:
+        if not any(c in word for c in "*?["):
+            continue
+        try:
+            for found in _filled(cwd, word):
+                real = os.path.realpath(found)
+                shown = os.path.relpath(found, cwd)
+                if is_memory_dir_path(real):
+                    return (
+                        ".minni_code/ holds MinniCode's own settings, sessions and keys; hands off"
+                    )
+                why = refused_location(real)
+                if why:
+                    return f"'{word}' stands for '{shown}' among others, which is inside {why}"
+                if is_secret_path(real) and not os.path.basename(found).startswith("."):
+                    return (
+                        f"'{word}' stands for '{shown}' among others, which is a secrets file; "
+                        "its contents must not reach the model"
+                    )
+        except (OSError, ValueError, re.error):
+            continue
+    return None
+
+
+# A fleet's record (fs.FLEET_STATE) is readable, so only a command that writes, moves or deletes
+# is refused there: one of these programs, or a redirect into it.
+_WRITE_PROGRAMS = re.compile(
+    r"(?<![\w.-])(?:copy|xcopy|robocopy|move|ren|rename|del|erase|rd|rmdir|mkdir|md|cp|mv|rm|"
+    r"tee|touch|truncate|ln|install|rsync|dd|unzip|tar|set-content|add-content|out-file|"
+    r"clear-content|new-item|remove-item|move-item|copy-item|rename-item|ni|ri|mi|cpi|rni|sc|ac|"
+    r"clc|sed\s[^|;&]*-i|perl\s[^|;&]*-\w*i)(?:\.exe)?(?![\w.-])",
+    re.IGNORECASE,
+)
+_REDIRECT = re.compile(r"\d*>>?\s*(?!&)(\"[^\"]*\"|'[^']*'|[^\s|&;<>]+)")
+FLEET_STATE_WRITE = (
+    "a fleet's record in .minnicode/fleets/ decides what it runs; only MinniCode writes it"
+)
+
+
+def _fleet_state(cwd: str, word: str) -> bool:
+    """`word`, resolved from `cwd`, names a fleet's record or what is in it, or could (a
+    wildcard), or is the .minnicode folder that holds one (a move or delete takes it along)."""
+    wild = any(c in word for c in "*?[")
+    try:
+        path = os.path.join(cwd, os.path.expanduser(word))
+        path = os.path.normpath(path) if wild else os.path.realpath(path)
+    except (OSError, ValueError):
+        return False
+    parts = [p.lower() for p in path.replace("\\", "/").split("/") if p]
+    for a, b in zip(parts, parts[1:], strict=False):
+        if fnmatch.fnmatchcase(FLEET_STATE[0], a) and fnmatch.fnmatchcase(FLEET_STATE[1], b):
+            return True
+    if parts and fnmatch.fnmatchcase(FLEET_STATE[0], parts[-1]):
+        return wild or os.path.isdir(os.path.join(path, FLEET_STATE[1]))
+    return False
+
+
+def _fleet_state_reason(cwd: str, segment: str) -> Optional[str]:
+    """A write, move or delete in a fleet's record, by any path in the segment, a redirect, or
+    the folder the segment runs in."""
+    for m in _REDIRECT.finditer(segment):
+        if _fleet_state(cwd, m.group(1).strip("\"'")):
+            return FLEET_STATE_WRITE
+    if not _WRITE_PROGRAMS.search(segment):
+        return None
+    if is_fleet_state_path(cwd):
+        return FLEET_STATE_WRITE
+    for word in {*_path_tokens(segment), *(w.strip() for w in _whole_paths(segment))}:
+        if word and not word.startswith("-") and _fleet_state(cwd, word):
+            return FLEET_STATE_WRITE
+    return None
+
+
+# What a search is told to leave out is never read: grep --exclude='.env*' is the way through
+# _recursive_reason offers. The one-word form only, so no program takes it for a file.
+_LEFT_OUT = re.compile(r"(?<=\s)--exclude(?:-dir)?=(?:'[^']*'|\"[^\"]*\"|[^\s;|&<>()\"']+)")
+_WRAPPERS = frozenset({"env", "command", "time", "nice", "nohup", "exec", "builtin", "xargs"})
+_GREPS = frozenset({"grep", "egrep", "fgrep", "ggrep", "zgrep"})
+_SEARCHERS = frozenset({"rg", "ag", "ack"})
+_COPIERS = frozenset({"cp", "gcp", "rsync", "scp", "ditto"})
+_SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "eval"})
+_WINDOWS_SHELLS = frozenset({"cmd", "powershell", "pwsh"})
+_COMMAND_FLAG = re.compile(r"[-/]c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?|/[kr]", re.IGNORECASE)
+
+
+def _command_tail(args: list[str]) -> list[str]:
+    """What a shell's -c, cmd's /c or PowerShell's -Command runs when it is written unquoted
+    (`cmd /c findstr /s x *`), as one command text; [] when there is no such flag."""
+    for i, a in enumerate(args):
+        if _COMMAND_FLAG.fullmatch(a):
+            rest = args[i + 1 :]
+            return [" ".join(f'"{w}"' if " " in w else w for w in rest)] if rest else []
+    return []
+
+
+def _program_name(word: str) -> str:
+    """The program a shell word runs, by name. On Windows a full path counts, either slash, any
+    case, `.exe` optional, as _first_word reads it: `"C:\\Program Files\\Git\\usr\\bin\\grep.exe"
+    -r x ~` must be refused as `grep -r x ~` is, or it reads .ssh. sh splits at `/`
+    only and keeps the case."""
+    if os.name != "nt":
+        return word.rsplit("/", 1)[-1]
+    name = word.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower()
+    return name[:-4] if name.endswith(".exe") else name
+
+
+def _commands(text: str) -> list[list[str]]:
+    """The commands of a text as lists of shell words, split at operators outside quotes."""
+    commands, start, quote, i = [], 0, "", 0
+    while i < len(text):
+        c = text[i]
+        if c == "\\" and quote != "'" and os.name != "nt":
+            i += 1
+        elif quote:
+            quote = "" if c == quote else quote
+        elif c in "\"'":
+            quote = c
+        elif c in ";|&\n()`":
+            commands.append(_shell_words(text[start:i]))
+            start = i + 1
+        i += 1
+    commands.append(_shell_words(text[start:]))
+    return [c for c in commands if c]
+
+
+def _has_flag(words: list[str], letters: str, *names: str) -> bool:
+    for w in words:
+        if w.startswith("--"):
+            if w.split("=")[0] in names:
+                return True
+        elif len(w) > 1 and w[0] == "-" and any(c in w[1:] for c in letters):
+            return True
+    return False
+
+
+def _reads_below(
+    program: str, args: list[str], piped: bool, followed: bool = False
+) -> Optional[list[str]]:
+    """The words of a command that may be folders it reads everything in, or None when it
+    does not read folders. Listing names (ls -R, du, a plain find) is not reading."""
+    words = [a for a in args if not a.startswith("-")]
+    if program in _GREPS:
+        recursive = _has_flag(args, "rR", "--recursive", "--dereference-recursive")
+        return words if recursive else None
+    if program in _SEARCHERS:
+        return words
+    if program in _COPIERS:
+        if program in ("cp", "gcp") and not _has_flag(args, "rRa", "--recursive", "--archive"):
+            return None
+        return words[:-1] if len(words) > 1 else words  # the last one is where it goes
+    if program in ("tar", "bsdtar", "gtar"):
+        mode = args[0] if args and not args[0].startswith("-") else ""
+        # Append (r) and update (u) read what they are given as create (c) does.
+        creates = any(c in mode for c in "cru") or _has_flag(
+            args, "cru", "--create", "--append", "--update"
+        )
+        return words if creates else None
+    if program in ("zip", "7z", "7za"):
+        return words
+    if program in ("find", "gfind", "fd"):
+        runs = any(a in ("-exec", "-execdir", "-ok", "-okdir", "-x", "-X") for a in args)
+        return words if runs or piped else None
+    if program in ("ln", "gln"):
+        return words if _has_flag(args, "s", "--symbolic") else None
+    return _windows_reads_below(program, args, followed)
+
+
+def _switches(args: list[str]) -> set[str]:
+    """cmd's switches among the words, lower case and without the slash (`/S`, `/si`: s, i)."""
+    letters = set()
+    for a in args:
+        if re.fullmatch(r"/[A-Za-z]+", a):
+            letters.update(a[1:].lower())
+    return letters
+
+
+def _spec_folder(word: str) -> str:
+    """The folder a file spec reads from: `C:\\Users\\me\\*` is C:\\Users\\me, `*` the one here."""
+    if not any(c in word for c in "*?"):
+        return word
+    folder = re.split(r"[\\/](?=[^\\/]*$)", word)
+    return folder[0] if len(folder) > 1 else "."
+
+
+_PS_RECURSE = re.compile(r"-r(?:e(?:c(?:u(?:r(?:s(?:e)?)?)?)?)?)?", re.IGNORECASE)
+_PS_LISTERS = frozenset({"get-childitem", "gci", "ls", "dir"})
+_PS_COPIERS = frozenset({"copy-item", "cpi", "copy"})
+
+
+def _windows_reads_below(program: str, args: list[str], followed: bool) -> Optional[list[str]]:
+    """_reads_below for Windows' own tools: findstr /s is a recursive grep, xcopy /s or /e and
+    robocopy copy a whole folder, and PowerShell's Get-ChildItem -Recurse piped on (into
+    Select-String, Get-Content) or Copy-Item -Recurse read one; Select-String reads what it is
+    given (`findstr /s /i aws_secret %USERPROFILE%\\*` among them)."""
+    if os.name != "nt":
+        return None
+    words = [a for a in args if not a.startswith(("/", "-"))]
+    if program == "findstr":
+        if "s" not in _switches(args):
+            return None
+        given = any(re.match(r"/[cg]:", a, re.IGNORECASE) for a in args)
+        dirs = [a[3:] for a in args if re.match(r"/d:", a, re.IGNORECASE)]
+        return [_spec_folder(w) for w in (words if given else words[1:])] + dirs
+    if program == "xcopy":
+        return [_spec_folder(w) for w in words[:1]] if _switches(args) & {"s", "e"} else None
+    if program == "robocopy":
+        return words[:1]
+    recurse = any(_PS_RECURSE.fullmatch(a) for a in args)
+    if program in _PS_LISTERS and recurse and followed:
+        return [_spec_folder(w) for w in words] or ["."]
+    if program in _PS_COPIERS and recurse:
+        return [_spec_folder(w) for w in words[:-1] or words]
+    if program in ("select-string", "sls"):
+        return [_spec_folder(w) for w in words]
+    return None
+
+
+def _env_file_below(folder: str, args: list[str]) -> Optional[str]:
+    """A .env in `folder` that a recursive grep with these words would print, or None. Looks at
+    a bounded number of folders: a courtesy for ordinary projects, not a wall."""
+    globs = {"--include": [], "--exclude": []}
+    for i, a in enumerate(args):
+        name, eq, value = a.partition("=")
+        if name in globs:
+            globs[name].append(value if eq else (args[i + 1] if i + 1 < len(args) else ""))
+    looked = 0
+    for here, dirs, files in os.walk(folder):
+        dirs[:] = [d for d in dirs if d not in (".git", "node_modules", ".venv", "venv")]
+        for name in files:
+            if not (name.lower().startswith(".env") and is_secret_path(name)):
+                continue
+            if globs["--include"] and not any(
+                fnmatch.fnmatchcase(name, g) for g in globs["--include"]
+            ):
+                continue
+            if any(fnmatch.fnmatchcase(name, g) for g in globs["--exclude"]):
+                continue
+            return os.path.relpath(os.path.join(here, name), folder)
+        looked += 1
+        if looked >= 2000:
+            break
+    return None
+
+
+def _is_there(cwd: str, word: str) -> bool:
+    if any(c in word for c in "*?["):
+        return any(True for _ in _filled(cwd, word))
+    return os.path.exists(os.path.join(cwd, os.path.expanduser(word)))
+
+
+def _git_outside_index(args: list[str]) -> Optional[tuple[str, list[str]]]:
+    """(the folder, the words of a recursive grep) for a git command that reads files git does
+    not track: `git grep --no-index` or --untracked, `git diff --no-index`. Else None."""
+    folder = "."
+    for i, a in enumerate(args):
+        if a == "-C" and i + 1 < len(args):
+            folder = os.path.join(folder, args[i + 1])
+        if a not in ("grep", "diff"):
+            continue
+        rest = args[i + 1 :]
+        outside = any(re.match(r"--no-i|--unt|--no-e", w) for w in rest) or any(
+            "fallbacktonoindex" in w.lower() for w in args[:i]
+        )
+        if not outside:
+            return None
+        return folder, (["-r"] if a == "grep" else ["-r", "x"]) + rest
+    return None
+
+
+def _recursive_reason(root: str, text: str, nesting: int = 0) -> Optional[str]:
+    """A command that reads every file under a folder: refused when a credential folder is among
+    them (`grep -r x ~` reads .ssh), and for a grep that would print a project's .env.
+    search_files skips both."""
+    cwd = os.path.realpath(root)
+    commands = _commands(text)
+    for at, words in enumerate(commands):
+        while words and (
+            _program_name(words[0]) in _WRAPPERS or re.match(r"[A-Za-z_]\w*=", words[0])
+        ):
+            words = words[1:]
+        if not words:
+            continue
+        program, args = _program_name(words[0]), words[1:]
+        here = cwd
+        if program == "git":
+            # `git grep --no-index` is a plain recursive grep (and `git diff --no-index` prints
+            # two folders): the files git does not know are read too.
+            found = _git_outside_index(args)
+            if found:
+                folder, args = found
+                program, here = "grep", os.path.join(cwd, os.path.expanduser(folder))
+        if program in _CD_COMMANDS and not re.search(r"[\\/]", words[0]):
+            target = next((w for w in args if not w.startswith("-") and w.lower() != "/d"), "~")
+            moved = os.path.realpath(os.path.join(cwd, os.path.expanduser(target)))
+            # A cd into a folder that is not there fails, and with `&` or `||` the next command
+            # runs where it was: `cd nope & grep -rl x ..` read the home folder.
+            if os.path.isdir(moved):
+                cwd = moved
+            continue
+        if program in _SHELLS | _WINDOWS_SHELLS and nesting < _MAX_NESTING:
+            for a in [a for a in args if " " in a] + _command_tail(args):
+                reason = _recursive_reason(cwd, a, nesting + 1)
+                if reason:
+                    return reason
+        piped = any("xargs" in map(_program_name, c[:2]) for c in commands[at + 1 : at + 4])
+        places = _reads_below(program, args, piped, followed=at + 1 < len(commands))
+        if places is None:
+            continue
+        folders = []
+        for place in places:
+            try:
+                path = os.path.realpath(os.path.join(here, os.path.expanduser(place)))
+                if os.path.isdir(path):
+                    folders.append((place, path))
+                elif any(c in place for c in "*?["):
+                    behind = (os.path.realpath(p) for p in _filled(here, place))
+                    folders.extend((place, p) for p in behind if os.path.isdir(p))
+            except (OSError, ValueError):
+                continue
+        searches = program in _GREPS or program in _SEARCHERS
+        if not folders and searches and not any(_is_there(here, p) for p in places[1:]):
+            folders = [(".", here)]
+        for place, path in folders:
+            held = holds_credentials(path)
+            if held:
+                return (
+                    f"'{program}' would read everything under '{place}', {held} credential "
+                    "place among it"
+                )
+        prints = program in _GREPS or (
+            program == "rg" and _has_flag(args, "u.", "--hidden", "--unrestricted")
+        )
+        if prints and not _has_flag(
+            args, "lLcq", "--files-with-matches", "--files-without-match", "--count", "--quiet"
+        ):
+            for _place, path in folders:
+                found = _env_file_below(path, args)
+                if found:
+                    return (
+                        f"'{program}' would print '{found}': use the search_files tool, or add "
+                        "--exclude='.env*'"
+                    )
+    return None
+
+
+def _cd_target(segment: str) -> Optional[str]:
+    """Where sh's `cd` in this segment goes, quotes and escapes read; None when it names none."""
+    if os.name == "nt":
+        return None
+    words = _shell_words(segment)[1:]
+    return next((w for w in words if not w.startswith("-") and w.lower() != "/d"), None)
+
+
+_SEGMENT_SPLIT = re.compile(r"&&|\|\||\||;|&|\n|\r")
+
+
+def _starts_command(text: str) -> list[bool]:
+    """For each part of _SEGMENT_SPLIT.split(text): True when the shell starts a command there.
+    cmd reads `;` as a space between arguments and `^&` or `^|` as plain text, and sh reads `\\;`
+    and `\\&` the same way, so what follows one is an argument of the command before it, never a
+    program the gate may waive or a cd that moves the folder (`type x ; C:\\Windows\\win.ini`
+    would print the file)."""
+    starts = [True]
+    escape = "^" if os.name == "nt" else "\\"
+    for m in _SEGMENT_SPLIT.finditer(text):
+        escaped = m.start() > 0 and text[m.start() - 1] == escape
+        starts.append(not (escaped or (os.name == "nt" and m.group(0) == ";")))
+    return starts
+
+
+# Programs that run the command inside WSL's Linux, where the Windows drives are /mnt/c and the
+# rest: no path the gate judges is the path the command reaches. The distributions' own
+# launchers (`ubuntu run ...`) do the same as wsl.
+_WSL_PROGRAMS = re.compile(
+    r"wsl|wslg|ubuntu[\d.]*|debian|kali|kali-linux|opensuse-[\w.-]+|sles-[\w.-]+|"
+    r"oraclelinux[\w.-]*|almalinux[\w.-]*|fedoraremix|archlinux|pengwin"
+)
+WSL_REFUSED = (
+    "'{word}' runs the command inside WSL's Linux, where this gate cannot tell which of your "
+    "folders it reaches (C: is /mnt/c there). Run the command here, or Git Bash by its full path "
+    '("C:\\Program Files\\Git\\bin\\bash.exe")'
+)
+
+
+def wsl_launcher(path: str) -> bool:
+    """Windows' bash.exe in WindowsApps or System32 starts WSL, not Git Bash."""
+    folded = path.replace("/", "\\").lower()
+    return "\\windowsapps\\" in folded or "\\system32\\" in folded
+
+
+def _runs_in_wsl(raw: str, word: str) -> bool:
+    """`raw` (as written; `word` its bare name) starts WSL on this Windows machine."""
+    if os.name != "nt":
+        return False
+    if _WSL_PROGRAMS.fullmatch(word):
+        return True
+    if word != "bash":
+        return False
+    return wsl_launcher(raw) if re.search(r"[\\/]", raw) else _bash_is_wsl()
+
+
+def _bash_is_wsl() -> bool:
+    """`bash` by its bare name starts WSL here: PATH finds Windows' launcher before Git Bash."""
+    path = shutil.which("bash")
+    return bool(path) and wsl_launcher(path)
+
+
+def _first_word(segment: str) -> tuple[str, str]:
+    """(raw program token, normalized name) for a command segment. The name is
+    the lowercase basename without `.exe`, so `C:\\Windows\\System32\\reg.exe`
+    and `reg` are the same command."""
+    seg = segment.strip().lstrip("(").strip()
+    if not seg:
+        return "", ""
+    if seg[0] in "\"'":
+        end = seg.find(seg[0], 1)
+        raw = seg[1:end] if end > 0 else seg[1:]
+    else:
+        raw = seg.split()[0]
+    name = raw.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower()
+    return raw, (name[:-4] if name.endswith(".exe") else name)
+
+
+# A redirect that writes nowhere.
+_NO_TARGET = frozenset({"nul", "/dev/null", "$null"})
+# The programs that only read: the ones a command may use on a folder where programs are
+# installed. An allowlist, because a list of the programs that write has holes (pwsh -c,
+# bash -c, cmd /c, git -C, make, msiexec), and the OS does not stop every write there
+# (Homebrew's /usr/local, many /opt and Program Files subfolders).
+READERS = frozenset(
+    {
+        "dir", "ls", "tree", "where", "which", "type", "cat", "more", "head", "tail", "wc",
+        "file", "stat", "find", "findstr", "grep", "rg",
+        "get-childitem", "gci", "get-content", "gc", "get-item", "gi", "test-path",
+        "resolve-path", "select-string", "sls", "get-command",
+        # These change no file either: a move between folders, and text for the screen.
+        "cd", "chdir", "pushd", "popd", "echo",
+    }
+)  # fmt: skip
+_FD_COPY = re.compile(r"\d*>&\d+")  # 2>&1 writes no file
+# What runs a second command inside the first, where no first word shows it.
+_HIDDEN_COMMAND = ("`", "$(", "<(", ">(", "${", "^", "@(", "{", "}")
+# Four readers have flags that change or run things (find -delete and -exec, rg --pre, tree -o,
+# file -C), and a flag can be spelled many ways: quoted, with a backslash, cut short, in a
+# cluster of short ones. So for these four only the flags listed here pass, spelled exactly;
+# any other word that starts with a dash means the command is not a reader.
+_SAFE_FLAGS = {
+    "find": frozenset(
+        {
+            "-name", "-iname", "-path", "-ipath", "-regex", "-iregex", "-type", "-maxdepth",
+            "-mindepth", "-newer", "-size", "-mtime", "-mmin", "-empty", "-print", "-print0",
+            "-not", "-a", "-o", "-and", "-or", "-L", "-H", "-P",
+        }
+    ),
+    "rg": frozenset(
+        {
+            "-i", "-n", "-l", "-F", "-w", "-S", "-c", "-e", "-g", "-t", "-uu", "--files",
+            "--glob", "--type", "--count", "--hidden", "--no-ignore", "--ignore-case",
+            "--fixed-strings", "--files-with-matches", "--line-number",
+        }
+    ),
+    "tree": frozenset({"-L", "-d", "-a", "-f", "-I", "-P", "--dirsfirst"}),
+    "file": frozenset({"-b", "-i", "-L", "--brief", "--mime", "--mime-type"}),
+}  # fmt: skip
+
+
+def _safe_flags_only(name: str, segment: str) -> bool:
+    """Every word of this reader's segment that the shell would read as a flag is one of its
+    safe flags. A backslash or a quote inside a flag is dropped by the shell, so a word is
+    judged without them, and a flag that had a backslash in it is refused outright."""
+    safe = _SAFE_FLAGS[name]
+    for word in segment.split()[1:]:
+        if "$" in word:
+            return False  # $'-delete' is -delete to bash, and a variable can hold a flag
+        plain = word.replace('"', "").replace("'", "")
+        if not plain.replace("\\", "").startswith("-"):
+            continue
+        if "\\" in plain or plain.split("=", 1)[0] not in safe:
+            return False
+    return True
+
+
+def only_reads(command: str) -> bool:
+    """A command that only reads: every program it starts is one of READERS, it redirects
+    into no file, and it hides no second command. Such a command may name a folder where
+    programs are installed (fs.reading): `dir` on Program Files, to find what is installed.
+    Anything else is judged as before."""
+    text = _FD_COPY.sub("", command or "")
+    if not text.strip() or any(mark in text for mark in _HIDDEN_COMMAND):
+        return False
+    if any(m.group(1).strip("\"'").lower() not in _NO_TARGET for m in _REDIRECT.finditer(text)):
+        return False
+    started = False
+    for segment in _SEGMENT_SPLIT.split(text):
+        word = _first_word(segment)[1]
+        if not word:
+            continue
+        started = True
+        if word not in READERS:
+            return False
+        if word in _SAFE_FLAGS and not _safe_flags_only(word, segment):
+            return False
+    return started
+
+
+def command_escape_reason(root: str, command: str) -> Optional[str]:
+    """Why `command` must not run, or None if it may: judged as written and as the shell will
+    read it (flatten), and refused if either is refused."""
+    from minni_code.tools import fs
+
+    flat = flatten(command)
+    with fs.reading(only_reads(command or "") and only_reads(flat or "")):
+        reason = _escape_reason(root, command or "")
+        if reason is None and flat != (command or ""):
+            reason = _escape_reason(root, flat)
+    if reason is None and wildcards.ON:
+        taken = wildcards.taken_in(root, _expand_env(command or ""))
+        if taken:
+            reason = (
+                f"'{taken[0]}' takes in '{taken[1]}', a secrets file here: name the files you "
+                "want (*.py, not *), or use the search_files tool"
+            )
+    return reason
+
+
+def _escape_reason(root: str, command: str) -> Optional[str]:
+    text = command or ""
+    from minni_code.safety import admin
+
+    # Admin mode lets machine commands, cmdlets and the registry through; paths are still
+    # judged (credential folders, MinniCode's own home) by fs.refused_location.
+    admin_on = admin.on()
+
+    # The program being run may live in a refused folder (python under Program Files):
+    # executing it is no wider than running it by name from PATH. Its NAME is still
+    # checked against SYSTEM_COMMANDS. Arguments get no such exemption.
+    programs: set[str] = set()
+    starts = _starts_command(text)
+    for at, segment in enumerate(_SEGMENT_SPLIT.split(text)):
+        raw, word = _first_word(segment)
+        if not word:
+            continue
+        if _runs_in_wsl(raw, word):
+            return WSL_REFUSED.format(word=word)
+        if word in SYSTEM_COMMANDS and not admin_on:
+            return f"'{word}' changes the machine, not the project"
+        if word in LAUNCHER_COMMANDS:
+            # The way through goes in the refusal itself: a model asked to "open" its
+            # calculator.html otherwise tries `start` again and gives up.
+            return (
+                f"'{word}' launches another program, which this gate cannot inspect. "
+                "To open a project file (a page, an image), call run_shell with only its "
+                "path and background true; to start an app, run its own command (python "
+                "app.py) with background true"
+            )
+        # Not after `;` or `^&`: there it is an argument (`type x ; C:\Windows\win.ini`).
+        if starts[at] and os.path.isabs(raw) and os.path.isfile(raw):
+            programs.add(os.path.normcase(raw))
+
+    if _SYSTEM_CMDLETS.search(text) and not admin_on:
+        return "that PowerShell cmdlet changes the machine, not the project"
+    if _REGISTRY.search(text) and not admin_on:
+        return "the Windows registry is not a project file"
+    if _PIPED_DECODE.search(text):
+        return "a base64 text piped into a shell hides what would actually run"
+    if _encoded_powershell(text):
+        return "a base64 -EncodedCommand hides what would actually run"
+    m = _UNC.search(text)
+    if m:
+        return f"network path '{m.group(0)}' is not on this machine"
+    if _MEMORY_DIR.search(text):
+        return ".minni_code/ holds MinniCode's own settings, sessions and keys; hands off"
+    if _GIT_DIR.search(text):
+        # The file tools never reach .git/ (fs.RESERVED_DIRS); by name, neither does a command.
+        return ".git/ is git's own folder (hooks and config run programs); use git commands"
+    if _WRITES_CONFIG.search(text):
+        return ".minnicode.json sets what runs without asking; only the user changes it"
+
+    expanded = _expand_env(_fill_in(text))
+    reason = _recursive_reason(root, expanded)
+    if reason:
+        return reason
+    expanded = _LEFT_OUT.sub("", expanded)
+    candidates: list[str] = []
+    for m in _ABS_WINDOWS.finditer(expanded):
+        candidates.append(next(g for g in m.groups() if g))
+    candidates.extend(m.group(1) for m in _ABS_POSIX.finditer(expanded))
+    candidates.extend(_drive_root_paths(expanded))
+    for path in candidates:
+        if os.path.normcase(path) in programs:
+            continue
+        why = _refused_place(path)
+        if why:
+            return f"'{path}' is inside {why}"
+
+    # A path that holds credentials, wherever it is.
+    secret = _secret_reference(expanded, root)
+    if secret:
+        return f"'{secret}' is a secrets file; its contents must not reach the model"
+    return _cd_chain_reason(root, expanded)
+
+
+_CD_COMMANDS = {"cd", "chdir", "pushd", "set-location", "sl"}
+_CD_FLAGS = re.compile(r"^(?:/d|-path|-literalpath)\s+", re.IGNORECASE)
+
+
+def _cd_chain_reason(root: str, expanded: str) -> Optional[str]:
+    """Every relative path in a command lands in the folder the command is in at that point,
+    not the working root: `cd .. && cd .. && type Windows\\win.ini` or `cd %USERPROFILE% &&
+    type .aws\\credentials` would pass a gate that resolved them against the root. So the
+    segments are walked in order, a cd moves the folder they resolve
+    against, and the folder a cd lands in is itself judged."""
+    cwd = os.path.realpath(root)
+    # Whole text first: the split below cuts a quoted path that has an operator in it.
+    reason = _whole_path_reason(cwd, expanded, waive=True) or _wildcard_reason(cwd, expanded)
+    if reason:
+        return reason
+    files_reason = (lambda *a: None) if _only_lists(expanded) else _wildcard_files_reason
+    reason = files_reason(cwd, expanded)
+    if reason:
+        return reason
+    starts = _starts_command(expanded)
+    for at, segment in enumerate(_SEGMENT_SPLIT.split(expanded)):
+        raw, word = _first_word(segment)
+        if word in _CD_COMMANDS and starts[at]:
+            rest = segment.strip().lstrip("(").strip()[len(raw) :].strip()
+            rest = _CD_FLAGS.sub("", rest).strip().strip("\"'")
+            # No target: home on POSIX, the current folder in cmd; judge the wider one.
+            target = _cd_target(segment) or rest or os.path.expanduser("~")
+            try:
+                cwd = os.path.realpath(os.path.join(cwd, os.path.expanduser(target)))
+            except (OSError, ValueError):
+                return f"'{segment.strip()}' moves to a folder this gate cannot resolve"
+            if is_memory_dir_path(cwd):
+                return ".minni_code/ holds MinniCode's own settings, sessions and keys; hands off"
+            why = refused_location(cwd)
+            if why:
+                return f"'{segment.strip()}' moves into {why}"
+            continue
+        reason = (
+            _alias_or_resolved_reason(cwd, segment, waive=starts[at])
+            or _whole_path_reason(cwd, segment, waive=at == 0)
+            or _wildcard_reason(cwd, segment)
+            or files_reason(cwd, segment)
+            or _fleet_state_reason(cwd, segment)
+        )
+        if reason:
+            return reason
+    return None
+
+
+def check_command(root: str, command: str) -> None:
+    reason = command_escape_reason(root, command)
+    if reason and "search_files" in reason:
+        raise ToolError(f"Refused: {reason}.")  # the way through is in the reason
+    if reason and "is a secrets file" in reason:
+        # Not a path problem: a location hint would send the model looking
+        # for another spelling of the same file.
+        raise ToolError(f"Refused: {reason}. Ask the user to handle it themselves.")
+    if reason:
+        raise ToolError(
+            f"Refused: {reason}. MinniCode never touches system folders, its own folders, "
+            "credential folders or network paths; use another location."
+        )
+
+
+# Metacharacters that turn one command into several. An auto-approve entry
+# ("python -m pytest") must never approve what comes after one of these:
+# prefix matching alone would let `python -m pytest & echo pwned > x` run with
+# no prompt at all, because it does start with the approved prefix. Approval is
+# per command, so a chained command is a new one.
+_OPERATORS = re.compile(r"[;&|<>\n\r`]|\$\(")
+
+
+def has_shell_operators(command: str) -> bool:
+    return bool(_OPERATORS.search(command or ""))
+
+
+# The environment a child process gets. MinniCode's own backend key, and any
+# other credential the user happens to have exported, must not be readable by
+# a command the model chose: `set MINNI_API_KEY` would print it straight into
+# the conversation, and from there into the session file. The
+# git and gh tools have their own subprocess calls and keep the full
+# environment, because they legitimately need the user's credential helper.
+_SECRET_ENV_PREFIXES = (
+    "MINNI_",
+    "PRIME_AI_",
+    "ANTHROPIC_",
+    "NVIDIA_",
+    "OPENAI_",
+    "OPENROUTER_",
+    "CEREBRAS_",
+    "GROQ_",
+    "HF_",
+    "GH_",
+    "GITHUB_",
+    "AWS_",
+    "AZURE_",
+)
+_SECRET_ENV_MARKERS = (
+    "API_KEY",
+    "APIKEY",
+    "TOKEN",
+    "SECRET",
+    "PASSWORD",
+    "PASSWD",
+    "CREDENTIAL",
+    "PRIVATE_KEY",
+    # A connection string or DSN carries its password; npm keeps a registry login in
+    # NPM_CONFIG__AUTH (without these, DATABASE_URL, STRIPE_KEY, SENTRY_DSN and
+    # NPM_CONFIG__AUTH would reach every command). SSH_AUTH_SOCK has one underscore and stays.
+    "DATABASE_URL",
+    "CONNECTION_STRING",
+    "__AUTH",
+)
+_SECRET_ENV_SUFFIXES = ("_KEY", "_PAT", "_DSN")
+
+
+def secret_env_name(name: str) -> bool:
+    """True for an environment variable that may hold a credential: never given to a child."""
+    upper = name.upper()
+    return (
+        upper.startswith(_SECRET_ENV_PREFIXES)
+        or any(marker in upper for marker in _SECRET_ENV_MARKERS)
+        or upper.endswith(_SECRET_ENV_SUFFIXES)
+    )
+
+
+def _git_ignores_bare_folders(env: dict) -> None:
+    """Git in a command uses a repository only where there is a `.git`, or the one named with
+    --git-dir: a plain folder of a cloned repo that only looks like a repository is not one.
+    Added after any settings the user passes the same way; git before 2.38
+    ignores it."""
+    try:
+        count = max(0, int(env.get("GIT_CONFIG_COUNT") or 0))
+    except ValueError:
+        count = 0
+    env[f"GIT_CONFIG_KEY_{count}"] = "safe.bareRepository"
+    env[f"GIT_CONFIG_VALUE_{count}"] = "explicit"
+    env["GIT_CONFIG_COUNT"] = str(count + 1)
+
+
+def child_env() -> dict:
+    env = os.environ.copy()
+    for name in list(env):
+        if secret_env_name(name):
+            del env[name]
+    # Python in a command prints UTF-8, which decode_output reads first. On Windows its pipe
+    # was the console code page (cp1252), and a source file with an arrow in it crashed the
+    # model's `python -c` reads with UnicodeEncodeError, each one a wasted round. A user's own
+    # setting wins.
+    env.setdefault("PYTHONIOENCODING", "utf-8")
+    _git_ignores_bare_folders(env)
+    from minni_code.safety import child_rules as fleet_rules
+
+    if fleet_rules.is_child():
+        env = fleet_rules.tool_env(env)  # a fleet child's commands cannot sign in anywhere
+    return env
+
+
+def execute(root: str, command: str, timeout: int = DEFAULT_TIMEOUT) -> tuple[int, str]:
+    """Run a command in the root and return (exit code, full combined output).
+    For tools that need to parse the whole output (run_tests)."""
+    assert_allowed_root(root)
+    check_command(root, command)
+    timeout = max(1, min(int(timeout or DEFAULT_TIMEOUT), MAX_TIMEOUT))
+    code, output, how = _run_process(command, root, timeout)
+    if how == "timeout":
+        return 124, f"{output}\n[timed out after {timeout}s]".lstrip()
+    if how == "interrupted":
+        return 130, f"{output}\n{INTERRUPTED_NOTE}".lstrip()
+    return code, output
+
+
+def _tool_named(command: str) -> Optional[str]:
+    """The MinniCode tool a command names as its program, or None. A model ran
+    `stop_background 24868` as a shell command and the room's last task stalled after the
+    failure. No real program here has a tool's name."""
+    words = (command or "").strip().split(None, 1)
+    if not words:
+        return None
+    from minni_code.tools.schemas import TOOL_SCHEMAS
+
+    names = {t["function"]["name"] for t in TOOL_SCHEMAS}
+    return words[0] if words[0] in names and "_" in words[0] else None
+
+
+# A check sent as python -c "<several lines>": cmd.exe runs only up to the first line break, so
+# it runs `python -c "` with nothing in it and comes back "exit code: 0" with no output. A model
+# takes that as a pass and reports a fix as checked that nothing has run.
+ONE_LINE_ONLY = (
+    "Not run: this command has a line break, and Windows cmd.exe runs only its first line, so "
+    "the rest would be dropped and it would still report exit code 0. For code, write it to a "
+    'file with write_file and run that file ("python check.py"), then delete the file. For '
+    "several commands, join them with && on one line."
+)
+
+
+def _has_line_break(command: str) -> bool:
+    """True when a command holds a line break that is not just its end."""
+    text = command.strip()
+    return chr(10) in text or chr(13) in text
+
+
+def run_shell(
+    root: str,
+    command: str,
+    cwd: str = None,
+    timeout: int = DEFAULT_TIMEOUT,
+    background: bool = False,
+    admin: bool = False,
+    window: bool = False,
+) -> str:
+    named = _tool_named(command)
+    if named:
+        raise ToolError(
+            f"{named} is a MinniCode tool, not a shell command: call the {named} tool "
+            "instead of run_shell."
+        )
+    assert_allowed_root(root)
+    workdir = _resolve(root, cwd) if cwd else root
+    if not os.path.isdir(workdir):
+        from minni_code.tools.fs import missing_dir
+
+        raise missing_dir(cwd, workdir)
+    wanted_window = window is True or str(window).lower() == "true"
+    window_why = window_note(window)
+    window = wanted_window and not window_why
+    if wanted_window:
+        background = True  # a window is a background start the person can watch
+    elevated = admin is True or str(admin).lower() == "true"
+    if elevated:
+        admin_refusal(background)
+    # Relative paths in the command land in workdir, so the gate resolves them there.
+    check_command(workdir, command)
+    if os.name == "nt" and _has_line_break(command):
+        raise ToolError(ONE_LINE_ONLY)
+    command, note = browser_file_urls(workdir, command)
+    background = background is True or str(background).lower() == "true"
+    # A background lone path stays the passive-file opener (_open_project_file), never a run.
+    script_note = ""
+    if not background:
+        command, script_note = script_command(workdir, command)
+    if elevated:
+        try:
+            timeout = max(1, min(int(timeout or DEFAULT_TIMEOUT), MAX_TIMEOUT))
+        except (TypeError, ValueError) as e:
+            raise ToolError(f"timeout must be a number of seconds, got {timeout!r}") from e
+        return note + script_note + run_elevated(command, workdir, timeout)
+    if background is True or str(background).lower() == "true":
+        opened = None if wanted_window else _open_project_file(root, workdir, command)
+        if opened is not None:
+            return opened
+        return note + script_note + window_why + _launch(command, workdir, window=window)
+
+    try:
+        timeout = int(timeout or DEFAULT_TIMEOUT)
+    except (TypeError, ValueError) as e:
+        raise ToolError(f"timeout must be a number of seconds, got {timeout!r}") from e
+    timeout = max(1, min(timeout, MAX_TIMEOUT))
+
+    code, output, how = _run_process(command, workdir, timeout)
+    if how == "timeout":
+        return (
+            f"[timed out after {timeout}s -- pass a larger 'timeout' (max {MAX_TIMEOUT}) "
+            "if the command legitimately needs longer]"
+        )
+    if how == "interrupted":
+        return f"{INTERRUPTED_NOTE}\n{_truncate_output(output).strip()}".strip()
+    if _is_pytest_command(command) and not has_shell_operators(command):
+        # With no test command configured the model runs pytest through run_shell; the
+        # result line and the failure lines are what it needs, not 4,000 chars of dots
+        # and headers. Same condensation as run_tests. A chained command keeps its whole
+        # output, or `pytest -q && python app.py 2 3` would lose the app's output.
+        from minni_code.tools.testing import summarize_output
+
+        return note + script_note + summarize_output(output, code)
+    return f"{note}{script_note}exit code: {code}\n{_truncate_output(output).strip()}"
+
+
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+
+
+def powershell_host() -> Optional[str]:
+    """The PowerShell that runs a /run line on Windows, by its full path: PowerShell 7 when it
+    is on PATH (never from the current folder, core/winpath.py), else Windows PowerShell in the
+    system folder. None when neither is there."""
+    from minni_code.core import winpath
+
+    found = winpath.which("pwsh")
+    if found:
+        return str(found)
+    system = os.environ.get("SystemRoot") or os.environ.get("WINDIR") or "C:" + os.sep + "Windows"
+    builtin = os.path.join(system, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+    return builtin if os.path.isfile(builtin) else None
+
+
+def run_powershell_line(root: str, line: str, timeout: int = MAX_TIMEOUT) -> str:
+    """One PowerShell line the person chose to run with /run (engine/run_blocks.py). The
+    terminal's `!` goes to cmd.exe, which cannot read a PowerShell line, so this starts
+    PowerShell itself with the line as one argument: no cmd between, no quoting to get wrong.
+    The gate reads the line first, as it reads every command (check_command). Returns what
+    run_shell returns: "exit code: N" and the output."""
+    assert_allowed_root(root)
+    check_command(root, line)
+    if _has_line_break(line):
+        raise ToolError(ONE_LINE_ONLY)
+    host = powershell_host()
+    if host is None:
+        raise ToolError("PowerShell was not found on this computer.")
+    argv = [host, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", line]
+    code, output, how = _run_process(argv, root, max(1, min(int(timeout), MAX_TIMEOUT)))
+    # PowerShell 7 colours a table's header even into a pipe; shown as text that is "[32;1m".
+    output = _ANSI.sub("", output)
+    if how == "timeout":
+        return f"[timed out after {timeout}s]"
+    if how == "interrupted":
+        return f"{INTERRUPTED_NOTE}\n{_truncate_output(output).strip()}".strip()
+    return f"exit code: {code}\n{_truncate_output(output).strip()}"
+
+
+# Browsers by program name (_program_name: no folder, no .exe, lower case on Windows).
+BROWSERS = frozenset(
+    {
+        "chrome",
+        "google-chrome",
+        "google-chrome-stable",
+        "chromium",
+        "chromium-browser",
+        "msedge",
+        "microsoft-edge",
+        "firefox",
+        "brave",
+        "brave-browser",
+        "opera",
+        "vivaldi",
+    }
+)
+
+
+def browser_file_urls(workdir: str, command: str) -> tuple[str, str]:
+    """(command, note): a browser given a file of the folder by a relative path gets it as a
+    file:/// URL, and the note says so. A browser reads `site\\index.html` as a web address and
+    shows "This site can't be reached". Only a plain command whose program is a browser, and only an
+    argument that is an existing file under workdir; options, URLs and anything else are left as
+    written. The rewritten command reaches the same file the gate already judged."""
+    if not command or has_shell_operators(command):
+        return command, ""
+    import pathlib
+
+    words = re.findall(r'"[^"]*"|\'[^\']*\'|\S+', command)
+    if not words or _program_name(words[0].strip("\"'")) not in BROWSERS:
+        return command, ""
+    changed = []
+    for i, word in enumerate(words[1:], 1):
+        bare = word[1:-1] if word[:1] in "\"'" and word[-1:] == word[:1] else word
+        if not bare or bare.startswith("-") or "://" in bare or bare.startswith("about:"):
+            continue
+        if os.path.isabs(bare):
+            continue  # a full path: the browser finds it
+        target = os.path.abspath(os.path.join(workdir, bare))
+        if not os.path.isfile(target):
+            continue
+        url = pathlib.Path(target).as_uri()
+        words[i] = f'"{url}"'
+        changed.append((bare, url))
+    if not changed:
+        return command, ""
+    note = "".join(
+        f"(opened {bare} as {url}: a browser reads a relative path as a web address)\n"
+        for bare, url in changed
+    )
+    return " ".join(words), note
+
+
+_SCRIPT_WORDS = re.compile(r'"[^"]*"|\S+')
+
+
+def _git_bash() -> Optional[str]:
+    """Git for Windows' bash.exe, found from git on PATH, or None. Never WSL's bash (C: is
+    /mnt/c there, so no path the gate judged is the one reached)."""
+    git = shutil.which("git")
+    if not git:
+        return None
+    # git.exe sits in Git\cmd, Git\bin or Git\mingw64\bin: look up to three folders above it.
+    folder = os.path.dirname(os.path.realpath(git))
+    for _ in range(3):
+        folder = os.path.dirname(folder)
+        for candidate in (
+            os.path.join(folder, "bin", "bash.exe"),
+            os.path.join(folder, "usr", "bin", "bash.exe"),
+        ):
+            if os.path.isfile(candidate) and not wsl_launcher(candidate):
+                return candidate
+    return None
+
+
+def script_command(workdir: str, command: str, platform: Optional[str] = None) -> tuple[str, str]:
+    """(command, note): a script the model wrote runs the way its kind needs on Windows. cmd
+    opens a bare
+    `build.ps1` in Notepad and Windows blocks scripts by default, so a .ps1 runs through
+    `powershell -NoProfile -ExecutionPolicy Bypass -File` (this process only, never the
+    machine's policy), and `powershell -File x.ps1` gets the same flag; a bare `run.sh` runs in
+    Git's bash. Only a plain command (no shell operator) whose script is an existing file; the
+    gate has already judged the command as written, and the script's path is the same file."""
+    if (platform or sys.platform) != "win32" or not command or has_shell_operators(command):
+        return command, ""
+    words = _SCRIPT_WORDS.findall(command.strip())
+    if not words:
+        return command, ""
+    first = words[0].strip('"')
+    path = os.path.abspath(os.path.join(workdir, first))
+    lower = first.lower()
+    if lower.endswith(".ps1") and os.path.isfile(path):
+        new = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", f'"{path}"']
+        return " ".join(new + words[1:]), (
+            f"(ran {first} with powershell -ExecutionPolicy Bypass -File: from cmd a .ps1 opens "
+            "in Notepad, and Windows blocks scripts by default)\n"
+        )
+    if lower.endswith(".sh") and os.path.isfile(path):
+        bash = _git_bash()
+        if bash:
+            return (
+                " ".join([f'"{bash}"', f'"{path}"'] + words[1:]),
+                f"(ran {first} in Git's bash)\n",
+            )
+        return command, ""
+    if _program_name(first) in ("powershell", "pwsh"):
+        flags = [w.lower() for w in words[1:]]
+        has_file = any(f in ("-file", "-f") for f in flags)
+        has_policy = any(f.startswith("-executionpolicy") or f in ("-ep", "-ex") for f in flags)
+        if has_file and not has_policy:
+            return " ".join([words[0], "-ExecutionPolicy", "Bypass"] + words[1:]), ""
+    return command, ""
+
+
+ADMIN_OFF = (
+    "Admin mode is off, so nothing runs as administrator. The user turns it on in /settings "
+    "(Session, Admin mode); run the command without admin, or ask them."
+)
+ADMIN_DECLINED = "The Windows admin prompt was declined: nothing ran."
+
+
+def admin_refusal(background=False) -> None:
+    """Raise when an elevated run cannot happen: admin mode off, not Windows, or a background
+    start (an elevated app is the user's own window; nothing here could stop it)."""
+    from minni_code.safety import admin
+
+    if not admin.on():
+        raise ToolError(ADMIN_OFF)
+    if sys.platform != "win32":
+        raise ToolError("Running as administrator is Windows-only for now; run it without admin.")
+    if background is True or str(background).lower() == "true":
+        raise ToolError("An admin command cannot run in the background; run it and wait.")
+
+
+def elevated_script(command: str, cwd: str, out: str) -> str:
+    """The batch file the elevated cmd runs: into cwd, the command, everything it prints into
+    `out`, its exit code kept. The command is one line of its own, as cmd reads it from a
+    prompt, except that in a batch file `%%` is a single `%`."""
+    return (
+        "@echo off\r\n"
+        f'cd /d "{cwd}"\r\n'
+        f'call :run > "{out}" 2>&1\r\n'
+        "exit /b %ERRORLEVEL%\r\n"
+        ":run\r\n"
+        f"{command}\r\n"
+        "exit /b %ERRORLEVEL%\r\n"
+    )
+
+
+def elevated_launcher(script: str) -> list:
+    """Windows PowerShell starting `script` through UAC (Start-Process -Verb RunAs) and waiting
+    for it. Windows shows its own prompt: that prompt is the approval (admin.py). A declined
+    prompt makes Start-Process fail, which exits 1223 (ERROR_CANCELLED)."""
+    quoted = script.replace("'", "''")
+    ps = (
+        "try { $p = Start-Process -FilePath 'cmd.exe' "
+        f"-ArgumentList '/d','/c','\"{quoted}\"' "
+        "-Verb RunAs -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop; exit $p.ExitCode } "
+        "catch { exit 1223 }"
+    )
+    return ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps]
+
+
+def run_elevated(command: str, cwd: str, timeout: int) -> str:
+    """Run `command` as administrator after Windows' UAC prompt and return its exit code and
+    output, as run_shell does. On a timeout the elevated command may still be running: this
+    process is not elevated and cannot stop it, and the result says so."""
+    import tempfile
+
+    folder = tempfile.mkdtemp(prefix="minnicode-admin-")
+    script = os.path.join(folder, "run.cmd")
+    out = os.path.join(folder, "output.txt")
+    try:
+        with open(script, "w", encoding="utf-8", newline="") as f:
+            f.write(elevated_script(command, cwd, out))
+        try:
+            done = subprocess.run(
+                elevated_launcher(script),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            ran.ended(ran.TIMED_OUT)
+            return (
+                f"[timed out after {timeout}s: the admin command may still be running; "
+                "MinniCode cannot stop a process that runs as administrator]"
+            )
+        if done.returncode == 1223:
+            ran.ended(ran.DECLINED)
+            return ADMIN_DECLINED
+        try:
+            with open(out, "rb") as f:
+                output = decode_output(f.read())
+        except OSError:
+            output = ""
+        ran.exited(done.returncode)
+        return f"(ran as administrator)\nexit code: {done.returncode}\n" + (
+            _truncate_output(output).strip()
+        )
+    finally:
+        import shutil
+
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def _is_pytest_command(command: str) -> bool:
+    lowered = command.strip().lower()
+    return lowered.startswith("pytest") or " -m pytest" in lowered or lowered.endswith("pytest")
+
+
+# A one-shot run (`minnicode -p`, set by agent.start_session): what it starts in the background
+# ends with it.
+ONE_SHOT = False
+# How long a background launch is watched for an early exit (a crash on start).
+LAUNCH_GRACE_S = 2.0
+
+# pid -> {"proc": Popen, "command": str, "started": float}: what this session launched with
+# background true and has not stopped. stop_background only ever acts on these.
+_BACKGROUND: dict[int, dict] = {}
+# pid -> (command, exit code): what this session started that has since ended, so a stop of it
+# says it ended, not "not a background process this session started".
+_ENDED: dict[int, tuple] = {}
+# pid -> {"path", "read", "command"}: where each background launch's output goes, and how much
+# of it read_output has returned. Kept after the program ends (a crash's traceback is what the
+# model needs), removed when the session ends. Only these are readable: never another program's
+# output.
+_LOGS: dict[int, dict] = {}
+# The most read_output waits for its words, and how often it looks.
+READ_WAIT_MAX_S = 120
+READ_POLL_S = 0.25
+
+# Off Windows, every process group this engine started (a command, a background launch, an MCP
+# server), each in its own session for killpg. serve's POSIX guard kills what is left of them
+# when the engine is told to stop or its host goes away, as the Job Object
+# does on Windows. A group is kept after its leader exits while it still has members (`app &`
+# or `nohup app &` leaves one): POSIX does not hand out a pid that is a live group's id. A group
+# found empty is forgotten for good. serve's guard checks every PRUNE_EVERY_S, so an emptied id
+# stays on the list only seconds, not the hours a pid number takes to come round again.
+_GROUPS: dict[int, subprocess.Popen] = {}
+PRUNE_EVERY_S = 2.0
+
+
+def _group_alive(pid: int, proc: subprocess.Popen) -> bool:
+    if proc.returncode is None:
+        return True  # the leader is running or a zombie: its pid is still taken
+    try:
+        os.killpg(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _prune_groups() -> None:
+    for pid, proc in list(_GROUPS.items()):
+        if not _group_alive(pid, proc):
+            _GROUPS.pop(pid, None)
+
+
+def start_pruning() -> None:
+    """serve's POSIX guard: forget emptied groups every PRUNE_EVERY_S, on a daemon thread."""
+    import threading
+
+    def prune():
+        while True:
+            time.sleep(PRUNE_EVERY_S)
+            _prune_groups()
+
+    threading.Thread(target=prune, name="group-prune", daemon=True).start()
+
+
+def own_group(proc: subprocess.Popen) -> None:
+    """Remember a child started with start_new_session, for kill_all_groups."""
+    if sys.platform != "win32":
+        _prune_groups()
+        _GROUPS[proc.pid] = proc
+
+
+def _forget_if_done(proc: subprocess.Popen) -> None:
+    """After a command's leader exited: forget its group unless something is still in it."""
+    if sys.platform != "win32" and not _group_alive(proc.pid, proc):
+        _GROUPS.pop(proc.pid, None)
+
+
+def kill_all_groups() -> int:
+    """SIGKILL every remembered process group that still has members. Safe from a signal
+    handler: no lock, no wait. Returns how many were signalled."""
+    n = 0
+    for pid, proc in list(_GROUPS.items()):
+        _GROUPS.pop(pid, None)
+        if not _group_alive(pid, proc):
+            continue
+        try:
+            os.killpg(pid, signal.SIGKILL)
+            n += 1
+        except OSError:
+            pass
+    return n
+
+
+# The only kinds of file a bare path opens with its default app: passive pages, images,
+# documents and text. An allowlist, not a list of what runs: a default app can run almost
+# anything (a .py opens in the Python launcher), and a missed extension would run code the
+# gate never saw. Anything else runs as a command, where the
+# gate sees what runs.
+_OPENABLE = frozenset(
+    {
+        ".html",
+        ".htm",
+        ".svg",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".webp",
+        ".bmp",
+        ".ico",
+        ".pdf",
+        ".txt",
+        ".md",
+        ".csv",
+        ".json",
+        ".css",
+        ".log",
+    }
+)
+
+
+def _open_project_file(root: str, workdir: str, command: str) -> Optional[str]:
+    """When a background command is nothing but the path of a file in the project, open it
+    with its default app (an HTML page in the browser, an image in the viewer), as a
+    double-click would. None when the command is not such a path: it is then launched as a
+    command. Not through the shell, so `start` stays refused while a page the model built
+    (calculator.html) can still be shown."""
+    text = (command or "").strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+        text = text[1:-1]
+    if not text or has_shell_operators(text) or text.startswith("-"):
+        return None
+    candidate = os.path.join(workdir, text)
+    if not os.path.isfile(candidate):
+        return None
+    # The path checks, on the real path. Absolute, not relative to the root: relpath raises
+    # ValueError for a file on another drive.
+    path = _resolve(root, os.path.abspath(candidate))
+    if is_secret_path(path) or is_memory_dir_path(path):
+        raise ToolError(f"Refused: '{text}' is not a file MinniCode opens.")
+    if os.path.splitext(path)[1].lower() not in _OPENABLE:
+        raise ToolError(
+            f"Refused: only pages, images, documents and text open this way, and "
+            f"opening '{text}' could run it. Run it as a command instead (for example "
+            "'python app.py' with background true)."
+        )
+    try:
+        if sys.platform == "win32":
+            os.startfile(path)  # noqa: S606 - the user's default app for a project file
+        else:
+            opener = "open" if sys.platform == "darwin" else "xdg-open"
+            subprocess.Popen(
+                [opener, path],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+                env=child_env(),
+            )
+    except OSError as e:
+        raise ToolError(f"Could not open '{text}': {e}") from e
+    return f"opened {text} with its default app"
+
+
+def _stop_same(command: str, workdir: str) -> str:
+    """Stop this session's own background process that runs this same command in this same
+    folder, so starting it again restarts it and never leaves two copies ("open it again"
+    would otherwise start `python main.py` a second time while the first copy still runs).
+    Returns the words for the result, or ""."""
+    same = " ".join((command or "").split())
+    stopped = []
+    for entry in background_processes():
+        mine = _BACKGROUND.get(entry["pid"]) or {}
+        if " ".join(mine.get("command", "").split()) != same:
+            continue
+        if os.path.normcase(mine.get("workdir") or "") != os.path.normcase(workdir or ""):
+            continue
+        _kill_tree(mine["proc"])
+        _BACKGROUND.pop(entry["pid"], None)
+        stopped.append(str(entry["pid"]))
+    if not stopped:
+        return ""
+    return (
+        f"The same command was still running from before (pid {', '.join(stopped)}): stopped "
+        "it first, so one copy runs. "
+    )
+
+
+def _launch(command: str, workdir: str, window: bool = False) -> str:
+    """Start a command that keeps running (a GUI app, a dev server) and return without
+    waiting for it. Same gate and approval as any run_shell; the process outlives the turn unless
+    stop_background (or the end of the session) stops it. "Make an app and open it" has no other way
+    through: `start` is refused by the gate and `python app.py` blocks the session until the window
+    is closed. An exit within LAUNCH_GRACE_S is reported with its output, so a crash on start is not
+    mistaken for a running app. With `window` (Windows) it runs in a terminal window the person can
+    watch, through tee_window, whose output read_output reads as well."""
+    replaced = _stop_same(command, workdir)
+    log_path = _new_log_path()
+    log = open(log_path, "w+b")
+    popen_kwargs = {}
+    if sys.platform == "win32":
+        shown = window and not os.environ.get("MINNICODE_NO_NOTICES")  # never in tests or rigs
+        popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | (
+            subprocess.CREATE_NEW_CONSOLE if shown else subprocess.CREATE_NO_WINDOW
+        )
+    else:
+        shown = False
+        popen_kwargs["start_new_session"] = True
+    if window:
+        # tee_window writes the log itself; its own output is the console the person sees.
+        argv = [sys.executable, "-m", "minni_code.tools.tee_window", log_path, command]
+        how = {"args": argv, "stdout": None if shown else subprocess.DEVNULL}
+        how.update(stderr=None if shown else subprocess.DEVNULL, stdin=None)
+    else:
+        how = {"args": command, "shell": True, "stdout": log, "stderr": subprocess.STDOUT}
+        how["stdin"] = subprocess.DEVNULL
+    try:
+        proc = subprocess.Popen(cwd=workdir, env=_background_env(), **how, **popen_kwargs)
+    except OSError as e:
+        log.close()
+        _remove_log(log_path)
+        raise ToolError(f"Could not start the command: {e}") from e
+    try:
+        own_group(proc)
+        code = proc.wait(timeout=LAUNCH_GRACE_S)
+    except subprocess.TimeoutExpired:
+        log.close()
+        _BACKGROUND[proc.pid] = {
+            "proc": proc,
+            "command": command,
+            "started": time.time(),
+            "workdir": workdir,
+        }
+        _LOGS[proc.pid] = {"path": log_path, "read": 0, "command": command, "window": window}
+        ended = _window_exit(log_path)
+        if ended is not None:
+            # The program ended at once; its window stays open a while for the person.
+            output = decode_output(_read_from(_LOGS[proc.pid]))
+            _LOGS[proc.pid]["read"] = len(output.encode("utf-8"))
+            ran.exited(ended)
+            head = f"exited within {LAUNCH_GRACE_S:g}s, exit code: {ended} (its window stays open)"
+            return "\n".join((head, _truncate_output(output).strip())).strip()
+        where = "in a terminal window the person can watch" if window else "in the background"
+        if ONE_SHOT:
+            return (
+                f"started {where} (pid {proc.pid}); this one-shot run stops it when "
+                "your answer ends, so do not tell the user it is running or open: say how to "
+                "start it. read_output with this pid reads what it prints."
+            )
+        return replaced + (
+            f"started {where} (pid {proc.pid}, the shell that runs it; it ends when "
+            "the program ends); it keeps running after this turn. read_output with this pid "
+            "reads what it prints (wait_for waits for a word); look with this pid sends you a "
+            "picture of its window, to check what it shows. "
+            "stop_background with no pid lists what still runs (never search the machine's "
+            "processes for it); stop_background with this pid stops it."
+        )
+    except BaseException:  # Ctrl+C here left it running and off the list stop_background reads
+        _kill_tree(proc)
+        log.close()
+        _remove_log(log_path)
+        raise
+    _forget_if_done(proc)
+    ran.exited(code)  # ended within the grace: how it ended, from the process
+    log.seek(0)
+    output = decode_output(log.read())
+    log.close()
+    _remove_log(log_path)
+    head = f"exited within {LAUNCH_GRACE_S:g}s, exit code: {code}"
+    return "\n".join((head, _truncate_output(output).strip())).strip()
+
+
+def _window_exit(log_path: str):
+    """The exit code tee_window wrote beside the log when the program in a window ended, else
+    None (still running, or not a window)."""
+    from minni_code.tools.tee_window import exit_path
+
+    try:
+        with open(exit_path(log_path), encoding="utf-8") as f:
+            return int(f.read().strip() or 0)
+    except (OSError, ValueError):
+        return None
+
+
+def window_note(window) -> str:
+    """Why `window` ran as a plain background start, or "" when a window can open."""
+    if not (window is True or str(window).lower() == "true"):
+        return ""
+    from minni_code.safety import child_rules as fleet_rules
+
+    if fleet_rules.is_child():
+        return "(no window in a fleet: it runs in the background) "
+    if sys.platform != "win32":
+        return "(a terminal window opens on Windows only for now: it runs in the background) "
+    if getattr(sys, "frozen", False):
+        return "(this build cannot open a terminal window: it runs in the background) "
+    return ""
+
+
+INTERRUPTED_NOTE = "[stopped: the user pressed Esc; output so far below]"
+_POLL_S = 0.1
+
+
+def decode_output(data) -> str:
+    """A command's output as text, line by line: UTF-8 where a line is UTF-8 (git, Python,
+    most tools), else the Windows console's code page, which cmd's own commands (dir, type,
+    echo) write in. Read as UTF-8 alone, `dir` in a folder named "caf\u00e9 projet \u00fc"
+    comes back as "caf\ufffd projet \ufffd"."""
+    if not data:
+        return ""
+    if isinstance(data, str):
+        return data
+    page = None
+    lines = []
+    for line in data.splitlines(keepends=True):
+        try:
+            lines.append(line.decode("utf-8"))
+            continue
+        except UnicodeDecodeError:
+            pass
+        page = page or _console_code_page()
+        lines.append(line.decode(page, errors="replace"))
+    return "".join(lines)
+
+
+def _console_code_page() -> str:
+    """The code page cmd writes in (the console's, else the OEM one); UTF-8 elsewhere."""
+    if sys.platform == "win32":
+        try:
+            import codecs
+            import ctypes
+
+            kernel32 = ctypes.windll.kernel32
+            number = kernel32.GetConsoleOutputCP() or kernel32.GetOEMCP()
+            if number and number != 65001:
+                name = f"cp{number}"
+                codecs.lookup(name)
+                return name
+        except (AttributeError, OSError, LookupError):
+            pass
+    return "utf-8"
+
+
+def _run_process(command, cwd: str, timeout: int) -> tuple[Optional[int], str, str]:
+    """Run a shell command and return (exit code, combined output, how), where
+    how is "done", "timeout" or "interrupted". Polls instead of one blocking
+    wait so Esc (interrupt.interrupted) can stop it; a stopped or timed-out
+    command is killed with its whole process tree, not just the shell. A list is a program
+    and its arguments, started as they are with no shell between (run_powershell_line)."""
+    popen_kwargs = {}
+    if sys.platform != "win32":
+        popen_kwargs["start_new_session"] = True  # own process group, for killpg
+    proc = subprocess.Popen(
+        command,
+        shell=isinstance(command, str),
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL,
+        # Bytes, decoded by decode_output: cmd's own commands write in the console's code
+        # page, not UTF-8, and a stray byte never becomes a UnicodeDecodeError.
+        env=child_env(),
+        **popen_kwargs,
+    )
+    try:
+        own_group(proc)
+        code, output, how = _wait(proc, timeout)
+    except BaseException:
+        # Ctrl+C (the command is in its own session, so the terminal's never reaches it), a
+        # stop signal (stop_signals.py) or a bug: the command never outlives the wait for it.
+        _kill_tree(proc)
+        try:
+            proc.communicate(timeout=1)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+        ran.ended(ran.STOPPED)
+        raise
+    # How it ended, for the session's tool log: from the process, never from its output.
+    if how == "done":
+        ran.exited(code)
+    else:
+        ran.ended(ran.TIMED_OUT if how == "timeout" else ran.STOPPED)
+    return code, output, how
+
+
+def _wait(proc: subprocess.Popen, timeout: int) -> tuple[Optional[int], str, str]:
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            out, _ = proc.communicate(timeout=_POLL_S)
+            _forget_if_done(proc)
+            return proc.returncode, decode_output(out), "done"
+        except subprocess.TimeoutExpired:
+            pass
+        if interrupt.interrupted():
+            how = "interrupted"
+        elif time.monotonic() >= deadline:
+            how = "timeout"
+        else:
+            continue
+        _kill_tree(proc)
+        try:
+            out, _ = proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            out = b""
+        return None, decode_output(out), how
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    """Kill the command and everything it started, by its own PID only."""
+    _GROUPS.pop(proc.pid, None)
+    try:
+        if sys.platform == "win32":
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                capture_output=True,
+                timeout=10,
+            )
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+    try:
+        # Reap it: a killed child nobody waits for stays a zombie, which still answers to its
+        # pid (a restarted copy would look alive for the whole wait).
+        proc.wait(timeout=2)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def _log_dir() -> str:
+    """Background output, in MinniCode's own home (owner-only; no tool reaches it)."""
+    from minni_code.core import config
+
+    folder = os.path.join(str(config.user_home_dir()), "background")
+    os.makedirs(folder, exist_ok=True)
+    return folder
+
+
+def _new_log_path() -> str:
+    import uuid
+
+    return os.path.join(_log_dir(), f"{os.getpid()}-{uuid.uuid4().hex}.log")
+
+
+def _remove_log(path: str) -> None:
+    from minni_code.tools.tee_window import exit_path
+
+    for name in (path, exit_path(path)):
+        try:
+            os.remove(name)
+        except OSError:
+            pass
+
+
+def _background_env() -> dict:
+    """child_env, and Python prints at once: written to a file its output is held in a buffer,
+    so the game's lines reached read_output only when it ended (or never, if it hung)."""
+    env = child_env()
+    env.setdefault("PYTHONUNBUFFERED", "1")
+    return env
+
+
+def read_output(root: str, pid: int, wait_for: str = "", seconds: int = 0) -> str:
+    """What a program this session started with background true printed since the last read,
+    stdout and stderr together. With `wait_for`, waits up to `seconds` (at most
+    READ_WAIT_MAX_S) for those words to appear in the new output, and stops early when the
+    program ends. Only MinniCode's own launches: any other pid is refused."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError) as e:
+        raise ToolError(f"pid must be a number, got {pid!r}") from e
+    entry = _LOGS.get(pid)
+    if entry is None:
+        raise ToolError(
+            f"pid {pid} is not a background process this session started; only their output "
+            "can be read. Call stop_background with no pid to list them."
+        )
+    try:
+        seconds = max(0.0, min(float(seconds or 0), READ_WAIT_MAX_S))
+    except (TypeError, ValueError) as e:
+        raise ToolError(f"seconds must be a number, got {seconds!r}") from e
+    wait_for = str(wait_for or "")
+    deadline = time.monotonic() + (seconds if (wait_for or seconds) else 0)
+    found = False
+    while True:
+        proc = (_BACKGROUND.get(pid) or {}).get("proc")
+        window_code = _window_exit(entry["path"])  # a window lingers after its program ends
+        # Checked before the read: its last lines count.
+        ended = proc is None or proc.poll() is not None or window_code is not None
+        data = _read_from(entry)
+        text = decode_output(data)
+        found = bool(wait_for) and wait_for.lower() in text.lower()
+        if found or ended or time.monotonic() >= deadline:
+            break
+        time.sleep(READ_POLL_S)
+    entry["read"] += len(data)
+    if window_code is not None:
+        state = f"ended, exit code {window_code} (its window stays open a while)"
+    elif proc is None:
+        state = "ended" + (f", exit code {_ENDED[pid][1]}" if pid in _ENDED else "")
+    elif ended:
+        state = f"ended, exit code {proc.returncode}"
+    else:
+        state = "still running"
+    head = f"pid {pid} ({entry['command']}): {state}."
+    if wait_for and not found:
+        head += f" {wait_for!r} did not appear" + (f" within {seconds:g}s." if seconds else ".")
+    elif wait_for:
+        head += f" {wait_for!r} appeared."
+    body = _truncate_output(text).strip() if text.strip() else "(no new output)"
+    return f"{head}\n{body}"
+
+
+def _read_from(entry: dict) -> bytes:
+    try:
+        with open(entry["path"], "rb") as f:
+            f.seek(entry["read"])
+            return f.read()
+    except OSError:
+        return b""
+
+
+def background_processes() -> list[dict]:
+    """The processes this session started with background true and that still run."""
+    for pid, entry in list(_BACKGROUND.items()):
+        if entry["proc"].poll() is not None:
+            _ENDED[pid] = (entry["command"], entry["proc"].returncode)
+            _BACKGROUND.pop(pid, None)
+            _forget_if_done(entry["proc"])
+    return [{"pid": pid, "command": e["command"]} for pid, e in _BACKGROUND.items()]
+
+
+def stop_background(root: str, pid: int = None) -> str:
+    """Stop a process this session started in the background, with its whole tree. Only
+    MinniCode's own launches: any other pid is refused, so this is never a general kill.
+    No pid lists what is running."""
+    running = background_processes()
+    if pid is None:
+        if not running:
+            return "no background processes started by this session are running"
+        return "\n".join(f"pid {p['pid']}: {p['command']}" for p in running)
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError) as e:
+        raise ToolError(f"pid must be a number, got {pid!r}") from e
+    entry = _BACKGROUND.get(pid)
+    if entry is None and pid in _ENDED:
+        command, code = _ENDED[pid]
+        return f"pid {pid} ({command}) has already ended (exit code {code}); nothing to stop"
+    if entry is None:
+        raise ToolError(
+            f"pid {pid} is not a background process this session started; only those can be "
+            "stopped. Call stop_background with no pid to list them."
+        )
+    _kill_tree(entry["proc"])
+    _BACKGROUND.pop(pid, None)
+    if (_LOGS.get(pid) or {}).get("window"):
+        # Told nothing, the model says the window "is still open".
+        return f"stopped pid {pid} ({entry['command']}) and closed its terminal window"
+    return f"stopped pid {pid} ({entry['command']})"
+
+
+def stop_all_background() -> int:
+    """At session end: stop what this session left running. Returns how many."""
+    running = background_processes()
+    for p in running:
+        _kill_tree(_BACKGROUND[p["pid"]]["proc"])
+        _BACKGROUND.pop(p["pid"], None)
+    for pid in list(_LOGS):
+        _remove_log(_LOGS.pop(pid)["path"])
+    return len(running)
+
+
+# Of MAX_OUTPUT_CHARS, how much comes from the start of the output; the rest
+# is the tail. Errors, tracebacks and test summaries are at the END of a
+# command's output, so a head-only cut would throw away exactly the part
+# the model needs and cost a re-run to see it.
+HEAD_OUTPUT_CHARS = 1000
+
+
+def _truncate_output(output: str) -> str:
+    if len(output) <= MAX_OUTPUT_CHARS:
+        return output
+    tail_chars = MAX_OUTPUT_CHARS - HEAD_OUTPUT_CHARS
+    dropped = len(output) - MAX_OUTPUT_CHARS
+    return (
+        output[:HEAD_OUTPUT_CHARS]
+        + f"\n[...{dropped} chars omitted from the middle...]\n"
+        + output[-tail_chars:]
+    )

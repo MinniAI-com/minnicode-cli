@@ -1,0 +1,29 @@
+{
+  "name": "14-memory-written-in-desktop",
+  "feature": "Memory section",
+  "about": "The person writes a memory of their own: in Desktop with New memory in Settings' Memory section, in the terminal with /remember. Either way /memory lists it as theirs, by you.",
+  "steps": [
+    {
+      "remember": {
+        "text": "The staging server is staging.example.test.",
+        "where": "project",
+        "always": false
+      },
+      "only": "desktop"
+    },
+    {
+      "send": "/remember The staging server is staging.example.test.",
+      "only": "terminal"
+    },
+    {
+      "send": "/memory"
+    }
+  ],
+  "expect": {
+    "says": [
+      "saved memories (1)",
+      "The staging server is staging.example.test.",
+      "by you"
+    ]
+  }
+}

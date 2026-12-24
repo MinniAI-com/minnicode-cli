@@ -1,0 +1,28 @@
+name: PR title
+
+# A separate workflow from ci.yml on purpose: editing just the title should re-check this
+# without re-running the whole test matrix, which needs its own `types:` (ci.yml's default
+# pull_request trigger doesn't include `edited`).
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, synchronize, reopened]
+
+# The workflow reads the code and nothing more.
+permissions:
+  contents: read
+
+jobs:
+  check-prefix:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require a (fix)/(feat)/(refactor)/(docs) prefix
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if ! echo "$TITLE" | grep -qE '^\((fix|feat|refactor|docs)\) \S'; then
+            echo "PR title must start with (fix), (feat), (refactor), or (docs), followed by a space and what the change actually does."
+            echo "Got: $TITLE"
+            exit 1
+          fi
+          echo "OK: $TITLE"

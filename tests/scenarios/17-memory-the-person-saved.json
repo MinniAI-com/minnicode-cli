@@ -1,0 +1,42 @@
+{
+  "name": "17-memory-the-person-saved",
+  "feature": "Memory section",
+  "about": "The person saves a memory of their own, then corrects it in chat. A dim line names it, the model's save over it is refused with a message and no question, and the memory still holds the person's words.",
+  "model": [
+    {
+      "tool": "save_memory",
+      "args": {
+        "name": "the-deploy-day-is",
+        "description": "Which day the team deploys",
+        "type": "project",
+        "content": "The deploy day is Monday."
+      }
+    },
+    {"text": "That memory is yours to change."}
+  ],
+  "steps": [
+    {
+      "remember": {
+        "text": "The deploy day is Friday.",
+        "where": "project",
+        "always": false
+      },
+      "only": "desktop"
+    },
+    {
+      "send": "/remember The deploy day is Friday.",
+      "only": "terminal"
+    },
+    {"send": "no, the deploy day is Monday now"},
+    {"wait": "That memory is yours to change."},
+    {"send": "/memory the-deploy-day-is"}
+  ],
+  "expect": {
+    "says": [
+      "(a saved memory may be out of date: the-deploy-day-is)",
+      "is a memory the person saved",
+      "That memory is yours to change.",
+      "The deploy day is Friday."
+    ]
+  }
+}

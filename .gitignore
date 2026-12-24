@@ -1,0 +1,16 @@
+# Binaries are not in git: they live on GitHub Releases.
+MinniCode.exe
+*.whl
+build/
+dist/
+*.spec
+*.egg-info/
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.log
+.env
+
+# Written by the release script into its build copy only
+src/minni_code/_release.py

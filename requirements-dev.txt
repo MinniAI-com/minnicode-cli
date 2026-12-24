@@ -1,0 +1,11 @@
+-r requirements.txt
+pyinstaller==6.22.3
+pytest==9.2.0
+# Runs the suite on every core: 7 min 51 s one at a time, 88 s on 12 workers (2026-11-08).
+pytest-xdist==3.8.0
+ruff==0.17.6
+black==26.10.1
+pip-audit==2.10.1
+# A real session in a Windows pseudo-console, for checks that type into the terminal
+pywinpty==3.1.2; sys_platform == "win32"
+pyte==0.8.2

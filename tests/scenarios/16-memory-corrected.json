@@ -1,0 +1,41 @@
+{
+  "name": "16-memory-corrected",
+  "feature": "Memory section",
+  "about": "The model saves a memory; later the person corrects it. A dim line names the memory that may be out of date, and the model saves it again under the same name with the corrected text.",
+  "model": [
+    {
+      "tool": "save_memory",
+      "args": {
+        "name": "package-manager",
+        "description": "Which package manager this project uses",
+        "type": "project",
+        "content": "This project uses npm."
+      }
+    },
+    {"text": "Noted: npm."},
+    {
+      "tool": "save_memory",
+      "args": {
+        "name": "package-manager",
+        "description": "Which package manager this project uses",
+        "type": "project",
+        "content": "This project uses pnpm."
+      }
+    },
+    {"text": "Updated: pnpm."}
+  ],
+  "steps": [
+    {"send": "The package manager here is npm"},
+    {"wait": "Noted: npm."},
+    {"send": "no, the package manager is pnpm now"},
+    {"wait": "Updated: pnpm."},
+    {"send": "/memory package-manager"}
+  ],
+  "expect": {
+    "says": [
+      "(a saved memory may be out of date: package-manager)",
+      "Updated: pnpm.",
+      "This project uses pnpm."
+    ]
+  }
+}

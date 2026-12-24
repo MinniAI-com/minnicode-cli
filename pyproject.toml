@@ -1,0 +1,58 @@
+[project]
+name = "minnicode"
+version = "0.25.0"
+description = "MinniCode: our own low-cost, open-model coding agent"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+    "httpx==0.28.1",
+    "rich==15.0.0",
+    "python-dotenv==1.2.4",
+    "prompt_toolkit==3.0.53",
+]
+
+[project.scripts]
+minni-code = "minni_code.__main__:main"
+minnicode = "minni_code.__main__:main"
+minni = "minni_code.__main__:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+# The wheel is the open terminal alone: MinniCode Desktop's package and Minni's own development
+# one stay out of it (tests/integration/wheel_build.mjs). `pip install -e .` puts src/ itself on
+# the path, so a checkout still runs both.
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["minni_code", "minni_code.*"]
+
+[tool.setuptools.package-data]
+"minni_code" = ["THIRD_PARTY_NOTICES.txt", "assets/*.ico"]
+"minni_code.custom" = ["builtin_agents/*.json"]
+"minni_code.memory" = ["AlwaysOnMemory.md", "OnDemandMemory/*.md", "control/*.md"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]
+
+[tool.black]
+line-length = 100
+target-version = ["py310"]
+
+[tool.pytest.ini_options]
+pythonpath = [".", "src"]
+testpaths = ["tests"]
+# A plain local run skips the slow tests (tests/slow_tests.txt); `-m ""` runs everything, as CI
+# and a release do. `-m ui` runs the screen tests only.
+addopts = ["-m", "not slow"]
+# A test stuck for 2 minutes prints every thread's stack, so a hang names itself.
+faulthandler_timeout = 120
+markers = [
+    "slow: a test of 1 s or more, never a safety test (tests/slow_rules.py); run with -m \"\"",
+    "ui: a screen or input test (tests/slow_rules.UI_FILES); pytest -m ui while changing the layout",
+]

@@ -1,0 +1,26 @@
+# What the repo's formatters already enforce, for editors that do not run them:
+# .gitattributes (LF everywhere), and black and ruff (pyproject.toml).
+# This file sets no style of its own. https://editorconfig.org
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+
+[*.py]
+indent_style = space
+indent_size = 4
+max_line_length = 100
+trim_trailing_whitespace = true
+
+[*.{ts,tsx,js,mjs,cjs,json,css,html}]
+indent_style = space
+indent_size = 2
+max_line_length = 100
+trim_trailing_whitespace = true
+
+[*.{yml,yaml}]
+indent_style = space
+indent_size = 2
