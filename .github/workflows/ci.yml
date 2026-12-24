@@ -16,53 +16,27 @@ permissions:
   contents: read
 
 jobs:
-  # Lint and format do not depend on the OS or the Python version: once is enough.
-  lint:
-    runs-on: ubuntu-latest
+  # This draft PR only: one Windows job that repeats one test. Never merged.
+  repeats:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - run: python -m venv .venv && .venv/bin/pip install -e . -r requirements-dev.txt
-      - run: .venv/bin/python -m ruff check src/ tests/ scripts/
-      - run: .venv/bin/python -m black --check src/ tests/ scripts/
-      # Known vulnerabilities in anything MinniCode ships, from the hashed full lock.
-      - run: .venv/bin/python -m pip_audit --require-hashes --disable-pip -r requirements.lock
-      # The notices file names every package MinniCode ships (minnicode --licenses).
-      - run: .venv/bin/python scripts/render/third_party_notices.py --check
-
-  # The product ships as one wheel for Windows, macOS and Linux, so the suite runs on all
-  # three. Python 3.10 is the oldest pyproject.toml supports; it runs on Linux only, the
-  # cheapest runner, since a version break is not OS-specific.
-  minnicode-test:
-    runs-on: ${{ matrix.os }}
-    # A stuck test ends the job, and faulthandler_timeout prints where it stuck.
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-latest, python: "3.13" }
-          - { os: windows-latest, python: "3.13" }
-          - { os: macos-latest, python: "3.13" }
-          - { os: ubuntu-latest, python: "3.10" }
-    defaults:
-      run:
-        shell: bash
-    env:
-      # The venv's own folder: Scripts on Windows, bin elsewhere.
-      # (The runner context is not available in job-level env, so this reads the matrix.)
-      VENV_BIN: ${{ startsWith(matrix.os, 'windows') && '.venv/Scripts' || '.venv/bin' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ matrix.python }}
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-      - run: python -m venv .venv && "$VENV_BIN/pip" install -e . -r requirements-dev.txt
-      - run: '"$VENV_BIN/python" -m pytest -q -n auto -m "" -o faulthandler_timeout=300'
-      - run: node tests/integration/jail_from_outside.mjs
-      - run: node tests/integration/wheel_build.mjs
+      - run: python -m venv .venv && .venv/Scripts/pip install -e . -r requirements-dev.txt
+      - name: Who holds the file, one session at a time
+        run: .venv/Scripts/python probe/who_holds_it.py 60 1
+      - name: Who holds the file, on a busy machine
+        run: .venv/Scripts/python probe/who_holds_it.py 40 12
+      - name: The test, 400 times
+        env:
+          REPEATS: "400"
+          PYTHONPATH: probe
+        run: >
+          .venv/Scripts/python -m pytest -q -n 12 -m "" -p repeat_plugin --tb=line
+          "tests/tools/test_read_output.py::test_the_output_files_are_gone_when_the_session_ends"
