@@ -100,8 +100,9 @@ def render() -> str:
         "MinniCode third-party notices",
         "",
         "MinniCode ships the following open-source software. Each is used under its own license,",
-        "reproduced below. The Windows exe bundles all of it; the wheel installs the packages",
-        "separately, each with its own license files.",
+        "reproduced below. MinniCode's wheel carries the packages, each with its own license",
+        "files. Python and PyInstaller's bootloader, the last two here, come only with a Windows",
+        "exe.",
         "",
     ]
     for dist in runtime_closure():

@@ -253,28 +253,29 @@ tokenizer tokens told tolowercase toml tone too took tool tool's toolbar toolerr
 top toplevel topup total totalcount touch touched touches touching tox traceback track tracker
 tracking trailing training transcript translate translation transport trap treat treating tree
 tree's trial trial's tried tries trigger triggers trim trimmed trojan true truecolor truncated
-trust trusted try trying tsc tsup tsx tts turn turn's turned turning turns twice two txt type
-typecheck typed types typeset typing uddg ulimit ultra umask umount unalias unasked unattended
-unauthorized unavailable uncaught unchanged uncommitted under underline underscores undid undo
-undoable undoes undoing unexpected unfamiliar unfinished unicode unins uninstall uninstalled
-uninstaller unique unit unittest unknown unknownerror unless unmatched unmodifiedtext unpacks
-unread unreadable unresolved unrestricted unsaved unset unsigned unstaged until untouched
-untrusted unused unverified up update updated updates updating upgrade upkeep upload uploaded
-uploading upper ups upstream uri uris url urlfragment urls us usable usage usd use used user
-user's userdomain username uses using usr utc utf uv's uvw uvx vague valid validate value values
-var varfileinfo variable variables variant vars vault vbscript vdir vendor venv ver verb
-verbatim verified verifier verify version versions verysilent vet vetted vfree via video view
-viewbox viewport vim vimrc violet virt vis visible vision visit visual vite vitest vivaldi vllm
-vlm vol volatile volta vscode vssadmin wait waited waiting waits want wanted wants warn warned
-warning warns was wash wasn watch watcher watching wattributes way wcag we web webfetch webm
-webp webpack webrequest websearch website websocket websocketdebuggerurl week week's weekly
-weight welcome well went were wevtutil wezterm wget what what's when where whether which
-whichever while white whitespace whl who whoami whole whose why width will willing win windir
-window window's windows windowsapps windowspowershell windowsruntime windowsterminal windowstyle
-windowsvirtualkeycode windsurf winerror winget winicon wip with withdraw withdrawn withdraws
-withdrew within without wmic won word wording wordmark words work workdir worked working
-workingdirectory works workspace workspace's workspaces worktree worktreeconfig worktrees worth
-would wrangler wrap wrapped write writer writes writing written wrong wrote wscript wsl wsl's
-www xargs xattr xclip xcopy xdg xhigh xml xmldocument xmlns xsel yaml yarn yarnrc yellow yes yet
-yml you you've your yours yourself yum zero zgrep zip zlogin zlogout zprofile zsh zshenv zshrc
+trust trusted try trying tsc tsup tsx tts tty turn turn's turned turning turns twice two txt
+type typecheck typed types typeset typing uddg ulimit ultra umask umount unalias unasked
+unattended unauthorized unavailable uncaught unchanged uncommitted under underline underscores
+undid undo undoable undoes undoing unexpected unfamiliar unfinished unicode unins uninstall
+uninstalled uninstaller unique unit unittest unknown unknownerror unless unmatched
+unmodifiedtext unpacks unread unreadable unresolved unrestricted unsaved unset unsigned unstaged
+until untouched untrusted unused unverified up update updated updates updating upgrade upkeep
+upload uploaded uploading upper ups upstream uri uris url urlfragment urls us usable usage usd
+use used user user's userdomain username uses using usr utc utf uv's uvw uvx vague valid
+validate value values var varfileinfo variable variables variant vars vault vbscript vdir vendor
+venv ver verb verbatim verified verifier verify version versions verysilent vet vetted vfree via
+video view viewbox viewport vim vimrc violet virt vis visible vision visit visual vite vitest
+vivaldi vllm vlm vol volatile volta vscode vssadmin wait waited waiting waits want wanted wants
+warn warned warning warns was wash wasn watch watcher watching wattributes way wayland wcag we
+web webfetch webm webp webpack webrequest websearch website websocket websocketdebuggerurl week
+week's weekly weight welcome well went were wevtutil wezterm wget what what's when where whether
+which whichever while white whitespace whl who whoami whole whose why width will willing win
+windir window window's windows windowsapps windowspowershell windowsruntime windowsterminal
+windowstyle windowsvirtualkeycode windsurf winerror winget winicon wip with withdraw withdrawn
+withdraws withdrew within without wmic won word wording wordmark words work workdir worked
+working workingdirectory works workspace workspace's workspaces worktree worktreeconfig
+worktrees worth would wrangler wrap wrapped write writer writes writing written wrong wrote
+wscript wsl wsl's www xargs xattr xclip xcopy xdg xhigh xml xmldocument xmlns xsel yaml yarn
+yarnrc yellow yes yet yml you you've your yours yourself yum zero zgrep zip zlogin zlogout
+zprofile zsh zshenv zshrc
 """.split())

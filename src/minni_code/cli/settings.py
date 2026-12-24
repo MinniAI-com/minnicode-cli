@@ -390,6 +390,7 @@ def _a_question():
 MAX_WRONG = 5  # wrong entries before a plain menu gives up, as if q was typed
 # A row only the first launch's card has: there is nothing before it, so q quits.
 FIRST_MENU_ROWS = ("Quit", "Start MinniCode")
+SKIP_ROW = "Skip"  # a card with this row goes on without an answer: there q skips
 
 
 SETUP_FIRST = "Setup comes first:"
@@ -419,7 +420,8 @@ def plain_choose(console: Console):
         foot += f" Enter alone picks {pick}." if pick else ""
         # The first menu has no step to go back to: there q quits.
         quits = any(str(label) in FIRST_MENU_ROWS for _, label in options)
-        foot += " q quits." if quits else " q goes back."
+        skips = any(str(label) == SKIP_ROW for _, label in options)
+        foot += " q quits." if quits else " q skips." if skips else " q goes back."
 
         def draw() -> int:
             with _a_question():
@@ -450,7 +452,7 @@ def plain_choose(console: Console):
                 return default if raw == "" else None
             if raw.isdigit() and 1 <= int(raw) <= len(options):
                 return options[int(raw) - 1][0]
-            way_out = "q quits" if quits else "q goes back"
+            way_out = "q quits" if quits else "q skips" if skips else "q goes back"
             enter = f" (Enter alone picks {pick})" if pick else ""
             if looks_like_a_message(typed):
                 # A message typed at the first-run question gets a hint that this is setup, not

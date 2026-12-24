@@ -93,7 +93,7 @@ def test_no_menu_for_plain_text_or_after_a_space():
 
 def test_typing_narrows_the_menu():
     menu = slash_completer(lambda: [_skill("standup")])
-    assert _names(menu, "/st") == ["/status", "/standup"]
+    assert _names(menu, "/st") == ["/status", "/star", "/standup"]
     assert _names(menu, "/und") == ["/undo"]
     assert _names(menu, "/nothing-like-this") == []
 
@@ -210,7 +210,9 @@ def test_enter_on_a_highlighted_row_does_not_send(tmp_path):
 
 
 def test_skills_can_be_picked_from_the_menu(tmp_path):
-    sent, _ = _type(tmp_path, "/st", DOWN, DOWN, "\r", "\r", skills=lambda: [_skill("standup")])
+    sent, _ = _type(
+        tmp_path, "/st", DOWN, DOWN, DOWN, "\r", "\r", skills=lambda: [_skill("standup")]
+    )
     assert sent == "/standup"
 
 

@@ -22,6 +22,9 @@ from tests.cases import each_case
 SECRET = "sk-live-" + "q" * 32
 HEADER_SECRET = "ghp_" + "Z" * 36
 INPUT_FILLED = "do-not-show-this-value"
+# Python 3.10 has no tomllib: Codex's file is skipped there, with a note, and each test that
+# has one checks that.
+READS_CODEX = external._has_toml()
 
 
 @pytest.fixture(autouse=True)
@@ -140,18 +143,18 @@ def test_every_tool_s_user_file_is_read_and_tagged(tmp_path):
         "gem": "gemini",
         "gem-sse": "gemini",
         "gem-cmd": "gemini",
-        "docs": "codex",
-        "remote": "codex",
+        **({"docs": "codex", "remote": "codex"} if READS_CODEX else {}),
     }
     assert all(s.scope == "user" for s in found.values())
     assert found["wind"].kind == "http" and found["wind"].url == "https://wind.example.com/mcp"
     assert found["gem"].kind == "http" and found["gem-sse"].kind == "sse"
     assert found["cop"].kind == "http" and found["cur"].kind == "stdio"
-    assert found["docs"].env_names == ("DOCS_KEY", "PASSED_THROUGH")
-    assert found["remote"].headers == {
-        "Authorization": "Bearer ${REMOTE_TOKEN}",
-        "X-Team": "${TEAM_ID}",
-    }
+    if READS_CODEX:
+        assert found["docs"].env_names == ("DOCS_KEY", "PASSED_THROUGH")
+        assert found["remote"].headers == {
+            "Authorization": "Bearer ${REMOTE_TOKEN}",
+            "X-Team": "${TEAM_ID}",
+        }
     assert (
         found["desk"].tool_label == "Claude Desktop" and found["desk"].ref == "claude-desktop:desk"
     )
@@ -168,9 +171,14 @@ def test_the_older_windsurf_file_is_read_too(tmp_path):
 def test_codex_home_moves_codex_s_file(tmp_path, monkeypatch):
     elsewhere = tmp_path / "codex-home"
     _write(elsewhere / "config.toml", '[mcp_servers.moved]\ncommand = "m"\n')
-    _write(_home() / ".codex" / "config.toml", '[mcp_servers.default]\ncommand = "d"\n')
+    default = _write(_home() / ".codex" / "config.toml", '[mcp_servers.default]\ncommand = "d"\n')
     monkeypatch.setenv("CODEX_HOME", str(elsewhere))
-    assert [s.name for s in external.read(str(tmp_path))] == ["moved"]
+    if READS_CODEX:
+        assert [s.name for s in external.read(str(tmp_path))] == ["moved"]
+        return
+    default.unlink()  # the note is about the moved file
+    scan = external.scan(str(tmp_path))
+    assert scan.servers == [] and "Python 3.11" in scan.notes[0]
 
 
 def test_codex_is_skipped_with_a_note_on_python_3_10(tmp_path, monkeypatch):
@@ -317,6 +325,9 @@ def test_each_tool_s_repo_file_is_shown_and_never_imported(tmp_path):
 def test_codex_s_repo_file_is_shown_and_never_imported(tmp_path):
     _write(tmp_path / ".codex" / "config.toml", '[mcp_servers.team]\ncommand = "t"\n')
     found = external.read(str(tmp_path))
+    if not READS_CODEX:
+        assert found == []
+        return
     assert [(s.scope, s.tool) for s in found] == [("project", "codex")]
     with pytest.raises(external.ImportRefused, match="a file from the repo"):
         external.import_entry(found[0])
@@ -402,9 +413,13 @@ def test_import_from_vscode_makes_its_inputs_keys_to_fill(tmp_path):
 
 def test_import_from_codex_and_windsurf_keeps_variable_names(tmp_path):
     _every_tool()
-    _, docs, names = external.import_entry(external.find(str(tmp_path), "docs"))
-    assert docs["env"] == {"DOCS_KEY": "${DOCS_KEY}", "PASSED_THROUGH": "${PASSED_THROUGH}"}
-    assert SECRET not in json.dumps(docs)
+    docs = external.find(str(tmp_path), "docs")
+    if READS_CODEX:
+        _, docs, names = external.import_entry(docs)
+        assert docs["env"] == {"DOCS_KEY": "${DOCS_KEY}", "PASSED_THROUGH": "${PASSED_THROUGH}"}
+        assert SECRET not in json.dumps(docs)
+    else:
+        assert docs is None
     _, wind, names = external.import_entry(external.find(str(tmp_path), "wind"))
     assert wind == {
         "url": "https://wind.example.com/mcp",

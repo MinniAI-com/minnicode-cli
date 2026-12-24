@@ -5,6 +5,8 @@ dependency, and their licenses require these notices to travel with each copy.""
 import sys
 from pathlib import Path
 
+from minni_code.cli.star import REPO_URL
+
 NAME = "THIRD_PARTY_NOTICES.txt"
 
 
@@ -21,6 +23,6 @@ def notices_text() -> str:
     except OSError:
         return (
             "The third-party notices file is missing from this install. They are "
-            "published at https://github.com/MinniAI-com/minnicode-cli/blob/main/src/minni_code/"
+            f"published at {REPO_URL}/blob/main/src/minni_code/"
             "THIRD_PARTY_NOTICES.txt\n"
         )

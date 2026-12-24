@@ -576,6 +576,7 @@ approval prompt, and hands the output to the model as context for your next ques
 | `/cost` | tokens used this session (plus cached input tokens, when the provider reports them) |
 | `/usage` | tokens this session, plus your OpenRouter day count when known |
 | `/topup` | open minniai.com/account in your browser to buy MinniCode Pro top-up credit |
+| `/star` | open MinniCode's GitHub page in your browser, where you can star it |
 | `/models` | the Models screen (keys, a local model, Start on); `/models list` prints the live catalog (no key sent) |
 | `/model <words\|id\|default>` | switch model; a word searches: `/model deepseek`; a paid one asks first |
 | `/provider <name>` | `openrouter` (default `nvidia/nemotron-3-ultra-550b-a55b:free`, 50 a day free), `nvidia` (default `nvidia/nemotron-3-ultra-550b-a55b`, free key), `anthropic` (Claude on your own Anthropic key, paid per use, models `sonnet`, `opus`, `haiku`, `fable`; see "Use Claude on your own Anthropic key" above) or `local` (the model on this computer set up in `/settings`; it never falls back to the cloud unless you turned that on). Switches to that provider's default model; needs that provider's key. MinniCode calls that provider directly on your own key, and still falls back to your other free key's models if this one fails (never to or from `anthropic`). Session-only, like `/model`; never persisted. |

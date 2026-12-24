@@ -41,8 +41,13 @@ GOLDEN = json.loads((ROOT / "tests" / "fixtures" / "report_render.json").read_te
 NVIDIA = "nvapi-" + "Q7" * 20
 OPENROUTER = "sk-or-v1-" + "a1b2c3d4" * 8
 GOOGLE = "AIza" + "B9x_" * 8 + "abc"
-JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlF"
+JWT = ".".join(
+    ("eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", "dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlF")
+)
 GITHUB = "ghp_" + "Z" * 36
+# In pieces, as every made-up key here: a secret scanner reads the file, not the value.
+DISCORD = ".".join(("MTk4NjIyMjU0NTk2NTYxNzI4", "Cl2FMQ", "ZnCjm1XVW7vRze4b7Cq4se7kKWs"))
+STRIPE = "sk_test_" + "4eC39HqLyjWDarjt"
 TOKEN = "issued-token-" + "x" * 30
 TOKEN_2 = "second-token-" + "y" * 30
 RID = "3f0c9a52-6b1e-4c2a-9d7e-0f6a1b2c3d4e"
@@ -873,8 +878,8 @@ PROBE = (
     "Sign-in failed with --password hunter2xyz",
     "The server refused Authorization: Basic dXNlcjpodW50ZXIy",
     "Could not reach admin:Hunter2pw@db01",
-    "Discord refused MTk4NjIyMjU0NTk2NTYxNzI4.Cl2FMQ.ZnCjm1XVW7vRze4b7Cq4se7kKWs",
-    "Stripe refused sk_test_4eC39HqLyjWDarjt",
+    f"Discord refused {DISCORD}",
+    f"Stripe refused {STRIPE}",
     "The form took card 4111-1111-1111-1111",
     "The form took ssn 123-45-6789",
     "The form took otp 482913",
@@ -1066,8 +1071,8 @@ def test_feedback_loses_credentials_numbers_hosts_and_dotted_names():
                 ["admin", "Hunter2pw", "db01"],
                 ["reach <remote> now"],
             ),
-            ("token MTk4NjIyMjU0NTk2NTYxNzI4.Cl2FMQ.ZnCjm1XVW7vRze4b7Cq4se7kKWs", ["MTk4"], []),
-            ("stripe sk_test_4eC39HqLyjWDarjt", ["sk_test"], ["stripe [redacted]"]),
+            (f"token {DISCORD}", ["MTk4"], []),
+            (f"stripe {STRIPE}", ["sk_test"], ["stripe [redacted]"]),
             ("card 4111 1111 1111 1111, ssn 123-45-6789", ["4111", "6789"], ["card <number>"]),
             (
                 "code 482913 on 2026-11-25 at 12:30",

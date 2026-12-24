@@ -13,7 +13,7 @@ SECTIONS = (
         "MinniCode",
         "README.md",
         "README",
-        "MinniCode is a coding assistant that works in your terminal, like Claude Code. You tell it what\nyou want in plain words; it reads your code, makes the changes, runs your tests and uses git. You\nchoose how much it asks: before each edit and command, or in auto mode only before pull requests,\nmerges and a few risky steps.\n\nIt is our own low-cost, open-model coding agent: you pick the model (NVIDIA, OpenRouter, Claude on your own\nAnthropic key or a model on your computer, including free ones) and it runs on your own key. It works on\nWindows, macOS and Linux.",
+        "MinniCode is a coding assistant that works in your terminal, like Claude Code. You tell it what\nyou want in plain words; it reads your code, makes the changes, runs your tests and uses git. You\nchoose how much it asks: before each edit and command, or in auto mode only before pull requests,\nmerges and a few risky steps.\n\nIt is our own low-cost, open-model coding agent: you pick the model (NVIDIA, OpenRouter, Claude on your own\nAnthropic key or a model on your computer, including free ones) and it runs on your own key. It works on\nWindows, macOS and Linux.\n\nIf MinniCode helps you, [star it on GitHub](https://github.com/MinniAI-com/minnicode-cli).",
     ),
     (
         "readme/1-install",
@@ -244,7 +244,7 @@ SECTIONS = (
         "In-session commands (part 2 of 4)",
         "docs/GUIDE.md",
         "Guide > The MinniCode guide > Reference",
-        "| `/topup` | open minniai.com/account in your browser to buy MinniCode Pro top-up credit |\n| `/models` | the Models screen (keys, a local model, Start on); `/models list` prints the live catalog (no key sent) |\n| `/model <words\\|id\\|default>` | switch model; a word searches: `/model deepseek`; a paid one asks first |\n| `/provider <name>` | `openrouter` (default `nvidia/nemotron-3-ultra-550b-a55b:free`, 50 a day free), `nvidia` (default `nvidia/nemotron-3-ultra-550b-a55b`, free key), `anthropic` (Claude on your own Anthropic key, paid per use, models `sonnet`, `opus`, `haiku`, `fable`; see \"Use Claude on your own Anthropic key\" above) or `local` (the model on this computer set up in `/settings`; it never falls back to the cloud unless you turned that on). Switches to that provider's default model; needs that provider's key. MinniCode calls that provider directly on your own key, and still falls back to your other free key's models if this one fails (never to or from `anthropic`). Session-only, like `/model`; never persisted. |\n| `/sessions` | recent saved sessions and how to resume them |\n| `/trust` | Enable the execution keys this project's `.minnicode.json` asks for, after showing them and asking. Until then those keys are ignored: a repo you just cloned cannot hand itself a command that runs without a prompt. Trust is bound to the file's exact contents, so any later edit needs a fresh `/trust`. |\n| `/mcp` | your MCP servers (and other AI tools'), where each is configured, its state and tool count; `/mcp start\\|stop\\|tools <server>`, `/mcp login\\|logout <server>` (browser sign-in), `/mcp import <name>` (copy one from another tool). See MCP servers below. |",
+        "| `/topup` | open minniai.com/account in your browser to buy MinniCode Pro top-up credit |\n| `/star` | open MinniCode's GitHub page in your browser, where you can star it |\n| `/models` | the Models screen (keys, a local model, Start on); `/models list` prints the live catalog (no key sent) |\n| `/model <words\\|id\\|default>` | switch model; a word searches: `/model deepseek`; a paid one asks first |\n| `/provider <name>` | `openrouter` (default `nvidia/nemotron-3-ultra-550b-a55b:free`, 50 a day free), `nvidia` (default `nvidia/nemotron-3-ultra-550b-a55b`, free key), `anthropic` (Claude on your own Anthropic key, paid per use, models `sonnet`, `opus`, `haiku`, `fable`; see \"Use Claude on your own Anthropic key\" above) or `local` (the model on this computer set up in `/settings`; it never falls back to the cloud unless you turned that on). Switches to that provider's default model; needs that provider's key. MinniCode calls that provider directly on your own key, and still falls back to your other free key's models if this one fails (never to or from `anthropic`). Session-only, like `/model`; never persisted. |\n| `/sessions` | recent saved sessions and how to resume them |\n| `/trust` | Enable the execution keys this project's `.minnicode.json` asks for, after showing them and asking. Until then those keys are ignored: a repo you just cloned cannot hand itself a command that runs without a prompt. Trust is bound to the file's exact contents, so any later edit needs a fresh `/trust`. |\n| `/mcp` | your MCP servers (and other AI tools'), where each is configured, its state and tool count; `/mcp start\\|stop\\|tools <server>`, `/mcp login\\|logout <server>` (browser sign-in), `/mcp import <name>` (copy one from another tool). See MCP servers below. |",
     ),
     (
         "guide/in-session-commands/3",
@@ -686,6 +686,20 @@ SECTIONS = (
         "docs/SUPPORT.md",
         "Support runbook > MinniCode support runbook > 1. Splitting MINNI.md (`/memory apply`)",
         "- **Cause:** you typed `/topup` and no browser could be opened from here (a remote shell, or no\n default browser).\n- **Fix:** open the address MinniCode printed in a browser on any device, signed in to the same\n minniai.com account.",
+    ),
+    (
+        "support-runbook/minnicode-is-open-source-star-it-on-github",
+        '"MinniCode is open source. Star it on GitHub?"',
+        "docs/SUPPORT.md",
+        "Support runbook > MinniCode support runbook > 1. Splitting MINNI.md (`/memory apply`)",
+        "- **Cause:** MinniCode asks when setup ends, once after your first finished task, then at every 10th\n session. It asks nothing in a `-p` run or a pipe. Star on GitHub only opens the page: you click\n Star there, and MinniCode does not know whether you did.\n- **Fix:** open the page, or pick **Don't ask again** (on every ask after the first start). Either\n one ends the question for good. `/star` opens the page any time.",
+    ),
+    (
+        "support-runbook/no-browser-opened-here-open-this-address-and-click-star-at-t",
+        '"No browser opened here. Open this address and click Star at the top of the page:"',
+        "docs/SUPPORT.md",
+        "Support runbook > MinniCode support runbook > 1. Splitting MINNI.md (`/memory apply`)",
+        "- **Cause:** you typed `/star` or picked Star on GitHub, and no browser could be opened from here (a\n remote shell, a server, or no default browser).\n- **Fix:** open the address MinniCode printed in a browser on any device.",
     ),
     (
         "support-runbook/kimi-k3-1-pro-is-busy-right-now-try-again-in-a-minute-or-pic",

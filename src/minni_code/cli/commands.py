@@ -101,6 +101,7 @@ Commands:
   /cost                 token usage so far this session
   /usage                tokens this session and your plan or key limits
   /topup                open minniai.com/account to buy MinniCode Pro top-up credit
+  /star                 open MinniCode's GitHub page, where you can star it
   /context              what the next model call carries, by kind, in tokens
   /worktree <name>      a new branch in its own folder, for a second agent at the same time
   /cd <folder>          work in another folder from now on, with this conversation; that
@@ -195,6 +196,8 @@ class SessionState:
     left_out: list = field(default_factory=list)
     # What memory capture proposed as this session started (memory/proposals.py).
     proposed: list = field(default_factory=list)
+    # The last message to the model ran to its end (cli/star.py asks only after one that did).
+    finished: bool = False
 
 
 def context_line(cfg, client, context_tokens: int) -> str:
@@ -552,6 +555,10 @@ def handle_command(text: str, state: SessionState) -> bool:
         _usage(state)
     elif cmd == "/topup":
         _topup(state)
+    elif cmd == "/star":
+        from minni_code.cli import star
+
+        star.open_page(console)
     elif cmd == "/worktree":
         from minni_code.workspace import worktrees
 
@@ -3013,6 +3020,13 @@ def offer_memory_capture(console, reader) -> Optional[str]:
     else:
         console.print("[dim]Memory capture: off. /settings turns it on.[/dim]")
     return saved
+
+
+def offer_star(state: SessionState, reader, when: str) -> None:
+    """'Star it on GitHub?' at the moments cli/star.py keeps."""
+    from minni_code.cli import star
+
+    star.offer(state, reader, when)
 
 
 def auto_mode_unasked(state: SessionState) -> bool:

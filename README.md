@@ -9,6 +9,8 @@ It is our own low-cost, open-model coding agent: you pick the model (NVIDIA, Ope
 Anthropic key or a model on your computer, including free ones) and it runs on your own key. It works on
 Windows, macOS and Linux.
 
+If MinniCode helps you, [star it on GitHub](https://github.com/MinniAI-com/minnicode-cli).
+
 ## 1. Install
 
 **Windows**

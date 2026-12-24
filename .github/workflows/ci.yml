@@ -32,8 +32,8 @@ jobs:
       # The notices file names every package MinniCode ships (minnicode --licenses).
       - run: .venv/bin/python scripts/render/third_party_notices.py --check
 
-  # The product ships as a Windows exe and as a wheel for macOS and Linux, so the suite runs on
-  # all three. Python 3.10 is the oldest pyproject.toml supports; it runs on Linux only, the
+  # The product ships as one wheel for Windows, macOS and Linux, so the suite runs on all
+  # three. Python 3.10 is the oldest pyproject.toml supports; it runs on Linux only, the
   # cheapest runner, since a version break is not OS-specific.
   minnicode-test:
     runs-on: ${{ matrix.os }}

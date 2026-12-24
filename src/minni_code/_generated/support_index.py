@@ -190,6 +190,24 @@ ENTRIES = (
     },
     {
         "section": "1. Splitting MINNI.md (`/memory apply`)",
+        "heading": '"MinniCode is open source. Star it on GitHub?"',
+        "patterns": ("MinniCode\\s+is\\s+open\\s+source\\.\\s+Star\\s+it\\s+on\\s+GitHub\\?",),
+        "cause": "MinniCode asks when setup ends, once after your first finished task, then at every 10th session. It asks nothing in a `-p` run or a pipe. Star on GitHub only opens the page: you click Star there, and MinniCode does not know whether you did.",
+        "fix": "open the page, or pick **Don't ask again** (on every ask after the first start). Either one ends the question for good. `/star` opens the page any time.",
+        "id": "minnicode-is-open-source-star-it-c8700f",
+    },
+    {
+        "section": "1. Splitting MINNI.md (`/memory apply`)",
+        "heading": '"No browser opened here. Open this address and click Star at the top of the page:"',
+        "patterns": (
+            "No\\s+browser\\s+opened\\s+here\\.\\s+Open\\s+this\\s+address\\s+and\\s+click\\s+Star\\s+at\\s+the\\s+top\\s+of\\s+the\\s+page:",
+        ),
+        "cause": "you typed `/star` or picked Star on GitHub, and no browser could be opened from here (a remote shell, a server, or no default browser).",
+        "fix": "open the address MinniCode printed in a browser on any device.",
+        "id": "no-browser-opened-here-open-this-3ba267",
+    },
+    {
+        "section": "1. Splitting MINNI.md (`/memory apply`)",
         "heading": '"Kimi K3.1 Pro is busy right now. Try again in a minute, or pick another Pro model with /model."',
         "patterns": (
             "Kimi\\s+K3\\.1\\s+Pro\\s+is\\s+busy\\s+right\\s+now\\.\\s+Try\\s+again\\s+in\\s+a\\s+minute,\\s+or\\s+pick\\s+another\\s+Pro\\s+model\\s+with\\s+/model\\.",

@@ -1,4 +1,4 @@
-__version__ = "0.24.0"
+__version__ = "0.25.0"
 
 # A released wheel carries its packages, at requirements.lock's versions and checksums
 # (its _vendor folder): they come before any other copy. A checkout has no such folder.

@@ -6,6 +6,14 @@ date. Newest first. Versions follow `MAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
+## 0.25.0 (2026-12-24)
+
+- MinniCode asks if you want to star it on GitHub: when setup ends, once after your first finished
+  task, then at every 10th session, until you open the page or pick **Don't ask again**. It only
+  opens the page in your browser, and you click Star there. `/star` opens it any time.
+- The installed package is under the MIT License, the same as the public repo. The 0.24.0 package
+  still carried the older MinniCode License.
+
 ## 0.24.0 (2026-12-24)
 
 - MinniCode no longer runs a program that a project's own git settings name when you open a folder

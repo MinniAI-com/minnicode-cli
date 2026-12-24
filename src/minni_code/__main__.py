@@ -498,6 +498,7 @@ def _main():
             "in 0.5.0. Unset it for a normal run.",
             file=sys.stderr,
         )
+    from minni_code.cli import star
     from minni_code.core import config as config_module
     from minni_code.core.config import load_config
     from minni_code.engine import sessions
@@ -507,6 +508,7 @@ def _main():
     workspace_cli.leave_refused_folder(one_shot=args.prompt is not None)
     first_launch = config_module.ensure_user_home()
     if first_launch:
+        star.mark_new()
         home = config_module.USER_CONFIG_DIR
         from rich.console import Console
         from rich.text import Text
@@ -536,6 +538,10 @@ def _main():
         from rich.console import Console
 
         onboarding.ask_start_choice(Console(highlight=False, emoji=False), cfg)
+    if interactive:
+        from rich.console import Console
+
+        star.ask_at_first_start(Console(highlight=False, emoji=False))
 
     resume = None
     if args.resume:

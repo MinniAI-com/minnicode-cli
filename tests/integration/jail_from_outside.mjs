@@ -47,7 +47,9 @@ if (probe.status !== 0) {
 }
 
 // Throwaway tree: <tmp>/outside.txt, <tmp>/project/ (any name works as a root now)
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "minnicode-jail-"));
+// The real path: a GitHub Windows runner's temp folder is C:\Users\RUNNER~1\..., and MinniCode
+// refuses 8.3 short names by design, so the "works" controls would fail on the folder's name.
+const tmp = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), "minnicode-jail-"));
 const root = path.join(tmp, "project");
 const driveRoot = path.parse(tmp).root; // C:\ on Windows, / elsewhere
 const homeDir = os.homedir();

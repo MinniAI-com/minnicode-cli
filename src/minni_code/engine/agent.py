@@ -4869,6 +4869,7 @@ def handle_input(state: SessionState, user_input: str) -> str:
     # checkpoint can put the files back to how they were before this input.
     state.turn += 1
     state.turn_marks[state.turn] = state.history.position()
+    state.finished = False
     if user_input.startswith("!"):
         _shell_escape(state, user_input[1:])
         return "handled"
@@ -4984,7 +4985,7 @@ def handle_input(state: SessionState, user_input: str) -> str:
     user_input = take_attachments(state, user_input)
     _finish_background_compact(state)
     turn_start = len(state.messages)
-    run_turn(
+    state.finished = run_turn(
         console,
         cfg,
         client,
@@ -5183,6 +5184,8 @@ def run_session(
 
         memory_sources.offer(console, reader)  # once, at first use (memory_sources.py)
         commands_mod.offer_memory_capture(console, reader)  # once, called a trial
+        if not (resume or {}).get("moved"):  # a folder change goes on with the same session
+            commands_mod.offer_star(state, reader, "start")
     # One line, never a question, when a plugin from Claude Code is new (custom/plugins).
     commands_mod.offer_plugins(state)
 
@@ -5251,6 +5254,8 @@ def run_session(
             commands_mod.offer_run(state)
         if interrupt.take_exit():  # /exit or /quit typed while the turn ran
             break
+        if result == "turn" and _can_ask_here(reader):
+            commands_mod.offer_star(state, reader, "task")
 
     end_session(state)
     if folder_move.pending():

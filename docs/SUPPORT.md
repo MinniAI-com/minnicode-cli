@@ -171,6 +171,18 @@ Never ask a customer to paste a key, a `.env` file or `MINNI.md` content that ma
 - **Fix:** open the address MinniCode printed in a browser on any device, signed in to the same
   minniai.com account.
 
+### "MinniCode is open source. Star it on GitHub?"
+- **Cause:** MinniCode asks when setup ends, once after your first finished task, then at every 10th
+  session. It asks nothing in a `-p` run or a pipe. Star on GitHub only opens the page: you click
+  Star there, and MinniCode does not know whether you did.
+- **Fix:** open the page, or pick **Don't ask again** (on every ask after the first start). Either
+  one ends the question for good. `/star` opens the page any time.
+
+### "No browser opened here. Open this address and click Star at the top of the page:"
+- **Cause:** you typed `/star` or picked Star on GitHub, and no browser could be opened from here (a
+  remote shell, a server, or no default browser).
+- **Fix:** open the address MinniCode printed in a browser on any device.
+
 ### "Kimi K3.1 Pro is busy right now. Try again in a minute, or pick another Pro model with /model."
 - **Cause:** you are on MinniCode Pro and nobody is offering that model at the moment. MinniCode
   tried again several times first.
