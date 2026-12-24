@@ -236,6 +236,21 @@ def _run_git(
 ) -> subprocess.CompletedProcess:
     """Run git here. Raises HostileRepo, without running it, when the repository's own config
     would make this command run a program."""
+    how = {"text": True, "encoding": "utf-8", "errors": errors}
+    return _start_git(root, args, timeout, env, how)
+
+
+def read_blob(root: str, commit: str, path: str, timeout: int = 30) -> Optional[bytes]:
+    """The bytes of `path` as `commit` holds it, or None when git cannot read it here: git never
+    goes to a remote for one it misses. Raises HostileRepo as _run_git does."""
+    done = _start_git(root, ["cat-file", "blob", f"{commit}:{path}"], timeout, None, {})
+    return done.stdout if done.returncode == 0 else None
+
+
+def _start_git(
+    root: str, args: list[str], timeout: int, env: Optional[dict], how: dict
+) -> subprocess.CompletedProcess:
+    """The one place a git program starts for a project (`how`: how its output is decoded)."""
     assert_allowed_root(root)
     at = _subcommand(args)
     name, rest = (args[at] if at < len(args) else ""), list(args[at + 1 :])
@@ -248,11 +263,9 @@ def _run_git(
             ["git", *_GIT_SAFE_FLAGS, "-c", f"core.hooksPath={_hooks_off()}", *args],
             cwd=root,
             capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors=errors,
             timeout=timeout,
             env=_git_env(name, env),
+            **how,
         )
     except FileNotFoundError as e:
         raise ToolError("git is not installed or not on PATH") from e

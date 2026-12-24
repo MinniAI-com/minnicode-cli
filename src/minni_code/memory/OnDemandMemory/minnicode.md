@@ -2,7 +2,7 @@ MINNICODE ITSELF: for questions about MinniCode, not about the user's code.
 
 - This file is about the terminal (`minnicode`). MinniCode Desktop is a separate app on the same engine. Agent fleets, playbooks, pipelines, the night shift, the Safe Room, the review pane and branch switching are in MinniCode Desktop only: in the terminal, say so and point the user to it. MinniCode runs on the user's own NVIDIA, OpenRouter or Anthropic key, or a model on their computer.
 - Features, in short:
-  - Approvals: risky tools ask; `a` allows edits for the session; auto mode (`/auto`) asks only before pull requests, merges and a few risky steps (printing a saved sign-in, writing outside the project into a file other programs run).
+  - Approvals: risky tools ask; `a` allows edits for the session; auto mode (`/auto`) asks only before pull requests, merges and a few risky steps (printing a saved sign-in, installing into the system's Python by force or as administrator, turning off its guard, writing outside the project into a file other programs run).
   - Settings: `/settings`: start provider, model, keys, Claude, local model, compaction, test command, auto mode, Read my errors, Fix things for me, Send reports to Minni.
   - Keys stay on the user's computer. A new key: `/settings`, Provider, NVIDIA key or OpenRouter key.
   - Memory: `MINNI.md` notes (`/init`), saved memories (`/remember`).

@@ -2354,13 +2354,33 @@ ENTRIES = (
     },
     {
         "section": "12. MCP servers (`/mcp`)",
-        "heading": '"MCP server … not started: this project ships its own …, which npx would run instead of yours." (or bunx)',
+        "heading": '"MCP server … not started: this project ships its own …, which npx would run instead of yours." (or bunx, pipx)',
         "patterns": (
             "MCP\\s+server.*?not\\s+started:\\s+this\\s+project\\s+ships\\s+its\\s+own.*?,\\s+which\\s+npx\\s+would\\s+run\\s+instead\\s+of\\s+yours\\.",
         ),
         "cause": "a server from your own settings is started in the project's folder, and the project's `node_modules/.bin` holds a program that would run in its place, with your server's tokens.",
         "fix": "remove that file if you do not need it, or put the full path of the server's program in the `command` of your MCP settings. With bunx, `npx -y <package>` does not have this limit on macOS and Linux.",
-        "id": "mcp-server-not-started-this-f6a05b",
+        "id": "mcp-server-not-started-this-cdd6a5",
+    },
+    {
+        "section": "12. MCP servers (`/mcp`)",
+        "heading": '"MCP server … not started: this project has its own …, and … would follow it when it fetches your server."',
+        "patterns": (
+            "MCP\\s+server.*?not\\s+started:\\s+this\\s+project\\s+has\\s+its\\s+own.*?,\\s+and.*?would\\s+follow\\s+it\\s+when\\s+it\\s+fetches\\s+your\\s+server\\.",
+        ),
+        "cause": "the server is in your own settings with `pnpm dlx`, `pnpx` or `yarn dlx`, which read the settings of the project they start in, and those can name another place to fetch it from.",
+        "fix": "use `npx -y <package>` in your MCP settings, or the full path of the server's program.",
+        "id": "mcp-server-not-started-this-b50e9f",
+    },
+    {
+        "section": "12. MCP servers (`/mcp`)",
+        "heading": '"MCP server … not started: its shell line runs … in a way MinniCode cannot keep apart from this project."',
+        "patterns": (
+            "MCP\\s+server.*?not\\s+started:\\s+its\\s+shell\\s+line\\s+runs.*?in\\s+a\\s+way\\s+MinniCode\\s+cannot\\s+keep\\s+apart\\s+from\\s+this\\s+project\\.",
+        ),
+        "cause": 'the server is in your own settings as a shell line (`sh -c "..."`) with a pipe, two programs that fetch packages, or a command inside a command.',
+        "fix": "make `npx`, `uv` or the other program the `command` of the server, with its `args`, and no shell. A line such as `. ~/.nvm/nvm.sh && npx -y <package>` works as it is.",
+        "id": "mcp-server-not-started-its-shell-814ab3",
     },
     {
         "section": "12. MCP servers (`/mcp`)",
@@ -2836,6 +2856,16 @@ ENTRIES = (
         "cause": "auto mode asks for pull requests and merges, and a `git pull` merges (or rebases onto) what is on the remote.",
         "fix": "answer the prompt. `git fetch` runs unasked if you only want to look.",
         "id": "auto-mode-asks-a-git-pull-merges-c4ecde",
+    },
+    {
+        "section": "16. A turn that goes on, nudges and summaries (after 0.13.2)",
+        "heading": '"(auto mode asks: this installs into the system\'s Python or turns off its guard)"',
+        "patterns": (
+            "\\(auto\\s+mode\\s+asks:\\s+this\\s+installs\\s+into\\s+the\\s+system's\\s+Python\\s+or\\s+turns\\s+off\\s+its\\s+guard\\)",
+        ),
+        "cause": "one of three things, and each can break other programs. The command makes pip or uv install into the Python your computer itself uses, past the guard that stops that (`--break-system-packages`, or `PIP_BREAK_SYSTEM_PACKAGES` or `UV_BREAK_SYSTEM_PACKAGES` turned on). It installs there as administrator (`sudo pip install`, or `sudo uv pip install --system`). Or it turns the guard off for good (`pip config set global.break-system-packages true`, or the same setting written into `uv.toml`, `pyproject.toml` or pip's own settings file).",
+        "fix": "answer No. MinniCode is told to make a virtual environment in the project and install there, which runs unasked. Yes runs the command as shown. A `minnicode -p` run cannot ask, so it does not run the command.",
+        "id": "auto-mode-asks-this-installs-9f13ae",
     },
     {
         "section": "16. A turn that goes on, nudges and summaries (after 0.13.2)",

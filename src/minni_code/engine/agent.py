@@ -67,7 +67,14 @@ from minni_code.memory import (
 from minni_code.memory import delivery as memory_delivery
 from minni_code.memory import loader as memory_loader
 from minni_code.memory.loader import REMINDERS_NO_TESTS
-from minni_code.safety import AutoApprove, SessionQuit, confirm_action
+from minni_code.safety import (
+    FORCED_INSTALL_DECLINED,
+    AutoApprove,
+    SessionQuit,
+    confirm_action,
+    forced_install,
+    task_main_folder,
+)
 from minni_code.tools import (
     DANGER_CLASS,
     EXECUTORS,
@@ -962,6 +969,9 @@ def _execute_tool(
     args, rescoped = _keep_project_scope(auto, name, args, cfg.root)
 
     danger = DANGER_CLASS.get(name, "risky")
+    if name == "run_tests" and task_main_folder(cfg.root, name, args):
+        # A branch task's test command that names the main folder asks, as run_shell would.
+        danger = "risky"
     preview = ""
     if danger == "risky" and prefetched is None:
         # A call that cannot run is the model's mistake, answered at once: otherwise the user
@@ -1002,6 +1012,8 @@ def _execute_tool(
             ui.print_tool_call(console, name, args)
             ui.print_outcome(console, "Declined")
             ran_record.ended(ran_record.DECLINED)
+            if forced_install(name, args):
+                return FORCED_INSTALL_DECLINED
             return (
                 "User declined to run this action. Do not repeat the identical "
                 "tool call. Ask a clarifying question or propose a different approach."

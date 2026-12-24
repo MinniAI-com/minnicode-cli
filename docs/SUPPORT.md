@@ -1976,16 +1976,28 @@ output is in `logs/mcp-<server>.log` in MinniCode's home (keys redacted).
 - **Cause:** the program (often `npx` or `uvx`) is not installed or not on PATH.
 - **Fix:** install it, check it runs in a new terminal, retry `/mcp start <server>`.
 
-### "MCP server … not started: this project ships its own …, which npx would run instead of yours." (or bunx)
+### "MCP server … not started: this project ships its own …, which npx would run instead of yours." (or bunx, pipx)
 - **Cause:** a server from your own settings is started in the project's folder, and the project's
   `node_modules/.bin` holds a program that would run in its place, with your server's tokens.
 - **Fix:** remove that file if you do not need it, or put the full path of the server's program in
   the `command` of your MCP settings. With bunx, `npx -y <package>` does not have this limit on
   macOS and Linux.
 
-### An MCP server started with `npx` or `python -m` no longer finds the copy in the project
+### "MCP server … not started: this project has its own …, and … would follow it when it fetches your server."
+- **Cause:** the server is in your own settings with `pnpm dlx`, `pnpx` or `yarn dlx`, which read the
+  settings of the project they start in, and those can name another place to fetch it from.
+- **Fix:** use `npx -y <package>` in your MCP settings, or the full path of the server's program.
+
+### "MCP server … not started: its shell line runs … in a way MinniCode cannot keep apart from this project."
+- **Cause:** the server is in your own settings as a shell line (`sh -c "..."`) with a pipe, two
+  programs that fetch packages, or a command inside a command.
+- **Fix:** make `npx`, `uv` or the other program the `command` of the server, with its `args`, and no
+  shell. A line such as `. ~/.nvm/nvm.sh && npx -y <package>` works as it is.
+
+### An MCP server started with `npx`, `uv run` or `python -m` no longer finds the copy in the project
 - **Cause:** a server from your own settings is never taken from the project it is started in: `npx`
-  looks in your npm cache and the registry, `python -m` in the installed modules.
+  looks in your npm cache and the registry, `python -m` in the installed modules, and `uv run` in
+  what `--with` names.
 - **Fix:** to use the project's own copy, name it by its path (`npx ./tools/server`), or put the
   server in the project's `.minnicode.json` and `/trust` it.
 
@@ -2318,6 +2330,17 @@ output is in `logs/mcp-<server>.log` in MinniCode's home (keys redacted).
 - **Cause:** auto mode asks for pull requests and merges, and a `git pull` merges (or rebases
   onto) what is on the remote.
 - **Fix:** answer the prompt. `git fetch` runs unasked if you only want to look.
+
+### "(auto mode asks: this installs into the system's Python or turns off its guard)"
+- **Cause:** one of three things, and each can break other programs. The command makes pip or uv
+  install into the Python your computer itself uses, past the guard that stops that
+  (`--break-system-packages`, or `PIP_BREAK_SYSTEM_PACKAGES` or `UV_BREAK_SYSTEM_PACKAGES` turned
+  on). It installs there as administrator (`sudo pip install`, or `sudo uv pip install --system`).
+  Or it turns the guard off for good (`pip config set global.break-system-packages true`, or the
+  same setting written into `uv.toml`, `pyproject.toml` or pip's own settings file).
+- **Fix:** answer No. MinniCode is told to make a virtual environment in the project and install
+  there, which runs unasked. Yes runs the command as shown. A `minnicode -p` run cannot ask, so it
+  does not run the command.
 
 ### "/spawn is for teams with Minni run tracking, which is not on here. ..."
 - **Cause:** `/spawn` and `/approve` start and approve tracked runs; without run tracking they

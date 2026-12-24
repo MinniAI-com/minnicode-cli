@@ -251,6 +251,18 @@ def no_leftover_editor_state():
 
 
 @pytest.fixture(autouse=True)
+def no_notes_gate_left_over():
+    """The question about a project's own notes (notes_trust._GATE) is module state a session
+    sets when it starts. Left by a served session whose MINNI.md nobody said yes to, it kept
+    every later test's project notes out of the prompt."""
+    from minni_code.memory import notes_trust
+
+    notes_trust._GATE = None
+    yield
+    notes_trust._GATE = None
+
+
+@pytest.fixture(autouse=True)
 def isolated_home(monkeypatch, tmp_path_factory):
     """A fresh MinniCode home per test, so settings/sessions/history from one
     test can never leak into another (or into the real ~/.minni_code)."""
@@ -263,9 +275,11 @@ def fresh_state():
     from minni_code.cli.input import set_active_reader
     from minni_code.core import interrupt, keys
     from minni_code.engine import agent
+    from minni_code.memory import notes_trust
     from minni_code.tools import fs
 
     set_active_reader(None)
+    notes_trust._GATE = None
     keys._READ.clear()
     keys._SAID.clear()
     keys.UNREAD.clear()
