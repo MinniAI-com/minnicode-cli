@@ -1,45 +1,71 @@
-# MinniCode
+<p align="center">
+  <a href="https://minniai.com/minnicode">
+    <img src=".github/assets/logo.png" alt="Minni AI logo" width="120">
+  </a>
+</p>
 
-MinniCode is a coding assistant that works in your terminal, like Claude Code. You tell it what
-you want in plain words; it reads your code, makes the changes, runs your tests and uses git. You
-choose how much it asks: before each edit and command, or in auto mode only before pull requests,
-merges and a few risky steps.
+<h1 align="center">MinniCode</h1>
 
-It is our own low-cost, open-model coding agent: you pick the model (NVIDIA, OpenRouter, Claude on your own
-Anthropic key or a model on your computer, including free ones) and it runs on your own key. It works on
-Windows, macOS and Linux.
+<p align="center">The low-cost, open-model coding agent for your terminal.</p>
 
-If MinniCode helps you, [star it on GitHub](https://github.com/MinniAI-com/minnicode-cli).
+<p align="center">
+  <a href="CHANGELOG.md"><img alt="Version" src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2FMinniAI-com%2Fminnicode-cli%2Fmain%2Fpyproject.toml&query=%24.project.version&style=flat-square&label=version&color=8c7dff"></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-8c7dff?style=flat-square"></a>
+  <a href="https://github.com/MinniAI-com/minnicode-cli/actions/workflows/ci.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/MinniAI-com/minnicode-cli/ci.yml?branch=main&style=flat-square&label=tests"></a>
+  <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/runs%20on-Windows%20%7C%20macOS%20%7C%20Linux-8c7dff?style=flat-square">
+</p>
 
-## 1. Install
+<p align="center">
+  <a href="https://minniai.com/minnicode">Website</a> ·
+  <a href="docs/GUIDE.md">Guide</a> ·
+  <a href="docs/LOCAL_MODELS.md">Local models</a> ·
+  <a href="docs/SUPPORT.md">Support</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
 
-**Windows**
+<p align="center">
+  <img src=".github/assets/minnicode.png" alt="MinniCode in a terminal. It was asked to skip hidden files. It read sync.py, shows the one line it wants to change, and asks before it writes." width="820">
+</p>
 
-1. Open a terminal (no administrator rights needed).
-2. Paste this line and press Enter:
+<p align="center">If MinniCode helps you, <a href="https://github.com/MinniAI-com/minnicode-cli">star it on GitHub</a>.</p>
 
-   ```
-   irm https://minniai.com/install | iex
-   ```
+---
 
-3. Close that window and open a new terminal.
+## Install
 
 **macOS and Linux**
 
-1. Open a terminal.
-2. Paste this line and press Enter:
+```bash
+curl -fsSL https://minniai.com/install | sh
+```
 
-   ```
-   curl -fsSL https://minniai.com/install | sh
-   ```
+**Windows** (PowerShell, no administrator rights needed)
 
-3. Open a new terminal.
+```powershell
+irm https://minniai.com/install | iex
+```
 
-You do not need Python or anything else installed first.
+Open a new terminal, go to a project folder and type `minnicode`. You do not need Python or
+anything else installed first.
 ([What the install does](docs/GUIDE.md#install-update-and-uninstall-in-detail).)
 To run it from this code instead, see [Running from source](docs/GUIDE.md#running-from-source-developers).
 
-## 2. Start a project
+## What it does
+
+MinniCode is a coding assistant that works in your terminal, like Claude Code. You tell it what
+you want in plain words. It reads your code, makes the changes, runs your tests and uses git.
+
+- **You pick the model.** NVIDIA, OpenRouter, Claude on your own Anthropic key, or a model on your
+  computer, including free ones. It runs on your own key.
+- **You see every change first.** It asks before each edit and command, and `/undo` takes back the
+  last change. In auto mode it asks only before pull requests, merges and a few risky steps.
+- **It plans bigger jobs.** `/plan <task>` writes a plan for you to read, and `/go` carries it out.
+- **It keeps memory small.** A short core loads every turn, and the rest only when a task needs it.
+- **It connects to your tools.** GitHub, MCP servers, and your own [skills](docs/SKILLS.md).
+- **Your model keys stay on your computer.** Minni never sees them. Here is
+  [everything MinniCode sends](#what-minnicode-sends).
+
+## Start a project
 
 Open a terminal in any project folder and type `minnicode`. It works right there, on that
 folder, and in a subfolder of a git repo it shares the whole repo's memory. Nothing is moved
@@ -51,7 +77,7 @@ the project as it is.
 
 You can also keep one folder that holds every project: see [The workspace](docs/GUIDE.md#the-workspace).
 
-## 3. Sign in, or go on without an account
+## Sign in, or go on without an account
 
 The terminal works without an account on your own model key. The first time you start `minnicode`
 it shows the sign-in: press `k` for **Continue without an account (use your own key)**, and it
@@ -61,7 +87,7 @@ way. A run with `-p` on your own key needs no account.
 
 More on each way to sign in: [Signing in](docs/GUIDE.md#signing-in).
 
-## 4. Choose how it reaches an AI model
+## Choose a model
 
 The first time, MinniCode opens its **Models** screen: each way to reach a model with its status.
 Set one up, then **Start MinniCode**. Later, `/models` (or `/settings`, **Models**) opens it again.
@@ -87,7 +113,7 @@ you set up is what sessions start on; the screen's **Start on** row changes it.
 **Your keys stay on your computer.** They are saved in your system's credential store and sent
 only to the service they belong to. Minni never sees them.
 
-## 5. Ask for something
+## Ask for something
 
 Type what you want, in plain words, and press Enter:
 

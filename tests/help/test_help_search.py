@@ -23,15 +23,15 @@ def terminal():
 # (what a user asks, a part of the id of the section that answers it)
 QUESTIONS = [
     ("my fleet won't start", "desktop-runbook/the-test-command-fails-on-the-project"),
-    ("how do I change my key", "readme/4-choose-how-it-reaches-an-ai-model"),
-    ("how do I change my API key", "readme/4-choose-how-it-reaches-an-ai-model"),
+    ("how do I change my key", "readme/choose-a-model"),
+    ("how do I change my API key", "readme/choose-a-model"),
     ("what is the Safe Room", "fleets-guide/13-the-safe-room-and-the-fleet-tab"),
     ("update failed", "support-runbook/minnicode-update-the-new-version-failed-its-check"),
     ("how do I update minnicode", "readme/update-or-remove"),
     ("what is a playbook", "fleets-guide/15-playbooks-and-each-step-s-check"),
     ("how do I connect an MCP server", "guide/connect-other-tools-mcp"),
     ("how do I use Claude on my Anthropic key", "guide/use-claude-on-your-own-anthropic-key"),
-    ("how do I sign in", "readme/3-sign-in-or-go-on-without-an-account"),
+    ("how do I sign in", "readme/sign-in-or-go-on-without-an-account"),
     ("where does minnicode keep my settings", "guide/where-minnicode-keeps-its-state"),
     ("how do I use a local model with ollama", "guide/keys-and-models-in-detail"),
     ("fleet budget reached", "desktop-runbook/budget-reached"),
