@@ -6,7 +6,9 @@
 
 <h1 align="center">MinniCode</h1>
 
-<p align="center">The low-cost, open-model coding agent for your terminal.</p>
+<p align="center">The open source, low-cost, open-model coding agent for your terminal.</p>
+
+<p align="center">Made by <a href="https://minniai.com">Minni AI</a>. In beta.</p>
 
 <p align="center">
   <a href="CHANGELOG.md"><img alt="Version" src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2FMinniAI-com%2Fminnicode-cli%2Fmain%2Fpyproject.toml&query=%24.project.version&style=flat-square&label=version&color=8c7dff"></a>
@@ -60,7 +62,9 @@ you want in plain words. It reads your code, makes the changes, runs your tests 
 - **You see every change first.** It asks before each edit and command, and `/undo` takes back the
   last change. In auto mode it asks only before pull requests, merges and a few risky steps.
 - **It plans bigger jobs.** `/plan <task>` writes a plan for you to read, and `/go` carries it out.
-- **It keeps memory small.** A short core loads every turn, and the rest only when a task needs it.
+- **It keeps memory small.** Our memory layer is built in: a short core loads every turn, and the
+  rest only when a task needs it. For Claude Code and Codex, that is
+  [MinniMemoryMCP](https://minniai.com/minnimemorymcp).
 - **It connects to your tools.** GitHub, MCP servers, and your own [skills](docs/SKILLS.md).
 - **Your model keys stay on your computer.** Minni never sees them. Here is
   [everything MinniCode sends](#what-minnicode-sends).
