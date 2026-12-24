@@ -1,0 +1,22 @@
+# gitleaks: the made-up keys and tokens the tests use, each checked by hand. A new finding is
+# a real leak until someone has looked at it.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "test fixtures"
+regexTarget = "secret"
+regexes = [
+  '''^AKIAABCDEFGHIJKLMNOP$''',
+  '''^abc123def456$''',
+  '''^abc123def456ghi789$''',
+  '''^abcdefgh12345678ijkl$''',
+  '''^alice:S3cretPass$''',
+  '''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlF$''',
+  '''^nvapi\-saved\-1234$''',
+  '''^nvapi\-scenario\-saved\-1234$''',
+  '''^sk\-or\-saved\-1234$''',
+  '''^sk\-or\-v1\-abcdef123456$''',
+  '''^sk_test_4eC39HqLyjWDarjt$''',
+]

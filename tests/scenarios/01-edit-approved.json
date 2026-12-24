@@ -1,0 +1,33 @@
+{
+  "name": "01-edit-approved",
+  "feature": "Approvals",
+  "about": "The model writes a file, the user approves it, and the file is there.",
+  "model": [
+    {
+      "tool": "write_file",
+      "args": {
+        "path": "hello.txt",
+        "content": "hello from the stand-in\n"
+      }
+    },
+    {
+      "text": "I wrote hello.txt."
+    }
+  ],
+  "steps": [
+    {
+      "send": "Please create hello.txt"
+    },
+    {
+      "approve": true
+    }
+  ],
+  "expect": {
+    "files": {
+      "hello.txt": "hello from the stand-in\n"
+    },
+    "says": [
+      "hello.txt"
+    ]
+  }
+}

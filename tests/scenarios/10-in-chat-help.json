@@ -1,0 +1,36 @@
+{
+  "name": "10-in-chat-help",
+  "feature": "In-chat help",
+  "about": "Asked how to change an API key, the model looks it up with minnicode_help, finds the README's key section on this computer, and answers from it.",
+  "model": [
+    {
+      "tool": "minnicode_help",
+      "args": {
+        "query": "change my API key"
+      }
+    },
+    {
+      "text": "Open /settings, Provider, then NVIDIA key or OpenRouter key, and paste the new key."
+    }
+  ],
+  "steps": [
+    {
+      "send": "How do I change my API key?"
+    }
+  ],
+  "expect": {
+    "says": [
+      "help section",
+      "paste the new key"
+    ],
+    "never_says": [
+      "Read my errors is off",
+      "Let MinniCode's helper read your errors?"
+    ]
+  },
+  "expect_engine": {
+    "says": [
+      "To change a key later"
+    ]
+  }
+}

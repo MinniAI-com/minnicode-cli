@@ -1,0 +1,38 @@
+{
+  "about": "A workspace of nested repos, plain folders and a hidden one: which project each opened folder is in. tests/workspace/test_workspace.py holds workspace.project_for to it, and Desktop's own test holds inWorkspace to it (true when project is not null), so the engine and Desktop agree.",
+  "repos": [
+    "Work/app",
+    "Work/docs-site",
+    "Work/_engineering-skills/skill-a",
+    "Work/offline-tool/engine",
+    "video/app",
+    "Solo"
+  ],
+  "folders": [
+    "Learning/notes",
+    "Work/plain/deep",
+    "Work/app/src",
+    "Work/.vscode",
+    "video/assets",
+    "Solo/vendor/lib",
+    ".minni_code"
+  ],
+  "cases": [
+    {"opened": "Learning", "project": "Learning"},
+    {"opened": "Learning/notes", "project": "Learning"},
+    {"opened": "Work", "project": "Work"},
+    {"opened": "Work/plain", "project": "Work/plain"},
+    {"opened": "Work/plain/deep", "project": "Work/plain"},
+    {"opened": "Work/app", "project": "Work/app"},
+    {"opened": "Work/app/src", "project": "Work/app"},
+    {"opened": "Work/_engineering-skills", "project": "Work/_engineering-skills"},
+    {"opened": "Work/_engineering-skills/skill-a", "project": "Work/_engineering-skills/skill-a"},
+    {"opened": "Work/offline-tool", "project": "Work/offline-tool"},
+    {"opened": "Work/.vscode", "project": "Work"},
+    {"opened": "video", "project": "video"},
+    {"opened": "video/assets", "project": "video/assets"},
+    {"opened": "Solo/vendor/lib", "project": "Solo"},
+    {"opened": "", "project": null},
+    {"opened": ".minni_code", "project": null}
+  ]
+}

@@ -1,0 +1,7 @@
+# Pinned exactly: a coding agent that can commit and push should not change
+# its own dependency set between two runs of the same command. Bump these
+# deliberately, then run the suite (audit, Low #5).
+httpx==0.28.1
+rich==15.0.0
+python-dotenv==1.2.4
+prompt_toolkit==3.0.53

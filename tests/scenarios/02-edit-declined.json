@@ -1,0 +1,30 @@
+{
+  "name": "02-edit-declined",
+  "feature": "Approvals",
+  "about": "The model wants to write a file, the user says no, and nothing is written.",
+  "model": [
+    {
+      "tool": "write_file",
+      "args": {
+        "path": "hello.txt",
+        "content": "should not exist\n"
+      }
+    },
+    {
+      "text": "Understood, I left it."
+    }
+  ],
+  "steps": [
+    {
+      "send": "Please create hello.txt"
+    },
+    {
+      "approve": false
+    }
+  ],
+  "expect": {
+    "absent": [
+      "hello.txt"
+    ]
+  }
+}

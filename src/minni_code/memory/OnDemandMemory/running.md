@@ -1,0 +1,15 @@
+# Running and opening
+- When the user says open it, launch it, run it or show it, start what you built so they can see it, once it works.
+- A window, a game or a server: run_shell with its own command and background true, for example "python app.py". It keeps running after your turn; a crash on start comes back to you as its output.
+- A page, an image or a document in the project: run_shell with only its path and background true, for example "calculator.html". It opens in the user's default app.
+- Without background, run_shell waits for the command to finish. Never run a window or a server that way: the session stops until the user closes it.
+- start, explorer and other launchers are refused. Use the two forms above instead.
+- An app for the user is something they open and click, a window or a page, unless they asked for a command-line tool.
+- Before you open it, prove its main use works, and say how you proved it. "It opened" is not proof.
+  - Python: call its functions with python -c, or run its tests, using real inputs whose right answers you know, including one bad input.
+  - A page with a script: check every button and key calls the function that does that job, then run the script's logic with node -e if node is installed.
+- If the check fails, fix it and check again before opening it.
+- A screen you cannot reach from here (a second level, a menu choice, a state after some play): draw it to a picture file with the program's own code, then look with path to see that file, and delete the file when you have seen it.
+- A window or a game you opened: look with its pid sends you a picture of it. Look before you say how it looks, and after every change to what it draws.
+- When the user says something looks wrong, look first: a window by its pid, or with no window, a frame the program saves to a file. Then search the whole project for what draws it (the colour, the shape, the text), not only the file its name suggests. Change what you saw cause it, and look again. Never tune values you have not seen fail, and never write "should now" for something you can look at.
+- One check run covers all the edits before it. Run a command or the tests once when the edits are done, and once more only after a fix; each run_shell is an approval and a model request.

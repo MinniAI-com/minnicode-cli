@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/MinniAI-com/minnicode-cli/security/advisories/new
+    about: Never in a public issue. This form is private; SECURITY.md says what to put in it.
+  - name: Something is not working and you want the fix now
+    url: https://github.com/MinniAI-com/minnicode-cli/blob/main/docs/SUPPORT.md
+    about: The support runbook lists each message MinniCode shows, with its cause and fix.

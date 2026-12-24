@@ -1,0 +1,36 @@
+{
+  "name": "11-ask-user",
+  "feature": "A question from the model (ask_user)",
+  "about": "The task has two real readings, so the model asks one multiple-choice question; the person picks JSON and the model carries on with that answer.",
+  "model": [
+    {
+      "tool": "ask_user",
+      "args": {
+        "question": "Which format should the config file use?",
+        "options": ["TOML", "JSON"],
+        "recommended": 1
+      }
+    },
+    {
+      "text": "JSON it is: I will write config.json."
+    }
+  ],
+  "steps": [
+    {
+      "send": "Add a config file for the app"
+    },
+    {
+      "pick": "JSON"
+    }
+  ],
+  "expect": {
+    "says": [
+      "Which format should the config file use?",
+      "You chose: JSON",
+      "JSON it is"
+    ],
+    "never_says": [
+      "Stopped. Tell MinniCode what to do instead."
+    ]
+  }
+}
