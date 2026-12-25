@@ -16,10 +16,14 @@ permissions:
   contents: read
 
 jobs:
-  # This draft PR only. Never merged.
+  # This draft PR only. Never merged. The parts run at the same time, each on its own machine.
   who-holds-it:
+    strategy:
+      fail-fast: false
+      matrix:
+        load: ["25 4", "25 4 4", "15 8"]  # rounds, sessions at once, CPU burners
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     defaults:
       run:
         shell: bash
@@ -29,26 +33,18 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m venv .venv && .venv/Scripts/pip install -e . -r requirements-dev.txt
-      - name: Who holds the file, 4 at once
-        if: always()
+      - name: Who holds the file
         timeout-minutes: 8
-        run: .venv/Scripts/python -u probe/who_holds_it.py 25 4
-      - name: Who holds the file, 4 at once, busy CPU
-        if: always()
-        timeout-minutes: 8
-        run: .venv/Scripts/python -u probe/who_holds_it.py 25 4 4
-      - name: Who holds the file, 8 at once
-        if: always()
-        timeout-minutes: 8
-        run: .venv/Scripts/python -u probe/who_holds_it.py 15 8
+        run: .venv/Scripts/python -u probe/who_holds_it.py ${{ matrix.load }}
 
   repeats:
     strategy:
       fail-fast: false
       matrix:
         workers: [4, 8]
+        part: [1, 2]
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     defaults:
       run:
         shell: bash
@@ -58,12 +54,31 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m venv .venv && .venv/Scripts/pip install -e . -r requirements-dev.txt
-      - name: The test, 400 times
-        timeout-minutes: 15
+      - name: The test, 200 times in each of two parts
+        timeout-minutes: 8
         env:
-          REPEATS: "400"
+          REPEATS: "200"
           PYTHONPATH: probe
         run: >
           .venv/Scripts/python -m pytest -q -n ${{ matrix.workers }} -m "" -p repeat_plugin
           --tb=line -o faulthandler_timeout=60
           "tests/tools/test_read_output.py::test_the_output_files_are_gone_when_the_session_ends"
+
+  the-file:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: python -m venv .venv && .venv/Scripts/pip install -e . -r requirements-dev.txt
+      - name: Every test in the changed files
+        timeout-minutes: 8
+        run: >
+          .venv/Scripts/python -m pytest -q -n 4 -m "" tests/tools/test_read_output.py
+          tests/tools/test_shell_background.py tests/tools/test_shell_stop.py
+          tests/tools/test_terminal_window.py
