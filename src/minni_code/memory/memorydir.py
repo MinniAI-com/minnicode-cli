@@ -8,7 +8,7 @@ agent can save a durable fact in one session and recall it in a later one.
 
 The index is never hand-edited: rebuild_index() rewrites it from the
 on-demand files on every save/forget, so it can never drift from what is
-actually on disk. `name` is always a slug (validate_slug), never a path --
+actually on disk. `name` is always a slug (validate_slug, save_slug), never a path --
 these are the only tools the model calls that take no path argument at all,
 so the usual jail (tools/fs.py::_resolve) doesn't apply and doesn't need to;
 fs.RESERVED_DIRS still refuses every generic file tool inside .minni_code/
@@ -45,7 +45,9 @@ MEMORY_TYPES = ("note", "feedback", "project", "reference", "user")
 # check was type "preference", refused, then retried: one request spent on a word.
 TYPE_ALIASES = {"preference": "user", "correction": "feedback", "fact": "project"}
 
+MAX_SLUG_CHARS = 48
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
+_PATH_LIKE = re.compile(r"[\\/]|^\s*[A-Za-z]:")  # a folder in it, or a drive
 
 _TRUNCATED_MARKER = "\n[...memory file truncated...]"
 _INDEX_LINE = re.compile(r"^- [a-z0-9][a-z0-9-]{0,47}: ")
@@ -101,19 +103,46 @@ def archived_path(root: str, slug: str) -> Path:
     return archived_dir(root) / f"{slug}.md"
 
 
+def _hyphened(name) -> str:
+    """Models reach for snake_case or capitals ("release_manager"): the same name in the allowed
+    form, instead of a failed call and a retry."""
+    return re.sub(r"[_\s]+", "-", str(name if name is not None else "").strip().lower())
+
+
 def validate_slug(name) -> str:
     from minni_code.tools.fs import ToolError
 
-    slug = str(name if name is not None else "").strip()
-    # Models reach for snake_case or capitals ("release_manager"): the same name in the allowed
-    # form, instead of a failed call and a retry.
-    slug = re.sub(r"[_\s]+", "-", slug.lower())
+    slug = _hyphened(name)
     if not SLUG_RE.match(slug):
         raise ToolError(
             f"'{name}' is not a valid memory name: lowercase letters, digits and hyphens only, "
             "starting with a letter or digit, 1 to 48 characters (e.g. 'git-rules-1')."
         )
     return slug
+
+
+def save_slug(name) -> str:
+    """The slug a model's save goes under: validate_slug's, and where that refuses, the same
+    name with its other marks as hyphens ("hello.py location" is hello-py-location) and cut at a
+    word when it is too long. Nemotron 3.5 Super VL named two memories after a file, both were
+    refused, and it saved nothing. A path is still refused, and so is a letter outside a to z:
+    without it the name would be another one.
+
+    For saves only. Two names can end as one here ("c++" and "c#"), so reading, forgetting and
+    moving keep validate_slug, and model_save_refusal never lets a name changed here write over
+    a memory that is already there."""
+    slug = _hyphened(name)
+    given = str(name if name is not None else "")
+    if (
+        SLUG_RE.match(slug)
+        or _PATH_LIKE.search(given)
+        or any(c.isalnum() and not c.isascii() for c in given)
+    ):
+        return validate_slug(name)
+    slug = re.sub(r"[^a-z0-9]+", "-", slug).strip("-")
+    if len(slug) > MAX_SLUG_CHARS:
+        slug = slug[: MAX_SLUG_CHARS + 1].rpartition("-")[0] or slug[:MAX_SLUG_CHARS]
+    return slug or validate_slug(name)
 
 
 def _refuse_reparse_memory_dir(root: str, scope: str = "project") -> None:
@@ -387,6 +416,10 @@ OTHER_TIER = (
     "not saved: a memory named {name} already exists {where}. To update that one, save it "
     'with scope "{scope}"; for a different fact, use another name.'
 )
+NAME_TAKEN = (
+    "not saved: a memory named {name} already exists {where}. To update that one, save it under "
+    'exactly that name with scope "{scope}"; for a different fact, use another name.'
+)
 
 
 def persons(meta: dict, level: str = DEFAULT_LEVEL) -> bool:
@@ -402,24 +435,28 @@ def persons(meta: dict, level: str = DEFAULT_LEVEL) -> bool:
 def model_save_refusal(root: str, name, scope: str, level: str = DEFAULT_LEVEL) -> Optional[str]:
     """Why the model's save of `name` in `scope` is refused, or None: it would rewrite a memory
     the person saved (PERSONS), or the name is saved only in the other tier, where a second
-    copy would leave the first one stale (OTHER_TIER). A pure read; write_memory holds every
-    save that is not the person's own to it."""
+    copy would leave the first one stale (OTHER_TIER), or save_slug changed the name into one
+    that is already saved, which may be about something else (NAME_TAKEN). `name` is as the
+    model sent it. A pure read; write_memory holds every save that is not the person's own to
+    it."""
     from minni_code.tools.fs import ToolError
 
-    slug = validate_slug(name)
+    slug = save_slug(name)
+    changed = slug != _hyphened(name)
+    taken = NAME_TAKEN.format(name=slug, where=_WHERE.get(scope), scope=scope) if changed else None
     path = _memory_path(root, slug, scope)
     if path.is_file():
         try:
             before, _ = parse_memory_file(path.read_text(encoding="utf-8", errors="replace"))
         except (OSError, ToolError):
-            return None  # not a memory anyone can list or own: written over, as before
+            return taken  # not a memory anyone can list or own: written over under its own name
         from minni_code.memory import lifecycle
 
         if lifecycle.whose(before) is lifecycle.Whose.OUTSIDE:
             return CHANGED_OUTSIDE.format(name=slug, where=_WHERE[scope])
         if persons(before, level):
             return PERSONS.format(name=slug, where=_WHERE[scope])
-        return None
+        return taken
     if scope == "project" and archived_path(root, slug).is_file():
         # Saved again, the memory could never be put away (upkeep leaves a name that is both
         # saved and put away) nor kept (/memory keep refuses both); the save nudge asks again
@@ -427,7 +464,8 @@ def model_save_refusal(root: str, name, scope: str, level: str = DEFAULT_LEVEL) 
         return PUT_AWAY.format(name=slug)
     for other in SCOPES:
         if other != scope and _memory_path(root, slug, other).is_file():
-            return OTHER_TIER.format(name=slug, where=_WHERE[other], scope=other)
+            said = NAME_TAKEN if changed else OTHER_TIER
+            return said.format(name=slug, where=_WHERE[other], scope=other)
     return None
 
 
@@ -748,7 +786,7 @@ def write_memory(
     person's own (`origin.by` "you") is held to model_save_refusal, with nothing written."""
     from minni_code.tools.fs import ToolError
 
-    slug = validate_slug(name)
+    slug = save_slug(name)
     type = TYPE_ALIASES.get(str(type or "").strip().lower(), type)
     if type not in MEMORY_TYPES:
         raise ToolError(f"'{type}' is not a memory type; use one of: {', '.join(MEMORY_TYPES)}.")
@@ -794,7 +832,7 @@ def write_memory(
                 f"trigger {trigger[:20]!r}... is {len(trigger)} chars, over the "
                 f"{MAX_TRIGGER_CHARS} cap; use a short word or phrase."
             )
-    secret = credential_reason(description, content, *trig_list)
+    secret = credential_reason(str(name), description, content, *trig_list)
     if secret:
         raise ToolError(f"not saved: {secret}")
     _base(root, scope)  # validates the scope
@@ -803,9 +841,11 @@ def write_memory(
         # Only the person's own save (/remember, Desktop's Memory section) replaces a memory
         # the person saved or makes a same-named one in the other tier. The model's is
         # refused here, in the one writer, so no session of any kind can do either.
-        refusal = model_save_refusal(root, slug, scope, level)
+        refusal = model_save_refusal(root, name, scope, level)
         if refusal:
             raise ToolError(refusal)
+    else:
+        validate_slug(name)  # nothing above stops a changed name here from replacing a memory
 
     path = _memory_path(root, slug, scope)
     existed = path.is_file()

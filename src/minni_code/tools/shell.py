@@ -1825,6 +1825,10 @@ _ENDED: dict[int, tuple] = {}
 # model needs), removed when the session ends. Only these are readable: never another program's
 # output.
 _LOGS: dict[int, dict] = {}
+# Output files whose delete was refused (Windows: a process still has them open), and how long
+# the end of the session tries again, for all of them together.
+_HELD_LOGS: list[str] = []
+REMOVE_WAIT_S = 2.0
 # The most read_output waits for its words, and how often it looks.
 READ_WAIT_MAX_S = 120
 READ_POLL_S = 0.25
@@ -2227,12 +2231,19 @@ def _kill_tree(proc: subprocess.Popen) -> None:
     except (OSError, subprocess.SubprocessError):
         pass
     try:
+        # Reap it: a killed child nobody waits for stays a zombie, which still answers to its
+        # pid (a restarted copy would look alive for the whole wait). Before kill(): on Windows
+        # taskkill returns while the process is still ending, and kill() then marks it ended, so
+        # a wait after it returns at once with the process's files still open.
+        proc.wait(timeout=0.5)
+        return
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
         proc.kill()
     except OSError:
         pass
     try:
-        # Reap it: a killed child nobody waits for stays a zombie, which still answers to its
-        # pid (a restarted copy would look alive for the whole wait).
         proc.wait(timeout=2)
     except (OSError, subprocess.SubprocessError):
         pass
@@ -2254,13 +2265,37 @@ def _new_log_path() -> str:
 
 
 def _remove_log(path: str) -> None:
+    """Delete a background output file and the exit code beside it. What is refused is kept for
+    stop_all_background: Windows deletes no file that a process has open, and one MinniCode
+    stopped (or what it started) can still be ending."""
     from minni_code.tools.tee_window import exit_path
 
     for name in (path, exit_path(path)):
         try:
             os.remove(name)
-        except OSError:
+        except FileNotFoundError:
             pass
+        except OSError:
+            _HELD_LOGS.append(name)
+
+
+def _remove_held_logs() -> None:
+    """Try the refused deletes again until they are done, for REMOVE_WAIT_S at most: a file
+    that a program outside MinniCode's reach holds never keeps the session from ending."""
+    deadline = time.monotonic() + REMOVE_WAIT_S
+    while _HELD_LOGS:
+        for name in list(_HELD_LOGS):
+            try:
+                os.remove(name)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                continue
+            _HELD_LOGS.remove(name)
+        if time.monotonic() >= deadline:
+            _HELD_LOGS.clear()
+        elif _HELD_LOGS:
+            time.sleep(0.02)
 
 
 def _background_env() -> dict:
@@ -2379,6 +2414,7 @@ def stop_all_background() -> int:
         _BACKGROUND.pop(p["pid"], None)
     for pid in list(_LOGS):
         _remove_log(_LOGS.pop(pid)["path"])
+    _remove_held_logs()
     return len(running)
 
 

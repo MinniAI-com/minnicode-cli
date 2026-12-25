@@ -335,3 +335,86 @@ def test_the_person_may_save_under_a_put_away_name_and_the_user_tier_is_apart(tm
     assert "new" in _write(root, "entry-point", "The entry point is src/main.py.", YOU)
     # The user tier is never put away, so a name put away in the project does not bind it.
     assert "new" in _write(root, "shell", "Use pwsh.", MODEL, scope="user")
+
+
+# --- a name with other marks in it (memorydir.save_slug) ---
+
+
+def test_the_names_the_first_model_chose_save_on_the_first_call(tmp_path):
+    """Nemotron 3.5 Super VL sent these two, both were refused, and nothing was saved."""
+    from tests.memory.test_auto_save import _save, _turn
+
+    names = ["hello.py location", "how to run hello.py"]
+    out = _turn(
+        tmp_path, AutoApprove(), [[_save(i, "project", n) for i, n in enumerate(names)]], []
+    )
+    saved = {m["name"] for m in memorydir.list_memories(str(tmp_path))}
+    assert saved == {"hello-py-location", "how-to-run-hello-py"}
+    for slug in saved:  # the screen names the memory as it was saved
+        assert f"Remember({slug})" in out and f"/forget {slug} removes it" in out
+
+
+def _changed_name_over(tmp_path, exists, sent, scope, way):
+    """`sent` becomes the name of a memory that is there: refused, whichever tier has it."""
+    root = tmp_path / "proj"
+    root.mkdir()
+    _write(root, exists, "8080", MODEL, scope=scope)
+    before = _files(root)
+    with pytest.raises(ToolError) as refusal:
+        _write(root, sent, "9090", WAYS[way])
+    said = str(refusal.value)
+    assert said == memorydir.NAME_TAKEN.format(
+        name=exists, where=memorydir._WHERE[scope], scope=scope
+    )
+    assert memory_tools.save_refusal(str(root), sent) == said  # before any approval
+    assert said in memory_tools.preview_save_memory(str(root), sent, "d", content="9090")
+    assert _files(root) == before  # byte-identical
+    # What the refusal says to do works, and only that updates it.
+    assert "updated" in _write(root, exists, "9090", WAYS[way], scope=scope)
+
+
+def test_a_changed_name_never_writes_over_a_memory_that_is_there(tmp_path):
+    each_case(
+        _changed_name_over,
+        "exists,sent,scope,way",
+        [
+            ("c", "c++", "project", "model"),
+            ("hello-py", "hello.py", "project", "fleet child"),
+            ("hello-py", "hello.py", "user", "no origin"),
+            ("a" * 48, "a" * 49, "project", "model"),
+        ],
+        tmp_path=tmp_path,
+    )
+
+
+def test_a_changed_name_that_is_the_persons_or_put_away_gets_that_refusal(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    _write(root, "the-port", "8080", YOU)
+    _model_then_gone(root)
+    upkeep.at_session_start(str(root))
+    for sent, name, said in (
+        ("the.port", "the-port", memorydir.PERSONS),
+        ("entry.point", "entry-point", memorydir.PUT_AWAY),
+    ):
+        with pytest.raises(ToolError) as refusal:
+            _write(root, sent, "9090", MODEL)
+        assert str(refusal.value) == said.format(name=name, where="for this project")
+
+
+def test_reading_forgetting_and_the_persons_save_take_only_the_memorys_own_name(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    _write(root, "c", "Use tabs.", MODEL)
+    with pytest.raises(ToolError, match="is not a valid memory name"):
+        _write(root, "c++", "Use spaces.", YOU)
+    for reach in (memorydir.read_memory, memorydir.delete_memory):
+        with pytest.raises(ToolError, match="is not a valid memory name"):
+            reach(str(root), "c++")
+    assert "Use tabs." in memorydir.read_memory(str(root), "c")
+
+
+def test_a_credential_in_a_name_is_not_saved(tmp_path):
+    with pytest.raises(ToolError, match="not saved"):
+        _write(tmp_path, "key sk-or-v1-" + "a1b2c3d4" * 8, "The key's place.", MODEL)
+    assert memorydir.list_memories(str(tmp_path)) == []

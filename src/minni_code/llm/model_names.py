@@ -4,6 +4,7 @@ from __future__ import annotations
 
 _NAMES = {
     "nvidia/nemotron-3-ultra-550b-a55b": "Nemotron 3 Ultra",
+    "nvidia/nemotron-3.5-super-vl": "Nemotron 3.5 Super VL",
     "nvidia/nemotron-3.5-super-vl-120b-a12b": "Nemotron 3.5 Super VL",
     "nvidia/nemotron-3.5-lightning": "Nemotron 3.5 Lightning",
     "nvidia/nemotron-3.5-lightning-30b-a3b": "Nemotron 3.5 Lightning",

@@ -249,7 +249,7 @@ def test_the_request_id_goes_only_to_the_gateway():
 
 def test_an_answer_is_logged_with_the_model_that_really_answered(tmp_path, logged):
     def handler(request):
-        if "nemotron-3-ultra" in json.loads(request.content)["model"]:
+        if json.loads(request.content)["model"] == P.NVIDIA_CHAIN[0]:
             return httpx.Response(503, json={"error": "busy"})
         reply = {"choices": [{"message": {"content": "hi"}, "finish_reason": "stop"}]}
         return httpx.Response(200, json={**reply, "usage": {"prompt_tokens": 9}})
@@ -295,7 +295,7 @@ def test_a_model_its_provider_took_down_is_skipped_and_the_next_model_answers(tm
     def handler(request):
         model = json.loads(request.content)["model"]
         asked.append(model)
-        if "nemotron-3-ultra" in model:
+        if model == P.NVIDIA_CHAIN[0]:
             return httpx.Response(400, json={"status": 400, "detail": _DEGRADED})
         reply = {"choices": [{"message": {"content": "hi"}, "finish_reason": "stop"}]}
         return httpx.Response(200, json=reply)

@@ -78,7 +78,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--nvidia-api-key",
         help=(
             "Your own NVIDIA key (https://build.nvidia.com/settings/api-keys): free, no daily "
-            "limit, Nemotron 3 Ultra by default; "
+            "limit, Nemotron 3.5 Super VL by default; "
             "sent only to NVIDIA"
         ),
     )

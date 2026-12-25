@@ -10,7 +10,9 @@ import pytest
 from rich.console import Console
 
 from minni_code.cli import onboarding, settings
+from minni_code.llm.plan import NVIDIA_CHAIN
 from tests import fake_keys as fk
+from tests.cases import each_case
 
 
 def scripted(answers):
@@ -126,26 +128,82 @@ def test_validate_openrouter_key_wraps_connection_errors(monkeypatch):
 # ---- NVIDIA first
 
 
-def _post_returning(status):
-    def fake_post(url, headers=None, json=None, timeout=None):
-        assert json["max_tokens"] == 1  # one token, on a key with no daily cap
-        return httpx.Response(status, request=httpx.Request("POST", url))
+class _Nvidia:
+    """NVIDIA's answers to the key check, in order: a status, or an error to raise. The last one
+    repeats. Keeps the models asked and the seconds each was given."""
 
-    return fake_post
+    def __init__(self, monkeypatch, *answers):
+        self.answers, self.models, self.waits = list(answers), [], []
+        monkeypatch.setattr(httpx, "post", self.post)
+
+    def post(self, url, headers=None, json=None, timeout=None):
+        assert json["max_tokens"] == 1  # one token, on a key with no daily cap
+        self.models.append(json["model"])
+        self.waits.append(timeout)
+        answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        request = httpx.Request("POST", url)
+        if isinstance(answer, int):
+            return httpx.Response(answer, request=request)
+        raise answer("no reply", request=request)
 
 
 def test_validate_nvidia_key_rejects_a_refused_key_and_a_wrong_shape(monkeypatch):
-    monkeypatch.setattr(httpx, "post", _post_returning(401))
+    asked = _Nvidia(monkeypatch, 401)
     with pytest.raises(onboarding.KeyValidationError):
         onboarding.validate_nvidia_key(fk.nvidia("bad0"))
     with pytest.raises(onboarding.KeyValidationError):
         onboarding.validate_nvidia_key("sk-or-not-nvidia")
+    assert len(asked.models) == 1
 
 
 def test_validate_nvidia_key_accepts_a_busy_model(monkeypatch):
     for status in (200, 404, 410, 429, 503):  # 404: the model asked is down, not the key
-        monkeypatch.setattr(httpx, "post", _post_returning(status))
+        _Nvidia(monkeypatch, status)
         onboarding.validate_nvidia_key(fk.nvidia("900d"))  # does not raise
+
+
+def _case_a_model_that_is_down_asks_the_next(down, monkeypatch):
+    asked = _Nvidia(monkeypatch, down, 200)
+    onboarding.validate_nvidia_key(fk.nvidia("900d"))
+    assert asked.models == NVIDIA_CHAIN[:2]
+
+    asked = _Nvidia(monkeypatch, down, 403)  # the next model is where a bad key shows
+    with pytest.raises(onboarding.KeyValidationError, match="rejected that key"):
+        onboarding.validate_nvidia_key(fk.nvidia("bad0"))
+    assert asked.models == NVIDIA_CHAIN[:2]
+
+
+def test_a_nvidia_model_that_is_down_or_slow_never_decides_about_the_key(monkeypatch):
+    each_case(
+        _case_a_model_that_is_down_asks_the_next,
+        "down",
+        [404, 410, 500, 503, httpx.ReadTimeout],
+        monkeypatch=monkeypatch,
+    )
+
+
+def test_the_nvidia_check_waits_no_longer_for_every_model_than_it_did_for_one(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(onboarding.time, "monotonic", lambda: now[0])
+    asked = _Nvidia(monkeypatch, httpx.ReadTimeout)
+    post = asked.post
+
+    def silent(url, timeout=None, **kwargs):
+        now[0] += timeout
+        return post(url, timeout=timeout, **kwargs)
+
+    monkeypatch.setattr(httpx, "post", silent)
+    with pytest.raises(onboarding.KeyValidationError, match="Could not reach NVIDIA: no reply"):
+        onboarding.validate_nvidia_key(fk.nvidia("900d"))
+    assert asked.models == NVIDIA_CHAIN
+    assert sum(asked.waits) == pytest.approx(onboarding.NVIDIA_VALIDATE_TIMEOUT)
+
+
+def test_with_no_connection_the_nvidia_check_says_so_at_once(monkeypatch):
+    asked = _Nvidia(monkeypatch, httpx.ConnectError)
+    with pytest.raises(onboarding.KeyValidationError, match="Could not reach NVIDIA: no reply"):
+        onboarding.validate_nvidia_key(fk.nvidia("900d"))
+    assert len(asked.models) == 1
 
 
 def test_first_launch_offers_nvidia_first_and_openrouter_as_optional(console, user_cfg):

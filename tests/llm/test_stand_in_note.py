@@ -69,18 +69,19 @@ def test_a_streamed_fallback_is_told_too():
 
 
 def test_the_same_model_on_another_provider_is_no_stand_in():
-    c, sent = _client({(NV_HOST, NV[0]): [(429, {"e": 1})], (OR_HOST, OR[0]): [(200, OK)]})
-    c.turn(MSGS, provider="nvidia", model=NV[0])
-    assert [b["model"] for b in sent] == [NV[0], OR[0]]
+    same = OR[0].removesuffix(":free")
+    c, sent = _client({(NV_HOST, same): [(429, {"e": 1})], (OR_HOST, OR[0]): [(200, OK)]})
+    c.turn(MSGS, provider="nvidia", model=same)
+    assert [b["model"] for b in sent] == [same, OR[0]]
     assert sent[1]["messages"][-1]["content"] == "Switched to Kimi."
 
 
 def test_a_conversation_ending_on_the_assistant_gets_the_note_as_its_own_message():
     asked = plan.Candidate(plan.NVIDIA, NV[0], "k")
-    other = plan.Candidate(plan.NVIDIA, NV[2], "k")
+    other = plan.Candidate(plan.NVIDIA, NV[1], "k")
     call = {"messages": [{"role": "assistant", "content": "hi"}], "max_tokens": 5}
     out = plan.stand_in_call(call, asked, other)
-    assert out["messages"][-1] == {"role": "user", "content": _note(NV[0], NV[2])}
+    assert out["messages"][-1] == {"role": "user", "content": _note(NV[0], NV[1])}
     assert out["max_tokens"] == 5 and len(call["messages"]) == 1
     assert plan.stand_in_call(call, asked, asked) is call
 
@@ -93,7 +94,7 @@ def test_the_picked_model_answering_again_is_told_it_is_back():
         {
             (NV_HOST, NV[0]): [*busy, (200, OK), (200, OK)],
             (NV_HOST, NV[1]): [(200, OK)],
-            (NV_HOST, NV[2]): [(200, OK)],
+            (NV_HOST, "a/third-model"): [(200, OK)],
         }
     )
     c.turn(MSGS, provider="nvidia", model=NV[0])  # NV[1] stands in
@@ -104,8 +105,8 @@ def test_the_picked_model_answering_again_is_told_it_is_back():
     assert MSGS[-1]["content"] == "Switched to Kimi."  # history is not changed
     c.turn(MSGS, provider="nvidia", model=NV[0])  # its words stay in the history: told again
     assert sent[-1]["messages"][-1]["content"].endswith(back)
-    c.turn(MSGS, provider="nvidia", model=NV[2])  # another pick: nothing to say
-    assert sent[-1]["model"] == NV[2]
+    c.turn(MSGS, provider="nvidia", model="a/third-model")  # another pick: nothing to say
+    assert sent[-1]["model"] == "a/third-model"
     assert sent[-1]["messages"][-1]["content"] == "Switched to Kimi."
 
 

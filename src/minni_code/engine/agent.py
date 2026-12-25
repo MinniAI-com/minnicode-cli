@@ -488,7 +488,7 @@ def _print_remembered(console, args: dict, outside: bool = False) -> None:
     from minni_code.memory import memorydir
 
     try:  # the slug the memory was saved under, as /memory lists it ("a_b" is saved as "a-b")
-        name = memorydir.validate_slug(args.get("name"))
+        name = memorydir.save_slug(args.get("name"))
     except Exception:  # noqa: BLE001 - the line is a courtesy; the save already succeeded
         name = ui.sanitize(str(args.get("name") or "").strip())[:64]
     title = ui.sanitize(str(args.get("description") or name).strip())[:120]

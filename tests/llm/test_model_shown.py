@@ -41,8 +41,8 @@ def test_a_person_with_no_key_is_asked_for_nvidia_first():
 
 def test_each_start_choice_names_its_model():
     cfg = SimpleNamespace(local_model="")
-    assert "Nemotron 3 Ultra" in onboarding.start_label(cfg, "openrouter")
-    assert "Nemotron 3 Ultra" in onboarding.start_label(cfg, "nvidia")
+    assert "Nemotron 3.5 Super VL" in onboarding.start_label(cfg, "openrouter")
+    assert "Nemotron 3.5 Super VL" in onboarding.start_label(cfg, "nvidia")
     assert "50 requests a day" in onboarding.start_label(cfg, "openrouter")
 
 

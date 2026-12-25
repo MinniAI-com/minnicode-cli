@@ -238,7 +238,7 @@ PROJECT_TRUST_KEYS = (
 )
 
 # The out-of-the-box provider and model, free by design: the user's own NVIDIA key on Nemotron
-# 3 Ultra when they have one (no daily cap, about 40 requests a minute), else their OpenRouter
+# 3.5 Super VL when they have one (no daily cap, about 40 requests a minute), else their OpenRouter
 # key (50 a day unfunded, 1,000 after a one-time $10). NVIDIA leads, as measured on the real
 # loop. llm/plan.py walks each provider's whole chain before
 # a request fails, so these are only where a session starts. Never read from the user's own
@@ -299,7 +299,7 @@ DEFAULT_MODELS = {
 # gone (404), per provider, in order. NVIDIA's free endpoints are all free; OpenRouter
 # ids must carry ":free" (agent._is_free_model).
 DEFAULT_FALLBACK_MODELS = list(OPENROUTER_CHAIN)
-NVIDIA_FALLBACK_MODELS = list(NVIDIA_CHAIN[1:])
+NVIDIA_FALLBACK_MODELS = list(NVIDIA_CHAIN)
 
 
 def available_providers(

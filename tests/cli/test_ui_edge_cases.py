@@ -257,6 +257,8 @@ def test_a_memory_tool_label_names_the_slug_it_is_saved_under():
     assert ui.tool_label("save_memory", {"name": "prefers_short_answers"}) == (
         "Remember(prefers-short-answers)"
     )
+    saved = ui.tool_label("save_memory", {"name": "hello.py location"})
+    assert saved == "Remember(hello-py-location)"
 
 
 def test_a_background_start_tells_the_reader_when_it_stops_not_the_model_tool_name():

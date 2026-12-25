@@ -2,7 +2,7 @@
 Key onboarding: every user runs MinniCode on their own free keys.
 
 There is no shared key to fall back on. NVIDIA is offered first (free, no daily limit,
-Nemotron 3 Ultra by default) and OpenRouter is the overflow (free, 50 requests a day). At
+Nemotron 3.5 Super VL by default) and OpenRouter is the overflow (free, 50 requests a day). At
 least one is asked for on every interactive launch until one is saved; each is checked with its
 provider, then stored owner-only in the user config on this computer. An Anthropic
 key (Claude, paid per use) is a third choice, never offered on its own. MinniCode calls the
@@ -33,15 +33,13 @@ NVIDIA_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
 # The exact pages where a key is created (NVIDIA's own docs link this one).
 # Signed out, each shows its sign-in first, then the keys.
 NVIDIA_KEYS_PAGE = "https://build.nvidia.com/settings/api-keys"
-# The model the one-token check asks for: the coding default (config.DEFAULT_MODELS).
-NVIDIA_CHECK_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
 # Stand-ins for the scenario tests (tests/scenarios/): a development checkout may
 # send the key checks to a server on this computer, and wait less for Claude Code's sign-in.
 # The installed MinniCode (exe or wheel) ignores both, as it ignores MINNICODE_ACCOUNT_URL.
 KEY_CHECK_ENV = "MINNICODE_KEY_CHECK_URL"
 CLAUDE_WAIT_ENV = "MINNICODE_CLAUDE_WAIT_S"
 VALIDATE_TIMEOUT = 5.0
-NVIDIA_VALIDATE_TIMEOUT = 20.0
+NVIDIA_VALIDATE_TIMEOUT = 20.0  # for every model asked, together
 MAX_ATTEMPTS = 3
 
 _PASTE = "paste"
@@ -145,7 +143,7 @@ OPENROUTER_INTRO = (
 # The words under a question that asks it in its title: no question here, or the card says it
 # twice, and the word "free" is not used.
 NVIDIA_OFFER = (
-    "With an NVIDIA key MinniCode runs on Nemotron 3 Ultra, and your OpenRouter key becomes "
+    "With an NVIDIA key MinniCode runs on Nemotron 3.5 Super VL, and your OpenRouter key becomes "
     "the backup. Getting one takes about a minute. Asked once; /settings can add it any time."
 )
 
@@ -303,31 +301,47 @@ def refresh_key_facts(cfg) -> None:
 
 def validate_nvidia_key(key: str, timeout: float = NVIDIA_VALIDATE_TIMEOUT) -> None:
     """Raise KeyValidationError if NVIDIA refuses `key`. NVIDIA has no free
-    key-introspection endpoint, so this asks the default model for one token: one
-    request on a key with no daily cap. Only a 401/403 means a bad key; a busy model
-    (429, 5xx) still proves the key is accepted."""
+    key-introspection endpoint, so this asks a model for one token: one
+    request on a key with no daily cap. Only a 401/403 means a bad key. A model that is
+    down or slow says nothing about the key, so the chain's next one is asked, within
+    `timeout` seconds for all of them; a key NVIDIA answered and never refused is accepted."""
     import httpx
 
     from minni_code.core import keys
+    from minni_code.llm.plan import NVIDIA_CHAIN
 
     problem = keys.format_problem("nvidia_api_key", key)
     if problem:
         raise KeyValidationError(problem)
-    try:
-        resp = httpx.post(
-            key_check_url(_NVIDIA),
-            headers={"Authorization": f"Bearer {key}"},
-            json={
-                "model": NVIDIA_CHECK_MODEL,
-                "messages": [{"role": "user", "content": "hi"}],
-                "max_tokens": 1,
-            },
-            timeout=timeout,
-        )
-    except httpx.HTTPError as e:
-        raise KeyValidationError(f"Could not reach NVIDIA: {e}") from e
-    if resp.status_code in (401, 403):
-        raise KeyValidationError(f"NVIDIA rejected that key (HTTP {resp.status_code}).")
+    deadline = time.monotonic() + timeout
+    answered, unreached = False, None
+    for n, model in enumerate(NVIDIA_CHAIN):
+        left = deadline - time.monotonic()
+        if left <= 0:
+            break
+        try:
+            resp = httpx.post(
+                key_check_url(_NVIDIA),
+                headers={"Authorization": f"Bearer {key}"},
+                json={
+                    "model": model,
+                    "messages": [{"role": "user", "content": "hi"}],
+                    "max_tokens": 1,
+                },
+                timeout=left / (len(NVIDIA_CHAIN) - n),
+            )
+        except httpx.HTTPError as e:
+            unreached = e
+            if isinstance(e, httpx.ConnectError):
+                break  # no connection: another model is on the same address
+            continue
+        if resp.status_code in (401, 403):
+            raise KeyValidationError(f"NVIDIA rejected that key (HTTP {resp.status_code}).")
+        answered = True
+        if resp.status_code < 500 and resp.status_code not in (404, 408, 410):
+            return
+    if not answered:
+        raise KeyValidationError(f"Could not reach NVIDIA: {unreached}") from unreached
 
 
 def validate_anthropic_key(key: str, timeout: float = VALIDATE_TIMEOUT) -> None:

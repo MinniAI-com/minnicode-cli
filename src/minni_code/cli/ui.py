@@ -1897,7 +1897,8 @@ def _tool_label(name: str, args) -> str:
         from minni_code.memory import memorydir
 
         try:  # the slug it is saved under, as the result line and /memory show it
-            value = memorydir.validate_slug(value)
+            saving = name == "save_memory"
+            value = (memorydir.save_slug if saving else memorydir.validate_slug)(value)
         except Exception:  # noqa: BLE001 - a bad name is refused by the tool itself
             pass
     if value in (None, ""):
