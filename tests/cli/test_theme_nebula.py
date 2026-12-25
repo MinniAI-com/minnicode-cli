@@ -61,7 +61,7 @@ def test_print_banner_is_card_b_in_every_theme(monkeypatch):
             "Powered by MinniMemoryMCP",
             "",
             r"Folder  C:\Apps\Demo",
-            "Model   Nemotron 3 Ultra via NVIDIA",
+            "Model   Nemotron 3.5 Super VL via NVIDIA",
         ]
         assert lines[-3].startswith("\u251c") and lines[-1].startswith("\u2570")
         assert "/help commands   /settings keys and model   esc stops a reply" in lines[-2]

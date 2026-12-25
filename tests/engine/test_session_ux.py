@@ -136,7 +136,10 @@ def test_cost_and_model_and_provider_commands(tmp_path):
     handle_command("/provider cerebras", state)  # not a coding-agent provider
     assert state.cfg.provider != "cerebras"
     handle_command("/provider nvidia", state)
-    assert (state.cfg.provider, state.cfg.model) == ("nvidia", "nvidia/nemotron-3-ultra-550b-a55b")
+    assert (state.cfg.provider, state.cfg.model) == (
+        "nvidia",
+        "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    )
     handle_command("/model default", state)
 
     out = buf.getvalue()
@@ -453,7 +456,7 @@ def test_no_model_chosen_is_named_as_the_providers_default():
     from minni_code.cli import ui
 
     assert ui.model_status("nvidia", None) == ui.model_status(
-        "nvidia", "nvidia/nemotron-3-ultra-550b-a55b"
+        "nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b"
     )
     assert "default" not in ui.model_status("nvidia", None)
 

@@ -105,7 +105,7 @@ def test_glm_on_nvidia_streams_text_and_a_whole_tool_call():
     events = _stream(_client(rec), provider="nvidia")
     assert events[0] == ("text", "hello")
     done = events[-1][1]
-    assert (done["provider"], done["model"]) == ("nvidia", "nvidia/nemotron-3-ultra-550b-a55b")
+    assert (done["provider"], done["model"]) == ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b")
     assert done["message"]["tool_calls"][0]["function"] == {
         "name": "read_file",
         "arguments": '{"path": "a.py"}',
@@ -299,12 +299,11 @@ def test_one_nvidia_key_reaches_a_model_that_answers():
     rec = Recorder(
         {
             (NV_HOST, NV[0]): [down],
-            (NV_HOST, NV[1]): [down],
-            (NV_HOST, NV[2]): [(200, _ok_stream())],
+            (NV_HOST, NV[1]): [(200, _ok_stream())],
         }
     )
     done = _stream(_client(rec, openrouter=""), provider="nvidia")[-1][1]
-    assert done["model"] == NV[2]
+    assert done["model"] == NV[1]
     rec = Recorder(
         {(NV_HOST, gone): [(410, {"error": "gone"})], (NV_HOST, NV[0]): [(200, _ok_stream())]}
     )

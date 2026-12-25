@@ -185,3 +185,35 @@ def test_a_long_stand_in_note_keeps_the_mode_on_the_model_line(monkeypatch):
             ),
         ],
     )
+
+
+def test_a_saved_choice_nvidia_took_down_still_gets_answers_and_says_so_once(tmp_path):
+    """Nemotron 3 Ultra on NVIDIA since 2026-12-25: 404 on every call. A project's settings or a
+    resumed session can still name it."""
+    import json
+
+    import httpx
+
+    from minni_code.llm import plan
+    from minni_code.llm.direct import DirectClient
+
+    def nvidia(request):
+        model = json.loads(request.content)["model"]
+        if model == NEMOTRON:
+            detail = "Function 'f': Not found for account 'a'"
+            return httpx.Response(404, json={"status": 404, "title": "Not Found", "detail": detail})
+        chunk = {"choices": [{"delta": {"content": "Hello."}, "finish_reason": "stop"}]}
+        return httpx.Response(200, content=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n")
+
+    http = httpx.Client(transport=httpx.MockTransport(nvidia))
+    client = DirectClient(nvidia_api_key="nvapi-k", http=http, sleep=lambda s: None)
+    cfg = Config(provider="nvidia", model=NEMOTRON, root=str(tmp_path))
+    messages = [{"role": "system", "content": "s"}]
+    said = [_turn(cfg, client, messages, f"hello {n}") for n in range(5)]  # past the breaker
+
+    first = plan.NVIDIA_CHAIN[0]
+    note = f"({NEMOTRON} is not served now (HTTP 404), answered by {first} on nvidia)"
+    assert note in said[0]
+    assert all("Hello." in text for text in said)
+    assert not any("answered by" in text for text in said[1:])
+    assert agent.standing_in_label(cfg) == "Nemotron 3 Ultra unavailable"

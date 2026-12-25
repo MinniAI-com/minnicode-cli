@@ -111,7 +111,7 @@ Commands:
   /models               the Models screen: your keys, a local model, each with its
                         status, and where sessions start; /models list prints the live catalog
   /model <id|default>   switch model for the next turn
-  /provider <name>      nvidia (Nemotron 3 Ultra, free key), openrouter (50 a day free),
+  /provider <name>      nvidia (Nemotron 3.5 Super VL, free key), openrouter (50 a day free),
                         anthropic (Claude on your own API key, paid per use) or local
                         (the model server on this computer set up in /settings)
   /sessions             recent saved sessions (resume with: minnicode --resume <id>)

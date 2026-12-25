@@ -1245,7 +1245,7 @@ def _use_or_replace(state, provider: str, label: str, choose: Chooser) -> bool:
 # once or about /settings, and no "backup" for a key they may not have.
 KEY_INTROS = {
     "nvidia": (
-        "Free: MinniCode then runs on Nemotron 3 Ultra. Make a key at "
+        "Free: MinniCode then runs on Nemotron 3.5 Super VL. Make a key at "
         "build.nvidia.com/settings/api-keys and paste it here. It is saved only on this computer."
     ),
     "openrouter": (
@@ -1621,7 +1621,7 @@ HINTS = {
     "anthropic_key": "Claude on your own Anthropic API key, paid per use to Anthropic.",
     "local": "Ollama, LM Studio or another server on this computer. Nothing leaves it.",
     # The Models screen's rows (models_screen.py) and the start choices share these.
-    "nvidia": "A free NVIDIA key. Runs Nemotron 3 Ultra.",
+    "nvidia": "A free NVIDIA key. Runs Nemotron 3.5 Super VL.",
     "openrouter": "An OpenRouter key: free, 50 requests a day. The backup when NVIDIA is busy.",
     "anthropic": "Claude on your own Anthropic API key. Anthropic bills you for what you use.",
     "compact": "Older turns are summarized once the conversation passes this many tokens.",

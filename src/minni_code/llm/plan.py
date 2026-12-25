@@ -1,8 +1,8 @@
 """Which model to call, and what to do when it fails: MinniCode's coding plan, run on
 the user's machine.
 
-The user's NVIDIA key first when they have one (Nemotron 3 Ultra, Nemotron 3.5 Super VL,
-Nemotron 3.5 Lightning; no daily cap), then their OpenRouter key (the same three; 50 a day
+The user's NVIDIA key first when they have one (Nemotron 3.5 Super VL, Nemotron 3.5 Lightning;
+no daily cap), then their OpenRouter key (Nemotron 3 Ultra, then the same two; 50 a day
 unfunded) as the backup. NVIDIA leads: it has no daily cap, and one long run can spend
 OpenRouter's whole free day. A transient failure moves to the next model; a key-level limit or
 a refused key skips the rest of that key's models; anything else stops.
@@ -34,12 +34,12 @@ if TYPE_CHECKING:  # httpx loads with the first request, not with this module
     import httpx
 
 # Measured on the real loop, one model at a time.
-# Nemotron 3 Ultra: 17 s. Nemotron 3.5 Super VL: 12 s, answers at once, so it is the first backup.
-# Nemotron 3.5 Lightning: 14 s, the smallest, so it is the last. It took the place of Mistral Large
-# 4, which NVIDIA shut down (HTTP 410). A catalog listing proves nothing: GLM-5.3 and
-# Nemotron 3 Super had died in this chain unnoticed, and each one is now called before a release.
+# Nemotron 3.5 Super VL: 12 s, and as many of the audit's tasks solved as Nemotron 3 Ultra.
+# Nemotron 3.5 Lightning: 14 s, the smallest, so it is the last. Nemotron 3 Ultra led until
+# 2026-12-25: NVIDIA's free endpoint answers it with HTTP 404 on every call while its catalog still
+# lists it. A catalog listing proves nothing: GLM-5.3 and Nemotron 3 Super had died in this chain
+# unnoticed, and each one is now called before a release.
 NVIDIA_CHAIN = [
-    "nvidia/nemotron-3-ultra-550b-a55b",
     "nvidia/nemotron-3.5-super-vl-120b-a12b",
     "nvidia/nemotron-3.5-lightning-30b-a3b",
 ]

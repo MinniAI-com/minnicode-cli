@@ -34,7 +34,7 @@ def test_load_config_defaults(monkeypatch, tmp_path):
     # No backend at all: MinniCode calls each provider directly.
     assert not hasattr(cfg, "backend_url") and not hasattr(cfg, "api_key")
     assert cfg.provider == "nvidia"
-    assert cfg.model == "nvidia/nemotron-3-ultra-550b-a55b"
+    assert cfg.model == "nvidia/nemotron-3.5-super-vl-120b-a12b"
     assert cfg.provider_pinned is False
     assert cfg.openrouter_api_key == ""
     assert cfg.nvidia_api_key == ""
@@ -47,7 +47,7 @@ def test_an_nvidia_key_alone_starts_the_session_on_nvidia(monkeypatch, tmp_path)
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("MINNI_NVIDIA_API_KEY", "nvapi-test")
     cfg = config_module.load_config(_args())
-    assert (cfg.provider, cfg.model) == ("nvidia", "nvidia/nemotron-3-ultra-550b-a55b")
+    assert (cfg.provider, cfg.model) == ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b")
     monkeypatch.setenv("MINNI_PROVIDER", "openrouter")
     cfg = config_module.load_config(_args())
     assert (cfg.provider, cfg.model, cfg.provider_pinned) == (
@@ -116,7 +116,7 @@ def test_provider_and_model_are_never_read_from_the_user_config_file(monkeypatch
 
     cfg = config_module.load_config(_args(), user_config_path=user_cfg)
     assert cfg.provider == config_module.DEFAULT_PROVIDER == "nvidia"
-    assert cfg.model == config_module.DEFAULT_MODEL_ID == "nvidia/nemotron-3-ultra-550b-a55b"
+    assert cfg.model == config_module.DEFAULT_MODEL_ID == "nvidia/nemotron-3.5-super-vl-120b-a12b"
 
 
 def test_a_project_file_cannot_pin_provider_or_model(monkeypatch, tmp_path, capsys):

@@ -34,7 +34,7 @@ def test_an_openrouter_key_alone_is_offered_nvidia_once():
     require_a_key(c, interactive=True, ask=_never, offer=lambda: "nvapi-new", offered=False)
     assert c.nvidia_api_key == "nvapi-new"
     # With both keys NVIDIA leads; OpenRouter is the backup.
-    assert (c.provider, c.model) == ("nvidia", "nvidia/nemotron-3-ultra-550b-a55b")
+    assert (c.provider, c.model) == ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b")
     again = cfg(openrouter="sk-or-saved")
     require_a_key(again, interactive=True, ask=_never, offer=_never, offered=True)
     assert again.provider == "openrouter"
@@ -52,7 +52,7 @@ def test_interactive_without_a_key_asks_and_starts_on_what_was_saved():
     assert (c.nvidia_api_key, c.provider, c.model) == (
         "nvapi-new",
         "nvidia",
-        "nvidia/nemotron-3-ultra-550b-a55b",
+        "nvidia/nemotron-3.5-super-vl-120b-a12b",
     )
     c = cfg()
     require_a_key(c, interactive=True, ask=lambda: {"openrouter": "sk-or-new"})
