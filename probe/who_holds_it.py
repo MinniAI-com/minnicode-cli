@@ -1,20 +1,27 @@
 """Windows only: end a session with a program in the background, again and again, and when a
 delete of its output file is refused, name the process that holds the file at that moment.
 
-    python probe/who_holds_it.py ROUNDS WORKERS
+    python probe/who_holds_it.py ROUNDS WORKERS [BURNERS]
+
+Every row is printed as it happens. A worker that is silent prints where each of its threads
+is every 30 s, and a worker that is not done in LIMIT_S is stopped and named. BURNERS is how many
+processes keep the CPU busy meanwhile.
 """
 
 import collections
 import ctypes
+import faulthandler
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from ctypes import wintypes as w
 
+LIMIT_S = 360
 k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 ntdll = ctypes.WinDLL("ntdll")
 k32.CreateToolhelp32Snapshot.restype = w.HANDLE
@@ -41,6 +48,7 @@ class ENTRY(ctypes.Structure):
     ]
 
 
+k32.GetProcessTimes.argtypes = [w.HANDLE] + [ctypes.POINTER(w.FILETIME)] * 4
 k32.Process32FirstW.argtypes = [w.HANDLE, ctypes.POINTER(ENTRY)]
 k32.Process32NextW.argtypes = [w.HANDLE, ctypes.POINTER(ENTRY)]
 
@@ -58,16 +66,39 @@ def processes():
     return found
 
 
+def born(pid):
+    """When a process started, or None. A parent that ended leaves its pid to be used again, so
+    a "child" older than its parent is not one."""
+    handle = k32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return None
+    times = [w.FILETIME() for _ in range(4)]
+    ok = k32.GetProcessTimes(handle, *[ctypes.byref(t) for t in times])
+    k32.CloseHandle(handle)
+    return (times[0].dwHighDateTime << 32 | times[0].dwLowDateTime) if ok else None
+
+
 def tree(root):
-    """[(pid, name with its place in the tree)]: the shell first, then what it started."""
+    """([(pid, name with its place in the tree)], reused pids): the shell first, then what it
+    started. The second list is what taskkill /T could mistake for a child by its parent pid."""
     every = processes()
-    out, todo = [], [(root, 0)]
+    out, todo, seen, reused = [], [(root, 0)], {root}, []
     while todo:
         pid, depth = todo.pop(0)
-        if pid in every:
-            out.append((pid, f"{every[pid][1]} (level {depth})"))
-        todo += [(p, depth + 1) for p, (parent, _) in every.items() if parent == pid]
-    return out
+        if pid not in every:
+            continue
+        out.append((pid, f"{every[pid][1]} (level {depth})"))
+        mine = born(pid)
+        for p, (parent, exe) in every.items():
+            if parent != pid or p in seen:
+                continue
+            seen.add(p)
+            theirs = born(p)
+            if mine and theirs and theirs < mine:
+                reused.append(exe)
+            else:
+                todo.append((p, depth + 1))
+    return out, reused
 
 
 def holders(path):
@@ -91,10 +122,10 @@ def one(shell, folder):
     out = shell.run_shell(folder, f'"{sys.executable}" game.py', background=True)
     pid = int(re.search(r"pid (\d+)", out).group(1))
     path = shell._LOGS[pid]["path"]
-    family = tree(pid)
+    family, reused = tree(pid)
     handles = {p: k32.OpenProcess(0x00100000, False, p) for p, _ in family}
     names = dict(family)
-    row = {"tree": [n for _, n in family], "refused": []}
+    row = {"tree": [n for _, n in family], "reused": reused, "refused": []}
     real_remove, real_run = os.remove, subprocess.run
 
     def run(*args, **kwargs):
@@ -153,25 +184,61 @@ def worker(rounds):
         with open(os.path.join(folder, "game.py"), "w", encoding="utf-8") as f:
             f.write("import time\nprint('hi')\ntime.sleep(60)\n")
         for _ in range(rounds):
-            print(json.dumps(one(shell, folder)), flush=True)
+            faulthandler.dump_traceback_later(30, repeat=True)
+            row = one(shell, folder)
+            faulthandler.cancel_dump_traceback_later()
+            print(json.dumps(row), flush=True)
 
 
 def main():
     rounds, workers = int(sys.argv[1]), int(sys.argv[2])
+    burners = [
+        subprocess.Popen([sys.executable, "-c", "while True: pass"])
+        for _ in range(int(sys.argv[3]) if len(sys.argv) > 3 else 0)
+    ]
     kids = [
         subprocess.Popen(
-            [sys.executable, __file__, "worker", str(rounds)], stdout=subprocess.PIPE, text=True
+            [sys.executable, "-u", __file__, "worker", str(rounds)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
         )
         for _ in range(workers)
     ]
-    rows = [json.loads(line) for kid in kids for line in kid.communicate()[0].splitlines()]
+    rows, began = [], time.monotonic()
+
+    def follow(n, kid):
+        for line in kid.stdout:
+            print(f"{time.monotonic() - began:6.1f}s worker {n}: {line.rstrip()}", flush=True)
+            if line.startswith("{"):
+                rows.append(json.loads(line))
+
+    threads = [threading.Thread(target=follow, args=pair, daemon=True) for pair in enumerate(kids)]
+    for thread in threads:
+        thread.start()
+    for n, kid in enumerate(kids):
+        try:
+            code = kid.wait(max(1, LIMIT_S - (time.monotonic() - began)))
+            if code:
+                print(f"worker {n} ended with code {code}")
+        except subprocess.TimeoutExpired:
+            print(f"worker {n} NOT DONE after {LIMIT_S} s")
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(kid.pid)], capture_output=True)
+    for thread in threads:
+        thread.join(5)
+    for burner in burners:  # the venv's python.exe starts the real one
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(burner.pid)], capture_output=True)
+    print("=" * 30, "RESULT", "=" * 30)
+    if not rows:
+        sys.exit("no session ended")
     refused = [r for r in rows if r["refused"]]
     left = [r for r in rows if r["left"]]
-    print(f"{len(rows)} session ends, {workers} at once")
+    print(f"{len(rows)} session ends, {workers} at once, {len(burners)} CPU burners")
     print(f"delete refused at least once: {len(refused)}; file left behind: {len(left)}")
     stops = sorted(r["stop_ms"] for r in rows)
     print(f"stop took: median {stops[len(stops) // 2]} ms, longest {stops[-1]} ms")
     print("trees:", collections.Counter(" > ".join(r["tree"]) for r in rows).most_common(4))
+    print("a reused parent pid in the tree:", sum(bool(r["reused"]) for r in rows))
     print("taskkill:", collections.Counter(str(r.get("taskkill")) for r in rows))
     first = [r["refused"][0] for r in refused]
     print("first refusal, winerror:", collections.Counter(f["winerror"] for f in first))
@@ -185,4 +252,9 @@ def main():
 
 
 if __name__ == "__main__":
-    worker(int(sys.argv[2])) if sys.argv[1] == "worker" else main()
+    if sys.argv[1] == "worker":
+        worker(int(sys.argv[2]))
+    else:
+        main()
+        sys.stdout.flush()
+        os._exit(0)
