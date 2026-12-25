@@ -133,11 +133,6 @@ def _login(fake, browser, **extra):
 # --- configuration ---
 
 
-def test_auth_oauth_parses_for_a_url():
-    spec = mcp.parse_spec("n", {"url": "https://x.example/mcp", "auth": "oauth"}, "user")
-    assert spec.auth == "oauth" and spec.client_id == ""
-
-
 def _case_test_bad_auth_entries_are_refused(raw, why):
     with pytest.raises(mcp.McpConfigError, match=why):
         mcp.parse_spec("n", raw, "user")

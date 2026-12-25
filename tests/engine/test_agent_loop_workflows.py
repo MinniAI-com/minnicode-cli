@@ -2,6 +2,7 @@
 the todo follow-through nudge, steering a running turn, failure streaks, background summaries
 and the loop's lifecycle events. Offline: scripted clients, no provider."""
 
+import copy
 import io
 import json
 import threading
@@ -289,6 +290,7 @@ def test_steering_appends_and_never_rewrites_earlier_messages(tmp_path):
 
     def snapshot():
         first_round["ids"] = [id(m) for m in messages]
+        first_round["said"] = copy.deepcopy(messages)
         type_keys("go faster")
 
     client = Scripted(
@@ -299,9 +301,10 @@ def test_steering_appends_and_never_rewrites_earlier_messages(tmp_path):
 
     _run_tool_loop(_console(), _cfg(tmp_path), client, AutoApprove(), messages, _usage())
 
-    # Everything the model saw before the message arrived is still the same object: a cached
-    # prefix stays valid.
+    # Everything the model saw before the message arrived is still the same object, unchanged:
+    # a cached prefix stays valid.
     assert [id(m) for m in messages[: len(first_round["ids"])]] == first_round["ids"]
+    assert messages[: len(first_round["said"])] == first_round["said"]
 
 
 def test_steering_text_is_quoted_like_a_typed_message(tmp_path):

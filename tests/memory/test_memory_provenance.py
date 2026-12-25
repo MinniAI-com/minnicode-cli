@@ -19,6 +19,7 @@ from minni_code.memory import memory_sources, memorydir
 from minni_code.safety import AutoApprove
 from minni_code.tools import memory_tools
 from minni_code.tools.fs import ToolError
+from tests.cases import each_case
 
 SESSION = "20261128-140301-ab12cd"
 
@@ -224,10 +225,19 @@ def test_a_save_after_outside_reading_is_marked(tmp_path):
     assert meta["outside"] == "yes"
 
 
-@pytest.mark.parametrize("extra", ["origin", "level", "outside", "by"])
-def test_the_model_cannot_set_any_field_or_the_level(tmp_path, extra):
+def _case_set_by_the_model(tmp_path, extra):
     _turn(tmp_path, AutoApprove(), {**SAVE, extra: "you"})
     assert not memorydir.on_demand_dir(str(tmp_path)).exists()
+
+
+def test_the_model_cannot_set_any_field_or_the_level(tmp_path):
+    each_case(
+        _case_set_by_the_model,
+        "extra",
+        ["origin", "level", "outside", "by"],
+        autouse=("_session_ids",),
+        tmp_path=tmp_path,
+    )
 
 
 def test_the_full_level_records_the_model_that_answered(tmp_path):

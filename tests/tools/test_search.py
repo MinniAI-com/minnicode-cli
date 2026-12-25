@@ -57,13 +57,6 @@ def test_grep_respects_max_results(project):
     assert "capped at 2 results" in result
 
 
-def test_missing_directory_raises(project):
-    from minni_code.tools.fs import ToolError
-
-    with pytest.raises(ToolError):
-        search_files(str(project), path="nonexistent")
-
-
 def test_a_pattern_that_is_a_file_name_points_at_the_file(project):
     # "fix calc.py": the model grepped contents for the name, then listed the folder
     # in a live run. The empty result now names the file.

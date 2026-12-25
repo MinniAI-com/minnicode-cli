@@ -30,14 +30,6 @@ def root(tmp_path, monkeypatch):
 def reason(root, command):
     return shell.command_escape_reason(root, command)
 
-    # double quotes, single quotes, backslashes, and quotes around only a part
-    # the other browsers under the same folder
-    # redirections, options, operators inside quotes, a chain
-    # a command inside a command
-    # by way of cd, and by relative paths
-    # wildcards in place of the space
-    # an unclosed quote still names the path
-
 
 def _case_test_a_path_with_a_space_into_a_credential_folder_is_refused(root, command):
     if command.startswith("cat ~/library") and os.path.normcase("A") == "A":

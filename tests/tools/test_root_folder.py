@@ -13,7 +13,6 @@ defence).
 
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
@@ -39,12 +38,6 @@ def _args(**overrides):
 
 
 # ------------------------------------------------------- root follows cwd
-
-
-def test_load_config_root_is_the_launch_directory(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
-    cfg = config_module.load_config(_args())
-    assert Path(cfg.root) == tmp_path.resolve()
 
 
 def test_load_config_does_not_create_a_minni_code_folder_in_the_root(monkeypatch, tmp_path):
@@ -107,7 +100,8 @@ def test_ensure_user_home_creates_once_and_hardens_acl(monkeypatch, tmp_path):
 
 
 def test_file_tools_refuse_the_memory_dir(tmp_path):
-    home = config_module.ensure_memory_dir(str(tmp_path))
+    home = tmp_path / MEMORY_DIR_NAME
+    home.mkdir()
     (home / ".env").write_text("MINNI_API_KEY=secret\n", encoding="utf-8")
     (home / "config.json").write_text("{}", encoding="utf-8")
     root = str(tmp_path)
@@ -125,7 +119,8 @@ def test_file_tools_refuse_the_memory_dir(tmp_path):
 
 
 def test_search_skips_the_memory_dir(tmp_path):
-    home = config_module.ensure_memory_dir(str(tmp_path))
+    home = tmp_path / MEMORY_DIR_NAME
+    home.mkdir()
     (home / "config.json").write_text('{"api_key": "NEEDLE"}', encoding="utf-8")
     (tmp_path / "a.py").write_text("NEEDLE = 1\n", encoding="utf-8")
     out = search.search_files(str(tmp_path), glob="*", pattern="NEEDLE")

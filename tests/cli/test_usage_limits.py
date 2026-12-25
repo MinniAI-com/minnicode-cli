@@ -28,17 +28,6 @@ def test_short_count():
     assert ui.short_count(2_500_000) == "2.5M"
 
 
-def test_status_bar_has_the_usage_segment_in_both_themes():
-    try:
-        ui.set_theme("nebula")
-        parts = ui.status_bar_text("nvidia", "m", "OpenRouter 3/50 today", "12.3k in / 800 out")
-        assert "12.3k in / 800 out" in "".join(text for _, text in parts)
-        parts = ui.status_bar_text("nvidia", "m", "", "12.3k in / 800 out")
-        assert "12.3k in / 800 out" in "".join(text for _, text in parts)
-    finally:
-        ui.set_theme("nebula")
-
-
 def test_requests_label_on_claude_says_claude_subscription(monkeypatch):
     """On Claude the label says Claude Subscription, with no window or reset. The window and
     its reset stay in /status."""

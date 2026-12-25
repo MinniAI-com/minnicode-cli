@@ -1,10 +1,13 @@
 """scripts/measure/session_cost.py: the session cost report on a tiny synthetic session file."""
 
 import json
+import re
 import sys
 from pathlib import Path
 
 import pytest
+
+from minni_code.memory import loader
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "measure"))
 
@@ -98,6 +101,53 @@ def test_the_prices_it_counts_with():
     }
 
 
+def test_claude_code_cache_writes_are_priced_at_the_one_hour_rate():
+    # Claude Code writes the 1-hour cache (2x input, $0.20/M on Haiku 5.5); the
+    # report priced every write at the 5-minute rate.
+    one = {"input_tokens": 1_000_000, "cache_write_input_tokens": 1_000_000}
+    assert session_cost.calls_cost([{**one, "provider": "claude"}]) == pytest.approx(0.20)
+    assert session_cost.calls_cost(
+        [{**one, "provider": "openrouter", "model": "anthropic/claude-haiku-5.5"}]
+    ) == pytest.approx(0.125)
+
+
+def test_session_cost_excludes_scripted_assistant_lines():
+    messages = [
+        {"role": "system", "content": "s"},
+        {"role": "user", "content": "=== ENVIRONMENT ===\nroot: x\n=== END ENVIRONMENT ==="},
+        {"role": "assistant", "content": loader.ENV_ACK, "tool_calls": None},
+        {"role": "user", "content": "do the thing"},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "c1",
+                    "type": "function",
+                    "function": {"name": "read_file", "arguments": "{}"},
+                }
+            ],
+        },
+        {"role": "tool", "tool_call_id": "c1", "content": "x"},
+        {"role": "user", "content": "REMINDERS"},
+        {"role": "assistant", "content": "Noted.", "tool_calls": None},
+        {"role": "assistant", "content": "Done.", "tool_calls": None},
+    ]
+    session = {
+        "id": "20261019-000000-abcd1234",
+        "root": "C:\\work\\proj",
+        "provider": "openrouter",
+        "model": "m",
+        "updated": "2026-10-19 00:00:00",
+        "turns": 1,
+        "usage": {"input_tokens": 10, "output_tokens": 1, "cached_input_tokens": 0},
+        "messages": messages,
+    }
+    report = session_cost.analyze(session)
+
+    assert report["calls"] == 2
+
+
 def test_compacted_session_is_flagged():
     messages = [
         {"role": "system", "content": "s"},
@@ -133,7 +183,7 @@ def test_resolve_session_by_path_id_and_newest(session_file, tmp_path):
 def test_main_prints_the_report_and_json(session_file, capsys):
     assert session_cost.main([str(session_file)]) == 0
     out = capsys.readouterr().out
-    assert "calls (assistant messages)  2" in out.replace("   ", "  ") or "2" in out
+    assert re.search(r"^calls \(assistant messages\) +2$", out, re.M)
     assert "run_shell calls" in out
     assert "| tool call args: write_file |" in out
     assert "\u2014" not in out

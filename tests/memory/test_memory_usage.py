@@ -5,12 +5,14 @@ names, counts and dates, never a memory's text."""
 import io
 import json
 
+import pytest
 from rich.console import Console
 
 from minni_code.core import config as config_module
 from minni_code.engine import agent
 from minni_code.memory import memorydir, usage
 from minni_code.tools import memory_tools
+from minni_code.tools.fs import ToolError
 
 SECRET_TEXT = "the deploy box answers on port 4471 behind the blue door"
 
@@ -76,10 +78,8 @@ def test_a_recall_of_minnicodes_own_topic_or_a_miss_counts_nothing(tmp_path):
 
     topic = loader.ON_DEMAND[0].file[:-3]
     memory_tools.recall_memory(str(tmp_path), topic)
-    try:
+    with pytest.raises(ToolError, match="no memory named"):
         memory_tools.recall_memory(str(tmp_path), "no-such-memory")
-    except Exception:  # noqa: BLE001 - the miss is the tool's error
-        pass
     assert usage.read(str(tmp_path)).memories == {}
     assert not usage.path(str(tmp_path)).exists()
 

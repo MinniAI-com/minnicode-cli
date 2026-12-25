@@ -2,7 +2,9 @@
 approvals of page JavaScript in auto mode): a screenshot read back as text, a stale script from
 the browser's cache, and a question for every script on the person's own local page."""
 
+import json
 from io import StringIO
+from types import SimpleNamespace
 
 import pytest
 from rich.console import Console
@@ -157,11 +159,19 @@ def test_a_reload_goes_past_the_cache(tmp_path):
     assert ("Page.reload", {"ignoreCache": True}) in page.calls
 
 
-def test_minnicodes_chrome_keeps_no_cache():
-    import inspect
+def test_minnicodes_chrome_keeps_no_cache(monkeypatch):
+    class Socket:
+        def __init__(self, url):
+            self.sock = SimpleNamespace(settimeout=lambda seconds: None)
+            self.sent = []
 
-    source = inspect.getsource(chrome._Watcher)  # the connection that stays on each tab
-    assert '"Network.setCacheDisabled", {"cacheDisabled": True}' in source
+        def send(self, text):
+            self.sent.append(json.loads(text))
+
+    monkeypatch.setattr(chrome, "_Socket", Socket)
+    watcher = chrome._Watcher("ws://tab")  # the connection that stays on each tab
+    sent = {m["method"]: m["params"] for m in watcher.ws.sent}
+    assert sent["Network.setCacheDisabled"] == {"cacheDisabled": True}
 
 
 # --- a picture is not text -----------------------------------------------------------------

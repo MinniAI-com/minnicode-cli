@@ -17,7 +17,3 @@ def test_a_fleet_agent_on_pro_refuses_its_call_and_sends_nothing(monkeypatch):
         client._plan({"provider": "pro", "model": pro.DEFAULT_MODEL})
     assert str(e.value) == pro.NO_FLEET and e.value.cause == "pro_no_fleet"
     assert asked == []  # not even the sign-in was read
-
-
-def test_the_words_never_say_free():
-    assert "free" not in pro.NO_FLEET.lower()

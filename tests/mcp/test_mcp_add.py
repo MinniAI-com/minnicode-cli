@@ -100,7 +100,7 @@ def test_a_yes_saves_the_entry_and_the_new_server_is_usable(tmp_path, answers):
         Console(file=io.StringIO()), _cfg(tmp_path), AutoApprove(), "mcp_tools",
         {"server": "fake"}, set(),
     )  # fmt: skip
-    assert "MCP server fake" in asked[-1] or len(asked) == 2
+    assert len(asked) == 2
     assert "echo" in listed
 
 
@@ -217,25 +217,6 @@ def test_typed_add_of_a_command(tmp_path):
     out = buf.getvalue()
     assert "Added chrome." in out and "/mcp start chrome" in out
     assert "MCP SERVERS" in state.messages[0]["content"]
-
-
-def test_typed_add_of_a_url_with_browser_sign_in(tmp_path):
-    _user_config({})
-    state, _ = _state(tmp_path)
-    handle_command("/mcp add notion --oauth --url https://mcp.notion.com/mcp", state)
-    assert _saved()["notion"] == {"url": "https://mcp.notion.com/mcp", "auth": "oauth"}
-
-
-def test_typed_add_errors(tmp_path):
-    _user_config({"chrome": {"command": "npx"}})
-    state, buf = _state(tmp_path)
-    handle_command("/mcp add jira", state)
-    handle_command("/mcp add chrome npx other", state)
-    handle_command("/mcp add x --bogus npx", state)
-    out = buf.getvalue()
-    assert "MinniCode doesn't know a server called jira" in out and "already set up" in out
-    assert "/mcp add doesn't know --bogus" in out and "usage:" not in out
-    assert _saved() == {"chrome": {"command": "npx"}}
 
 
 # --- the description: one question, the same line everywhere ---

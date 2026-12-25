@@ -149,14 +149,22 @@ def test_tool_loop_keeps_going_past_max_turns_while_making_progress(tmp_path):
     console = _console()
     client = _InfiniteToolClient()
     messages = [{"role": "user", "content": "loop forever"}]
+    usage = _usage()
 
-    _run_tool_loop(console, _cfg(tmp_path), client, AutoApprove(), messages, _usage())
+    _run_tool_loop(console, _cfg(tmp_path), client, AutoApprove(), messages, usage, stats={})
 
-    assert client.call_count == TOTAL_TOOL_TURNS_CEILING
     out = console.file.getvalue()
+    assert "repeated tool call detected" not in out, "different calls taken for a repeat"
+    assert "close to today's free-tier limit" not in out, "no budget was reported"
+    assert client.call_count == TOTAL_TOOL_TURNS_CEILING
     assert f"{TOTAL_TOOL_TURNS_CEILING}-tool-call ceiling" in out
     # one auto-continue note per batch boundary crossed
     assert out.count("Still working...") == MAX_AUTO_CONTINUES
+    # Every call counts, 10 in and 2 out each, and the ceiling drops nothing said so far.
+    spent = (usage["input_tokens"], usage["output_tokens"])
+    assert spent == (10 * TOTAL_TOOL_TURNS_CEILING, 2 * TOTAL_TOOL_TURNS_CEILING), "usage"
+    assert messages[0] == {"role": "user", "content": "loop forever"}, "the request is kept"
+    assert len(messages) > 2 * TOTAL_TOOL_TURNS_CEILING, "every round is kept"
 
 
 def test_tool_loop_stops_after_the_failure_streak_when_every_call_fails(tmp_path):
@@ -176,19 +184,7 @@ def test_tool_loop_stops_after_the_failure_streak_when_every_call_fails(tmp_path
     assert len(nudges) == 1 and f"last {FAILURE_NUDGE_AFTER} rounds" in nudges[0]["content"]
     out = console.file.getvalue()
     assert "rounds of tool calls all failed" in out
-    assert "still working" not in out  # never printed the auto-continue note
-
-
-def test_tool_loop_conversation_preserved_after_hitting_cap(tmp_path):
-    messages = [{"role": "user", "content": "loop forever"}]
-
-    _run_tool_loop(
-        _console(), _cfg(tmp_path), _InfiniteToolClient(), AutoApprove(), messages, _usage()
-    )
-
-    # the cap stops the loop, it doesn't discard what happened so far
-    assert len(messages) > 1
-    assert messages[0] == {"role": "user", "content": "loop forever"}
+    assert "Still working..." not in out  # never printed the auto-continue note
 
 
 def test_tool_loop_stops_normally_when_model_finishes(tmp_path):
@@ -199,21 +195,6 @@ def test_tool_loop_stops_normally_when_model_finishes(tmp_path):
 
     assert "done" in console.file.getvalue()
     assert messages[-1] == {"role": "assistant", "content": "done", "tool_calls": None}
-
-
-def test_tool_loop_accumulates_usage_across_calls(tmp_path):
-    _make_dirs_for_infinite_client(tmp_path)
-    session_usage = _usage()
-    messages = [{"role": "user", "content": "loop forever"}]
-
-    _run_tool_loop(
-        _console(), _cfg(tmp_path), _InfiniteToolClient(), AutoApprove(), messages, session_usage
-    )
-
-    # one client.turn_stream() call per tool round trip, all the way to the
-    # ceiling since every call succeeds, each contributing 10 in / 2 out
-    assert session_usage["input_tokens"] == 10 * TOTAL_TOOL_TURNS_CEILING
-    assert session_usage["output_tokens"] == 2 * TOTAL_TOOL_TURNS_CEILING
 
 
 def test_tool_loop_missing_usage_in_response_does_not_crash(tmp_path):
@@ -765,21 +746,6 @@ def test_two_distinct_calls_across_the_window_counts_as_oscillating(tmp_path):
     assert client.call_count == MAX_TOOL_TURNS * 2
 
 
-def test_genuinely_varied_batch_is_never_treated_as_oscillating(tmp_path):
-    # test_tool_loop_keeps_going_past_max_turns_while_making_progress above
-    # already proves a fully varied _InfiniteToolClient run reaches the real
-    # ceiling; this asserts the oscillation path specifically never fires.
-    _make_dirs_for_infinite_client(tmp_path)
-    console = _console()
-    client = _InfiniteToolClient()
-    messages = [{"role": "user", "content": "loop forever"}]
-
-    _run_tool_loop(console, _cfg(tmp_path), client, AutoApprove(), messages, _usage())
-
-    assert client.call_count == TOTAL_TOOL_TURNS_CEILING
-    assert "repeated tool call detected" not in console.file.getvalue()
-
-
 def test_near_daily_budget_stops_auto_continuation_with_the_last_response(tmp_path):
     _make_dirs_for_infinite_client(tmp_path, count=MAX_TOOL_TURNS)
     console = _console()
@@ -807,16 +773,3 @@ def test_near_daily_budget_stops_auto_continuation_with_the_last_response(tmp_pa
     assert "close to today's free-tier limit" in console.file.getvalue()
     # stopped at the very first checkpoint -- never fired a second batch
     assert client.call_count == MAX_TOOL_TURNS
-
-
-def test_missing_budget_field_does_not_block_auto_continuation(tmp_path):
-    _make_dirs_for_infinite_client(tmp_path)
-    console = _console()
-    client = _InfiniteToolClient()  # never sets "budget" on any response
-    messages = [{"role": "user", "content": "loop forever"}]
-    stats = {}
-
-    _run_tool_loop(console, _cfg(tmp_path), client, AutoApprove(), messages, _usage(), stats=stats)
-
-    assert client.call_count == TOTAL_TOOL_TURNS_CEILING
-    assert "close to today's free-tier limit" not in console.file.getvalue()

@@ -222,9 +222,7 @@ def test_an_mcp_server_whose_program_is_missing_is_reported(tmp_path):
         "mcp_servers": {"github": {"command": "npx"}, "web": {"url": "https://x"}},
     }
     text, _ = _build(tmp_path, [], config=config, env={})
-    assert (
-        "MCP server github: `npx` is not found" in text and "web" not in text.split("MCP")[-1][:5]
-    )
+    assert "MCP server github: `npx` is not found" in text and "MCP server web" not in text
 
 
 def test_the_local_port_check_connects_only_to_localhost(monkeypatch):

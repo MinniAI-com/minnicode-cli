@@ -1,6 +1,6 @@
 [project]
 name = "minnicode"
-version = "0.25.1"
+version = "0.25.2"
 description = "MinniCode: our own low-cost, open-model coding agent"
 requires-python = ">=3.10"
 license = "MIT"

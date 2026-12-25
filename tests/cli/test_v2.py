@@ -1,5 +1,5 @@
 """v2: input reader, shell escape, /init + /review prompts, --json, secret-safe commits,
-move/delete/todo tools, changed-files line, context tokens."""
+move/delete/todo tools, no footer after a turn, context tokens."""
 
 import io
 import json
@@ -9,7 +9,7 @@ import pytest
 from rich.console import Console
 
 from minni_code.cli.commands import SessionState, handle_command
-from minni_code.cli.input import SLASH_COMMANDS, InputReader
+from minni_code.cli.input import InputReader
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
 from minni_code.engine.history import FileHistory
@@ -55,12 +55,6 @@ def test_input_reader_plain_fallback_and_backslash_continuation():
 
     assert reader.mode == "plain"
     assert reader.read("you> ") == "first \nsecond \nthird"
-
-
-def test_slash_command_list_matches_help_and_dispatcher():
-    for cmd in SLASH_COMMANDS:
-        assert cmd.startswith("/")
-    assert {"/plan", "/go", "/init", "/review", "/undo", "/models"} <= set(SLASH_COMMANDS)
 
 
 # --- shell escape, /init, /review, /memory ---
@@ -169,54 +163,57 @@ def test_json_one_shot_prints_only_json(monkeypatch, tmp_path, capsys):
     assert data["calls"] == 1 and data["tool_calls"] == 0 and data["context_tokens"] == 1234
 
 
+class _EditClient:
+    """Edits f.py on the first call, then replies."""
+
+    def __init__(self):
+        self.n = 0
+
+    def turn_stream(
+        self, messages, tools=None, tool_choice="auto", provider=None, model=None, **kwargs
+    ):
+        self.n += 1
+        if self.n == 1:
+            yield (
+                "done",
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            {
+                                "id": "c1",
+                                "type": "function",
+                                "function": {
+                                    "name": "edit_file",
+                                    "arguments": json.dumps(
+                                        {
+                                            "path": "f.py",
+                                            "old_text": "x = 1",
+                                            "new_text": "x = 2",
+                                        }
+                                    ),
+                                },
+                            }
+                        ],
+                    },
+                    "finish_reason": "tool_calls",
+                    "usage": {"input_tokens": 5, "output_tokens": 5},
+                },
+            )
+        else:
+            yield (
+                "done",
+                {
+                    "message": {"role": "assistant", "content": "done", "tool_calls": None},
+                    "finish_reason": "stop",
+                    "usage": {"input_tokens": 50, "output_tokens": 1},
+                },
+            )
+
+
 def test_json_output_counts_tool_calls_and_turns(monkeypatch, tmp_path, capsys):
     (tmp_path / "f.py").write_text("x = 1\n")
-
-    class _EditClient:
-        def __init__(self):
-            self.n = 0
-
-        def turn_stream(
-            self, messages, tools=None, tool_choice="auto", provider=None, model=None, **kwargs
-        ):
-            self.n += 1
-            if self.n == 1:
-                yield (
-                    "done",
-                    {
-                        "message": {
-                            "role": "assistant",
-                            "content": None,
-                            "tool_calls": [
-                                {
-                                    "id": "c1",
-                                    "type": "function",
-                                    "function": {
-                                        "name": "edit_file",
-                                        "arguments": json.dumps(
-                                            {
-                                                "path": "f.py",
-                                                "old_text": "x = 1",
-                                                "new_text": "x = 2",
-                                            }
-                                        ),
-                                    },
-                                }
-                            ],
-                        },
-                        "finish_reason": "tool_calls",
-                        "usage": {"input_tokens": 5, "output_tokens": 5},
-                    },
-                )
-            else:
-                yield (
-                    "done",
-                    {
-                        "message": {"role": "assistant", "content": "done", "tool_calls": None},
-                        "finish_reason": "stop",
-                        "usage": {"input_tokens": 50, "output_tokens": 1},
-                    },
-                )
 
     monkeypatch.setattr(agent_mod, "DirectClient", lambda *a, **k: _EditClient())
 
@@ -308,54 +305,8 @@ def test_new_tools_registered():
 # --- changed-files line ---
 
 
-def test_changed_files_line_after_turn(tmp_path, capsys):
+def test_no_footer_after_a_turn_that_edits(tmp_path, capsys):
     (tmp_path / "f.py").write_text("x = 1\n")
-
-    class _EditClient:
-        def __init__(self):
-            self.n = 0
-
-        def turn_stream(
-            self, messages, tools=None, tool_choice="auto", provider=None, model=None, **kwargs
-        ):
-            self.n += 1
-            if self.n == 1:
-                yield (
-                    "done",
-                    {
-                        "message": {
-                            "role": "assistant",
-                            "content": None,
-                            "tool_calls": [
-                                {
-                                    "id": "c1",
-                                    "type": "function",
-                                    "function": {
-                                        "name": "edit_file",
-                                        "arguments": json.dumps(
-                                            {
-                                                "path": "f.py",
-                                                "old_text": "x = 1",
-                                                "new_text": "x = 2",
-                                            }
-                                        ),
-                                    },
-                                }
-                            ],
-                        },
-                        "finish_reason": "tool_calls",
-                        "usage": {"input_tokens": 5, "output_tokens": 5},
-                    },
-                )
-            else:
-                yield (
-                    "done",
-                    {
-                        "message": {"role": "assistant", "content": "edited", "tool_calls": None},
-                        "finish_reason": "stop",
-                        "usage": {"input_tokens": 50, "output_tokens": 1},
-                    },
-                )
 
     console = Console(force_terminal=False, width=200)
     history = FileHistory()

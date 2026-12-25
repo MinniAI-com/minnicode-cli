@@ -41,6 +41,6 @@ def test_every_ui_file_exists():
     assert [f for f in UI_FILES if not list((ROOT / "tests").glob(f"*/{f}"))] == []
 
 
-def test_ci_and_releases_run_the_slow_tests():
+def test_ci_runs_the_slow_tests():
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert '-m pytest -q -n auto -m ""' in ci

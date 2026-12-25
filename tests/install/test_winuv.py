@@ -15,8 +15,9 @@ from pathlib import Path
 import httpx
 import pytest
 
-from minni_code import __version__
-from minni_code.install import selfmanage, winuv
+from minni_code import VERSION_LONG, __version__
+from minni_code.install import required_update, selfmanage, winicon, winuv
+from minni_code.memory import control
 from tests.cases import each_case
 
 WHEEL = b"PK-not-really-a-wheel"
@@ -97,8 +98,14 @@ def _move(tmp_path, exe, service, run, probe):
 # ---- moving an exe install ---------------------------------------------------------------
 
 
-def test_an_exe_install_moves_to_uv_and_retires_the_exe_only_after_the_check(tmp_path, fake_uv):
+def test_an_exe_install_moves_to_uv_and_retires_the_exe_only_after_the_check(
+    tmp_path, fake_uv, monkeypatch
+):
     uv, _, bin_dir, spawned = fake_uv
+    stamped = []
+    monkeypatch.setattr(
+        winicon, "stamp_all", lambda folder, version: stamped.append((folder, version))
+    )
     exe = _exe(tmp_path, "minnicode.cmd", "minni.cmd")
     run, probed = Runs(), []
     code, out = _move(tmp_path, exe, Service(), run, lambda p: probed.append(p) or VERSION)
@@ -108,6 +115,7 @@ def test_an_exe_install_moves_to_uv_and_retires_the_exe_only_after_the_check(tmp
         [str(uv), "tool", "install", "--force", str(wheel)],
         [str(uv), "tool", "update-shell"],
     ]
+    assert stamped == [(bin_dir, VERSION)]  # MinniCode's icon and name on the new launchers
     assert probed == [bin_dir / "minnicode.exe"]
     assert spawned["path"] == [exe.parent]
     [(cleaned, also)] = spawned["cleanup"]
@@ -287,13 +295,6 @@ def test_a_purge_on_windows_uv_leaves_the_home_deleted(tmp_path, fake_uv, monkey
     assert home not in result.parents
 
 
-def test_no_uv_on_windows_points_at_the_install_line(monkeypatch):
-    monkeypatch.setattr(selfmanage.sys, "platform", "win32")
-    out = []
-    code = selfmanage.update(kind="uv", http=Service().client(), run=Runs(), out=out.append)
-    assert code == 1 and selfmanage.WINDOWS_INSTALL_LINE in out[-1]
-
-
 def _case_test_the_next_launch_says_how_the_update_went_once(tmp_path, text, words):
     folder = tmp_path / winuv.UPDATES_DIR
     folder.mkdir()
@@ -460,7 +461,6 @@ def test_the_launch_note_never_stops_a_launch(monkeypatch):
 def test_nothing_downloads_through_powershell():
     text = Path(winuv.__file__).read_text(encoding="utf-8")
     assert "Invoke-WebRequest" not in text and "irm " not in text and "iex" not in text
-    assert os.path.basename(winuv.__file__) == "winuv.py"
 
 
 def test_version_prints_only_the_version_line_even_when_a_note_is_due(monkeypatch, capsys):
@@ -477,12 +477,33 @@ def test_version_prints_only_the_version_line_even_when_a_note_is_due(monkeypatc
     with pytest.raises(SystemExit) as done:
         main_mod._main()
     assert done.value.code in (0, None)
-    out = capsys.readouterr().out
-    assert out.strip().splitlines() == [out.strip()] and out.startswith("MinniCode ")
-    assert selfmanage._VERSION_LINE.match(out.strip()) or "dev (" in out
+    assert capsys.readouterr().out == f"MinniCode {VERSION_LONG}\n"
 
 
-def test_the_note_is_shown_only_in_a_terminal():
-    text = (Path(selfmanage.__file__).parent.parent / "__main__.py").read_text(encoding="utf-8")
-    call = text.index("_windows_install_notes()\n", text.index("parse_args()"))
-    assert "sys.stdout.isatty()" in text[call - 200 : call]
+def test_the_note_is_shown_only_in_a_terminal_on_windows(monkeypatch):
+    from minni_code import __main__ as main_mod
+
+    class Launched(Exception):
+        """The launch got past the note: far enough."""
+
+    def past_the_note():
+        raise Launched
+
+    class Screen(io.StringIO):
+        def __init__(self, tty):
+            super().__init__()
+            self.isatty = lambda: tty
+
+    noted = []
+    monkeypatch.setattr(main_mod, "_windows_install_notes", lambda: noted.append(True))
+    monkeypatch.setattr(required_update, "check_at_launch", lambda **kw: None)
+    monkeypatch.setattr(control, "control_case", past_the_note)
+    monkeypatch.setattr(sys, "argv", ["minnicode", "-p", "hello"])
+    for platform, tty, shown in (("win32", True, 1), ("win32", False, 0), ("linux", True, 0)):
+        noted.clear()
+        with monkeypatch.context() as at:
+            at.setattr(sys, "platform", platform)
+            at.setattr(sys, "stdout", Screen(tty))
+            with pytest.raises(Launched):
+                main_mod._main()
+        assert len(noted) == shown, (platform, tty)

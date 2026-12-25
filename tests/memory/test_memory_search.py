@@ -52,13 +52,13 @@ def test_a_short_index_is_sent_whole(cfg):
 
 
 def test_past_half_the_limit_a_subset_and_the_more_line_are_sent(cfg):
-    _many(cfg, 130)
+    _many(cfg, 210)  # past the 200-line cut too: no memory is dropped without a word
     lines = _index_lines(cfg)
     assert len(lines) <= search.HALF_LINES + 1
     assert len("\n".join(lines)) <= search.HALF_CHARS + 200
     assert "search_memory(query)" in lines[-1]
     kept = len([line for line in lines if line.startswith("- fact-")])
-    assert f"({130 - kept} more saved" in lines[-1]
+    assert f"({210 - kept} more saved" in lines[-1]
 
 
 def test_the_persons_own_and_kept_memories_are_always_in_the_subset(cfg):
@@ -87,7 +87,6 @@ def test_the_subset_is_kept_until_the_set_of_memories_changes(cfg):
     assert _index_lines(cfg) == first
     # A new memory does.
     _save(cfg, "fact-new", "A new fact")
-    again = json.loads(search._file(cfg.root, "project").read_text(encoding="utf-8"))
     _index_lines(cfg)
     again = json.loads(search._file(cfg.root, "project").read_text(encoding="utf-8"))
     assert again["digest"] != saved["digest"]
@@ -95,12 +94,12 @@ def test_the_subset_is_kept_until_the_set_of_memories_changes(cfg):
 
 def test_a_tampered_subset_file_is_chosen_again(cfg):
     _many(cfg, 130)
-    _index_lines(cfg)
+    first = _index_lines(cfg)
     path = search._file(cfg.root, "project")
     data = json.loads(path.read_text(encoding="utf-8"))
     data["names"] = ["not-a-memory"]
     path.write_text(json.dumps(data), encoding="utf-8")
-    assert "- not-a-memory" not in "\n".join(_index_lines(cfg))
+    assert _index_lines(cfg) == first
 
 
 def test_search_finds_by_words_in_any_field_and_counts_as_use(cfg):

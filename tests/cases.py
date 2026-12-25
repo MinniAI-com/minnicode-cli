@@ -21,6 +21,7 @@ import pytest
 
 _SKIPPED = pytest.skip.Exception
 _XFAILED = pytest.xfail.Exception
+_FAILED = pytest.fail.Exception  # `pytest.raises` that saw nothing raised; not an Exception
 _BUILT_IN = {"tmp_path", "monkeypatch", "capsys"}
 
 
@@ -182,7 +183,7 @@ def each_case(fn, *tables, autouse=(), capsys=None, **fixtures):
             skipped.append(str(exc))
         except _XFAILED:
             pass
-        except Exception as exc:  # noqa: BLE001 - every row's failure is reported
+        except (Exception, _FAILED) as exc:  # noqa: BLE001 - every row's failure is reported
             if not _xfail(marks):
                 failures.append((row, exc, traceback.format_exc()))
         else:

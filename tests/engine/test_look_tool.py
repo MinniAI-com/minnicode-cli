@@ -13,6 +13,7 @@ from rich.console import Console
 from minni_code.core.config import Config
 from minni_code.engine import agent, attachments
 from minni_code.tools import look, shell
+from minni_code.tools.schemas import DANGER_CLASS
 from tests.cases import each_case
 
 
@@ -111,6 +112,7 @@ def test_a_big_window_is_halved_until_it_fits(monkeypatch):
 def test_look_is_offered_as_a_safe_tool():
     names = {t["function"]["name"] for t in agent.TOOL_SCHEMAS}
     assert "look" in names and agent.EXECUTORS["look"] is look.look
+    assert DANGER_CLASS["look"] == "safe"
 
 
 class _FakeCapture:

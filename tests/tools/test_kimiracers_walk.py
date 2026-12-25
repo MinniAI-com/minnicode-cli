@@ -5,36 +5,14 @@ in a picture. Also: the bare word "issue" loaded GitHub's tool list, and each ne
 the files of the turn before in a small conversation."""
 
 # The session's tests are split by what each one protects; the rest:
-#  tests/custom/test_kimiracers_walk.py, tests/engine/test_kimiracers_walk.py,
-#  tests/mcp/test_kimiracers_walk.py, tests/memory/test_kimiracers_walk.py
+#  tests/engine/test_kimiracers_walk.py, tests/mcp/test_kimiracers_walk.py,
+#  tests/memory/test_kimiracers_walk.py
 
 import os
 
-import pytest
-
-from minni_code.engine import agent, attachments
 from minni_code.tools import look as look_tool
-from minni_code.tools import shell, todo
+from minni_code.tools import shell
 from tests.cases import each_case
-
-
-@pytest.fixture(autouse=True)
-def a_game_is_open(monkeypatch):
-    """A background program of this session with a window, on a model that sees pictures."""
-    todo.clear_todos()
-    monkeypatch.setattr(shell, "ONE_SHOT", False)
-    monkeypatch.setattr(shell, "background_processes", lambda: [{"pid": 4242, "command": "g"}])
-    monkeypatch.setattr(look_tool, "has_window", lambda pid: True)
-    monkeypatch.setattr(attachments, "model_sees_images", lambda provider, model: True)
-    monkeypatch.setitem(agent.EXECUTORS, "look", lambda root, pid: "picture of the window sent")
-    # These tests count model calls for the look nudges; the "not verified" question
-    # (tests/engine/test_kimiracers_loop.py) would add one to each.
-    monkeypatch.setattr(agent, "_unverified_due", lambda stats, reply: False)
-    yield
-    todo.clear_todos()
-
-
-# --- the first development test on Haiku -----------------------------------------------------
 
 
 def test_glob_reads_braces_as_a_shell_does(tmp_path):

@@ -4,6 +4,7 @@ terminal session gets no fleet, room or app browser from any environment variabl
 import io
 import json
 import time
+from types import SimpleNamespace
 
 import pytest
 from rich.console import Console
@@ -41,8 +42,9 @@ def _console():
 
 
 @pytest.fixture
-def cfg(tmp_path):
-    return config_module.load_config(str(tmp_path))
+def cfg(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # load_config takes the folder it is started in
+    return config_module.load_config(SimpleNamespace())
 
 
 @pytest.fixture

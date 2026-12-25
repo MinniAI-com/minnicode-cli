@@ -183,8 +183,6 @@ def _case_limit_words(monkeypatch, cause, window, actions, model, says, never):
 
 
 def test_each_limit_says_which_window_when_it_resets_and_what_to_do(monkeypatch):
-    from tests.cases import each_case
-
     every = ["top_up", "switch_model", "own_key"]
     each_case(
         _case_limit_words,
@@ -247,8 +245,6 @@ def test_a_late_payment_says_so_and_never_to_subscribe(monkeypatch):
 
 
 def test_a_refusal_minnicode_has_no_words_for_shows_the_services_own():
-    from tests.cases import each_case
-
     low = {"balance_usd": 0.5, "call_max_usd": 0.62, "models_that_fit": [FLASH]}
     each_case(
         _case_service_words,
@@ -317,8 +313,6 @@ def _case_refusal_words(status, body, says):
 
 
 def test_a_model_not_in_pro_and_pro_not_open_are_said_plainly():
-    from tests.cases import each_case
-
     each_case(
         _case_refusal_words,
         "status, body, says",
@@ -349,6 +343,7 @@ def test_no_pro_message_says_free():
         pro.BUSY,
         pro.NO_PLAN,
         pro.USED_UP,
+        pro.NO_FLEET,
         *pro._WINDOW_WORDS.values(),
         *pro._ACTION_WORDS.values(),
     ]
@@ -511,8 +506,6 @@ def _case_wait_words(message, reason):
 def test_the_concurrency_wait_says_it_is_pro():
     """The third request waited under a bare "rate limit reached". One other open reply can be
     enough since contract v1.13, so the service's words are shown."""
-    from tests.cases import each_case
-
     other = "Your other open reply may use what you have left; wait for it to finish"
     each_case(_case_wait_words, "message, reason", [(other, other), (None, pro.BUSY_REASON)])
 

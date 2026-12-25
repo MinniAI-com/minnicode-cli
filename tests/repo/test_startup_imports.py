@@ -22,15 +22,6 @@ def _run(code: str, tmp_path) -> str:
     return out.stdout.strip()
 
 
-def test_importing_the_entry_point_loads_nothing_heavy(tmp_path):
-    loaded = _run(
-        "import sys, minni_code.__main__; "
-        f"print(','.join(m for m in {HEAVY!r} if m in sys.modules))",
-        tmp_path,
-    )
-    assert loaded == ""
-
-
 def test_version_prints_one_line_and_loads_nothing_heavy(tmp_path):
     out = _run(
         "import sys, contextlib, io\n"
@@ -60,21 +51,14 @@ def test_older_callers_still_reach_the_session_helpers_through_the_entry_module(
     assert entry.run_session is run_session and entry.load_config is config.load_config
 
 
-def test_help_names_every_command_and_fits_80_columns(tmp_path):
+def test_help_names_every_command_and_fits_80_columns(monkeypatch):
     """--help used to name 6 of the 14 commands; login, account, diagnose and report were only
     in the README."""
     from minni_code import __main__ as entry
     from minni_code.cli.workspace_cli import SUBCOMMANDS
 
-    os_cols = os.environ.get("COLUMNS")
-    os.environ["COLUMNS"] = "80"
-    try:
-        text = entry.build_parser().format_help()
-    finally:
-        if os_cols is None:
-            os.environ.pop("COLUMNS")
-        else:
-            os.environ["COLUMNS"] = os_cols
+    monkeypatch.setenv("COLUMNS", "80")
+    text = entry.build_parser().format_help()
     epilog = text.split("Other commands:", 1)[1]
     for command in SUBCOMMANDS:
         assert command in epilog, command

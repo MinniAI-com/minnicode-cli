@@ -217,12 +217,7 @@ def test_a_range_and_a_small_file_are_read_as_asked(tmp_path):
     assert fs.read_file(str(tmp_path), "small.py") == "a = 1\nb = 2\n"
 
 
-def test_clearing_starts_earlier():
-    assert agent.TURN_EVICT_OVER == 40_000
-    assert agent.IN_TURN_EVICT_OVER == 80_000
-
-
-def test_a_claude_model_on_openrouter_is_asked_to_cache(monkeypatch):
+def test_a_claude_model_on_openrouter_is_asked_to_cache():
     call = {"messages": [{"role": "user", "content": "hi"}], "max_tokens": 10}
     _, _, body = providers._request(
         providers.OPENROUTER, "key", "anthropic/claude-haiku-5.5", call, False
@@ -234,4 +229,3 @@ def test_a_claude_model_on_openrouter_is_asked_to_cache(monkeypatch):
     assert "cache_control" not in body
     _, _, body = providers._request(providers.NVIDIA, "key", "anthropic/claude-x", call, False)
     assert "cache_control" not in body
-    assert os.environ is not None

@@ -203,15 +203,16 @@ def test_a_resize_the_turn_ended_before_is_printed_at_the_prompt(monkeypatch):
 
 
 def test_windows_counts_rows_from_the_consoles_own_cursor(monkeypatch):
+    out = io.StringIO()
     monkeypatch.setattr(cursor_rows, "_tracker", None)
     monkeypatch.setattr(cursor_rows.sys, "platform", "win32")
+    monkeypatch.setattr(cursor_rows.sys, "stdout", out)
     monkeypatch.setenv(cursor_rows.FORCE_ENV, "1")
     monkeypatch.setattr(cursor_rows, "_console_cursor", lambda: (7, 0, 30))
-    before = cursor_rows.sys.stdout
     try:
         assert cursor_rows.start() is True
         assert cursor_rows.active().row == 7
-        assert not before.getvalue() if hasattr(before, "getvalue") else True  # no clear
+        assert out.getvalue() == ""  # no clear
     finally:
         cursor_rows.stop()
 

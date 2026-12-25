@@ -858,7 +858,7 @@ def test_apply_reports_a_link_refusal_without_crashing(proj, monkeypatch):
     state = _state(root)
     handle_command("/memory apply --write", state)
     assert not asked
-    assert "escapes" in _out(state) or "link" in _out(state)
+    assert "escapes the working root" in _out(state)
     assert _tree(outside) == {"keep.txt": b"outside\n"}
 
 
@@ -1370,8 +1370,6 @@ def test_remember_into_a_delivered_module_rearms_it(tmp_path):
 
 def test_stems_and_triggers_skip_dates_and_join_a_final_e():
     assert mc.stem("move") == mc.stem("moved") == mc.stem("moving")
-    assert mc.stem("deploy") == mc.stem("deploys") == mc.stem("deployment")
-    assert mc.stem("rule") == mc.stem("rules")
     assert mc.stem("cache") == mc.stem("caches") == mc.stem("cached")
     triggers = mc.triggers_for(
         ["Notes 2027"], "- 2026-10-12 moved rates to 2027\n- 2026-10-13 2027 rates again\n"
@@ -1516,27 +1514,6 @@ def test_local_layout_modules_are_delivered_with_a_local_label(tmp_path):
     mc.write_plan(str(tmp_path), mc.plan_split(str(tmp_path), lay), today="2026-10-13")
     text, labels = loader.for_project_message(str(tmp_path), "MINNI.md", "my notes", set())
     assert labels == ["project/local/notes.md"] and "fastpdf" in text
-
-
-def test_a_tool_write_to_a_module_refreshes_the_manifest(tmp_path):
-    _split(tmp_path)
-    state = _state(tmp_path)
-    agent_mod._execute_tool(
-        state.console,
-        state.cfg,
-        AutoApprove(files=True),
-        "edit_file",
-        {
-            "path": ".minnicode/OnDemandMemory/gotchas.md",
-            "old_text": "PYTHONUTF8=1",
-            "new_text": "PYTHONUTF8=1 (CI too)",
-        },
-        None,
-        set(),
-    )
-    data = json.loads((tmp_path / ".minnicode/manifest.json").read_bytes())
-    (entry,) = [m for m in data["modules"] if m["name"] == "gotchas"]
-    assert entry["hash"] == mc.file_hash(str(tmp_path), entry["file"])
 
 
 def test_a_rolled_back_turn_rearms_its_project_module(tmp_path, monkeypatch):

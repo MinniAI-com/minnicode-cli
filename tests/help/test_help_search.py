@@ -3,6 +3,7 @@ docs, no network, capped answers. Twenty real questions, and three added after r
 section that answers them in the top three. The terminal searches its own file; Desktop searches
 both."""
 
+import re
 import socket
 
 import pytest
@@ -52,10 +53,6 @@ QUESTIONS = [
 ]
 
 
-def test_there_are_twenty_three_questions():
-    assert len(QUESTIONS) == 23 and len({q for q, _ in QUESTIONS}) == 23
-
-
 def _case_test_a_real_question_finds_its_section_in_the_top_three(question, expected):
     """In the terminal: a question about what only Desktop has finds none of its guides."""
     in_terminal = [s.id for s in search.search(question, 3)]
@@ -101,8 +98,8 @@ def test_the_answer_is_capped_and_says_where_each_part_comes_from():
     text = search.answer("key")
     assert len(text) <= search.CAP_CHARS
     assert text.startswith("MinniCode's help for 'key': 3 sections")
-    assert text.count("\n## ") >= 1
-    assert "\n(Support runbook" in text or "\n(README" in text
+    assert text.count("\n## ") == 3
+    assert len(re.findall(r"\n\((?:Support runbook|README)", text)) == 3
     small = search.answer("how do I change my key", cap_chars=900)
     assert len(small) <= 900 and "cut here" in small
 

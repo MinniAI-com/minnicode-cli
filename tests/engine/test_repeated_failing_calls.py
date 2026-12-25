@@ -10,7 +10,7 @@ from rich.console import Console
 
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
-from minni_code.memory import REMINDERS
+from minni_code.memory.loader import ALL_REMINDERS
 from minni_code.safety import AutoApprove
 
 
@@ -18,9 +18,7 @@ from minni_code.safety import AutoApprove
 def _no_not_verified_question(monkeypatch):
     """These tests script every model reply of a turn; the "not verified" question
     (tests/engine/test_kimiracers_loop.py) would take one more."""
-    from minni_code.engine import agent as _agent
-
-    monkeypatch.setattr(_agent, "_unverified_due", lambda stats, reply: False)
+    monkeypatch.setattr(agent_mod, "_unverified_due", lambda stats, reply: False)
 
 
 def _cfg(root, **overrides) -> Config:
@@ -137,7 +135,7 @@ def test_a_read_only_message_gets_no_reminder(tmp_path, monkeypatch):
         (tmp_path / f"d{i}").mkdir()
     client = _Script([[("list_dir", f'{{"path": "d{i}"}}')] for i in range(1, 5)])
     messages, _, _ = _run(tmp_path, client, monkeypatch, reminder_every=2)
-    assert not any(m["role"] == "user" and m["content"] == REMINDERS for m in messages)
+    assert not any(m["role"] == "user" and m["content"] in ALL_REMINDERS for m in messages)
 
 
 def test_a_write_says_no_read_back_is_needed(tmp_path):

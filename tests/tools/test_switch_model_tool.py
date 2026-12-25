@@ -583,7 +583,7 @@ def test_openrouters_claude_copies_only_when_the_person_names_openrouter(monkeyp
     _answer(monkeypatch, "no")
     state = _with_openrouter_sonnets(monkeypatch)
     result = _said(state, "claude sonnet", "switch to claude sonnet on openrouter")
-    assert state.cfg.provider != "claude" or state.cfg.model is None, result
+    assert (state.cfg.provider, state.cfg.model) == ("nvidia", None), result
     assert "anthropic/claude-sonnet-5.5" in result  # OpenRouter's, for the person to pick
 
 
@@ -675,9 +675,8 @@ def test_a_makers_prefix_that_is_a_provider_name_is_still_the_id(monkeypatch):
     state, _ = _both(monkeypatch)
     nemo = "nvidia/nemotron-3-ultra-550b-a55b"
     assert model_search.split_provider(nemo, model_search.catalog(state.client)) == ("", nemo)
-    assert _switch(state, model=nemo).startswith(f"Switched to {nemo} (nvidia)") or _switch(
-        state, model=nemo
-    ).startswith("Already")
+    assert _switch(state, model=nemo).startswith(f"Switched to {nemo} (nvidia)")
+    assert (state.cfg.provider, state.cfg.model) == ("nvidia", nemo)
 
 
 def test_the_model_command_takes_a_provider_and_says_when_two_have_the_id(monkeypatch):

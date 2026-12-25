@@ -3,7 +3,6 @@ request (the Claude app's Terminal panel). Without it the input sat under the la
 output and the status lines, with the model, never showed."""
 
 import io
-import os
 import sys
 from types import SimpleNamespace
 
@@ -63,9 +62,18 @@ def test_a_sequence_cut_between_two_writes_is_read_whole():
     assert t.row == 1
 
 
-def test_no_terminal_is_left_alone():
+def test_no_terminal_is_left_alone(monkeypatch):
     cursor_rows.stop()
-    assert cursor_rows.active() is None and not cursor_rows.answered()
+    out = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.delenv(cursor_rows.FORCE_ENV, raising=False)
+    monkeypatch.setattr(cursor_rows, "_console_cursor", lambda: (7, 0, 30))
+    try:
+        assert cursor_rows.start() is False
+        assert cursor_rows.active() is None and not cursor_rows.answered()
+        assert sys.stdout is out and out.getvalue() == ""
+    finally:
+        cursor_rows.stop()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows answers from its console API")
@@ -197,8 +205,3 @@ def test_a_model_without_a_name_reads_from_its_id():
             ("baidu/ernie-5.5-flash-preview:free", "Ernie 5.5 Flash Preview"),
         ],
     )
-
-
-def test_a_known_model_keeps_its_name():
-    assert ui.model_status("nvidia", "nvidia/nemotron-3-ultra-550b-a55b").startswith("Nemotron 3")
-    assert os.environ.get(cursor_rows.FORCE_ENV) != "1"  # no test leaves it forced

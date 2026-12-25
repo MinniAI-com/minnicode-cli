@@ -1,6 +1,7 @@
 """A script the model wrote runs by its path (shell.script_command): MinniCode creates
 and runs shell scripts."""
 
+import os
 import sys
 
 import pytest
@@ -35,8 +36,15 @@ def test_a_sh_runs_in_gits_bash_never_wsl(tmp_path, monkeypatch):
     assert shell.script_command(str(tmp_path), "./run.sh", platform="win32") == ("./run.sh", "")
 
 
-def test_wsl_bash_is_never_the_git_bash():
-    assert shell.wsl_launcher(r"C:\Windows\System32\bash.exe")
+def test_wsl_bash_is_never_the_git_bash(tmp_path, monkeypatch):
+    git, bash = tmp_path / "Git" / "cmd" / "git.exe", tmp_path / "Git" / "bin" / "bash.exe"
+    for program in (git, bash):
+        program.parent.mkdir(parents=True)
+        program.write_text("")
+    monkeypatch.setattr(shell.shutil, "which", lambda name: str(git))
+    assert os.path.realpath(shell._git_bash()) == os.path.realpath(bash)
+    monkeypatch.setattr(shell, "wsl_launcher", lambda path: True)
+    assert shell._git_bash() is None
 
 
 def _case_test_anything_else_is_left_as_written(tmp_path, command):
@@ -70,9 +78,6 @@ def test_a_command_with_a_line_break_is_not_run_on_windows(tmp_path, monkeypatch
     """Nemotron 3 Ultra sent four checks as python -c with the code on several
     lines. cmd.exe ran only `python -c "`, each came back "exit code: 0" with no output, and
     the model reported a fix as checked that nothing had run."""
-    import os
-
-    from minni_code.tools import shell
     from minni_code.tools.fs import ToolError
 
     code = 'python -c "' + chr(10) + "import sys" + chr(10) + "sys.exit(3)" + chr(10) + '"'

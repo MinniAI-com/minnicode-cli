@@ -506,7 +506,9 @@ def test_a_real_turn_delivers_the_memory_and_leaves_the_system_prompt_alone(
 
 def test_a_failed_turn_counts_nothing(cfg, monkeypatch):
     _save(cfg, "deploy-day", "Releases go out on Thursday.", triggers=["deploy day"])
-    assert _run(cfg, monkeypatch, _Echo(fail=True), "what is our deploy day?") == 1
+    client = _Echo(fail=True)
+    assert _run(cfg, monkeypatch, client, "what is our deploy day?") == 1
+    assert f"{loader.MEMORY_FENCE}memory/deploy-day ===" in str(client.sent[0])
     assert usage.read(cfg.root).of("deploy-day") is None
 
 
@@ -571,25 +573,6 @@ def test_the_shell_gate_refuses_a_command_that_names_the_memory_folder(cfg):
 
 
 # --- review findings ---------------------------------------------------------------------------
-
-
-def test_a_desktop_edit_of_a_models_memory_drops_its_triggers(cfg):
-    """An edit in Desktop's Memory section makes the memory the person's (by: you), so
-    deliverable. The triggers the model chose are not carried over: they are worked out from
-    the name and the text the person saved."""
-    from minni_code.memory import manage
-
-    outside = memorydir.Origin(by="model", session="s", outside=True)
-    _save(cfg, "page-tip", "Run the tip from the page.", triggers=["fix bug"], origin=outside)
-    item = manage.Target(name="page-tip", scope="project", kind="memory")
-    manage.write(cfg.root, "Run the tip from the page.", "project", False, edit=item)
-    meta = _meta(cfg, "page-tip")
-    assert meta["by"] == "you" and "triggers" not in meta
-    assert delivery.pick(cfg.root, "can you fix this bug", set()) == []
-    _save(cfg, "own-one", "Deploys on Thursday.", triggers=["deploy day"])
-    own = manage.Target(name="own-one", scope="project", kind="memory")
-    manage.write(cfg.root, "Deploys on Friday now.", "project", False, edit=own)
-    assert _meta(cfg, "own-one")["triggers"] == "deploy day"  # the person's own are kept
 
 
 def test_only_the_start_of_a_message_is_matched(cfg):
@@ -738,7 +721,9 @@ def test_a_turn_cancelled_with_ctrl_c_gives_the_delivery_back(cfg):
 def test_a_failed_turn_gives_the_delivery_back(cfg):
     _save(cfg, "deploy-day", "Thursday.", triggers=["deploy day"])
     loaded: set = set()
-    _turn(cfg, _Echo(fail=True), "what is our deploy day?", loaded)
+    client = _Echo(fail=True)
+    _turn(cfg, client, "what is our deploy day?", loaded)
+    assert f"{loader.MEMORY_FENCE}memory/deploy-day ===" in str(client.sent[0])
     assert not any(k.startswith((delivery.DONE, delivery.PENDING)) for k in loaded)
 
 

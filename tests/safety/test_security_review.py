@@ -338,20 +338,12 @@ class Quiet:
         pass
 
 
-def test_the_user_s_own_words_still_load_memory(monkeypatch):
+def test_the_user_s_own_words_still_load_memory(monkeypatch, tmp_path):
     monkeypatch.delenv(rules.ENV, raising=False)
-    called = []
+    asked = []
     monkeypatch.setattr(
-        agent_mod.memory_loader, "for_message", lambda *a: called.append(a) or ("", [])
+        agent_mod.memory_loader, "for_message", lambda text, *a: asked.append(text) or ("", [])
     )
-
-    class Cfg:
-        provider = "nvidia"
-        root = "."
-        memory_file = "MINNI.md"
-
-    try:
-        agent_mod._user_content(Quiet(), Cfg(), "hello", set())
-    except AttributeError:
-        pass  # past the point this test is about
-    assert called
+    cfg = config.Config(provider="nvidia", model=None, root=str(tmp_path))
+    agent_mod._user_content(Quiet(), cfg, "hello", set())
+    assert asked == ["hello"]

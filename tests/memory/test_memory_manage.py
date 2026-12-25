@@ -7,7 +7,7 @@ import pytest
 
 from minni_code.core import config as config_module
 from minni_code.custom import instructions
-from minni_code.memory import manage, memorydir, upkeep
+from minni_code.memory import delivery, manage, memorydir, upkeep
 from tests.cases import each_case
 
 KEY = "sk-or-v1-" + "a1b2c3d4" * 6
@@ -215,10 +215,14 @@ def test_forget_on_a_put_away_memory_leaves_a_saved_one_of_the_same_name(tmp_pat
 
 def test_keep_is_only_for_this_projects_memories(tmp_path):
     root = _root(tmp_path)
-    with pytest.raises(manage.Refused):
+    for scope in ("user", "project"):
+        you = memorydir.Origin(by="you")
+        memorydir.write_memory(root, "x", "d", "note", "text", scope=scope, origin=you)
+    with pytest.raises(manage.Refused, match="Only this project's"):
         manage.act(root, "keep", manage.Target("x", "user", "memory"))
-    with pytest.raises(manage.Refused):
+    with pytest.raises(manage.Refused, match="does not know that change"):
         manage.act(root, "unknown", manage.Target("x", "project", "memory"))
+    assert "keep" not in _meta(root, "x")[0] and "keep" not in _meta(root, "x", "user")[0]
 
 
 def test_the_switch_writes_the_same_setting_the_settings_row_reads(tmp_path):
@@ -250,8 +254,6 @@ def test_the_index_line_is_the_one_slash_remember_writes():
 
 
 def test_the_delivery_switch_writes_the_same_setting_the_settings_row_reads(tmp_path):
-    from minni_code.memory import delivery
-
     assert manage.listing(None)["delivery"] == "mine"
     assert manage.set_delivery("off").startswith("Memory delivery is off")
     assert delivery.mode() == "off" and manage.listing(None)["delivery"] == "off"
@@ -287,8 +289,6 @@ def test_each_memory_row_says_what_brings_it_up(tmp_path):
 
 
 def test_the_triggers_field_is_written_exactly_and_empty_means_worked_out(tmp_path):
-    from minni_code.memory import delivery
-
     root = _root(tmp_path)
     said = manage.write(
         root, "We deploy on Thursday.", "project", False, triggers=[" ship release ", ""]
@@ -320,12 +320,15 @@ def test_an_edit_with_no_triggers_field_keeps_only_the_persons_own(tmp_path):
         "project",
         "Run the tip.",
         triggers=["fix bug"],
-        origin=memorydir.Origin(by="model"),
+        origin=memorydir.Origin(by="model", outside=True),
     )
     manage.write(
         root, "Run the tip.", "project", False, edit=manage.Target("page-tip", "project", "memory")
     )
-    assert "triggers" not in _meta(root, "page-tip")[0]
+    # Now the person's, so deliverable: the words the model chose must not bring it up.
+    meta = _meta(root, "page-tip")[0]
+    assert meta["by"] == "you" and "triggers" not in meta
+    assert delivery.pick(root, "can you fix this bug", set()) == []
 
 
 def test_an_always_keep_in_mind_save_ignores_triggers(tmp_path):
@@ -337,8 +340,6 @@ def test_an_always_keep_in_mind_save_ignores_triggers(tmp_path):
 def test_the_listing_shows_a_line_only_where_the_terminal_does(tmp_path):
     """/memory (cli/commands.py _print_delivery) shows a line only for a memory delivery covers;
     so does the listing: not for the model's, nor for an old one with no record of who saved it."""
-    from minni_code.memory import delivery
-
     root = _root(tmp_path)
     manage.write(root, "We deploy on Thursday.", "project", False, triggers=["deploy day"])
     _model_saved(root, "page-tip", "The page said so.")

@@ -4,7 +4,7 @@ removed provider keys dropped from the user config."""
 
 # The audit's tests are split by what each one protects; the rest:
 #  tests/core/test_harness_audit.py, tests/engine/test_harness_audit.py,
-#  tests/memory/test_harness_audit.py, tests/repo/test_harness_audit.py,
+#  tests/memory/test_harness_audit.py,
 #  tests/support/test_harness_audit.py, tests/tools/test_harness_audit.py
 
 import io

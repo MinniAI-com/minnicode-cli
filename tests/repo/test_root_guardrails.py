@@ -191,12 +191,6 @@ def test_root_that_is_a_junction_pointing_at_a_refused_folder_is_refused(tmp_pat
         fs._resolve(str(fake_root), "secret.txt")
 
 
-def test_resolve_still_allows_normal_paths_inside_root(tmp_path):
-    (tmp_path / "ok.txt").write_text("fine")
-    resolved = fs._resolve(str(tmp_path), "ok.txt")
-    assert resolved.endswith("ok.txt")
-
-
 def test_the_install_folder_is_never_a_working_root(tmp_path, monkeypatch):
     # %LOCALAPPDATA%\MinniCode used to be accepted, so a session started there could edit
     # or delete MinniCode itself.

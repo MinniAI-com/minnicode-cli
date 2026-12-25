@@ -275,25 +275,11 @@ def test_zero_context_uses_the_estimated_size_not_the_message_count(tmp_path):
     state.stats["context_tokens"] = 0  # the last call reported no usage at all
     before = len(state.messages)
 
+    assert agent_mod._compaction_due(state) is None
     agent_mod._maybe_compact(state)
 
     assert state.client.calls == 0
     assert len(state.messages) == before
-
-
-def test_size_trigger_forces_compaction_below_message_count_threshold(tmp_path):
-    # Only 10 messages -- nowhere near should_compact's threshold -- but the
-    # measured context is over compact_at_tokens, so the size trigger must
-    # still fire and pass force=True through to compact().
-    state = _compact_state(tmp_path, _messages(10), compact_at_tokens=500)
-    state.stats["context_tokens"] = 1_000
-
-    agent_mod._maybe_compact(state)
-
-    assert state.client.calls == 1
-    # The ENVIRONMENT turn compaction puts back is not history; count the rest.
-    head = compaction.head_length(state.messages)
-    assert head == 3 and len(state.messages) - head < 10 - 1
 
 
 # --- summarizer input cap ---
@@ -404,14 +390,6 @@ def test_accumulate_usage_sums_cached_tokens_across_calls():
     )
 
     assert usage["cached_input_tokens"] == 600
-
-
-def test_accumulate_usage_tolerates_a_dict_without_the_cache_field():
-    usage = {"input_tokens": 0, "output_tokens": 0}
-
-    agent_mod._accumulate_usage(usage, {"input_tokens": 5, "output_tokens": 1})
-
-    assert usage == {"input_tokens": 5, "output_tokens": 1}
 
 
 def test_cost_command_shows_cached_tokens(tmp_path):

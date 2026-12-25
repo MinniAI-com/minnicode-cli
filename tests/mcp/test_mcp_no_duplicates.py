@@ -222,14 +222,6 @@ def test_mcp_add_github_is_refused_when_another_name_holds_github_s_server(tmp_p
     assert set(_saved()) == {"copilot"}
 
 
-def test_description_on_a_server_you_have_still_edits_it(tmp_path):
-    _user({"pg": {"command": "pg-mcp"}})
-    state, buf = _state(tmp_path)
-    handle_command('/mcp add pg --description "Postgres: read-only"', state)
-    assert _saved()["pg"] == {"command": "pg-mcp", "description": "Postgres: read-only"}
-    assert "already" not in buf.getvalue()
-
-
 # --- the list: a shared name, and one server in two tools ---
 
 

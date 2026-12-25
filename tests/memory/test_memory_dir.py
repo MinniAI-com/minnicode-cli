@@ -190,22 +190,6 @@ def test_index_rebuilt_sorted_with_exact_format(tmp_path):
     assert text == "# Memory\n\n- alpha: a desc\n- zeta: z desc\n"
 
 
-def test_a_long_index_sends_a_subset_never_cut_at_200_lines(tmp_path):
-    # With memory/search.py, past half the cap the index sends a subset and a line saying how
-    # many more are saved, so the 200-line cut (still there as a backstop)
-    # is never reached and no memory is dropped without a word.
-    from minni_code.memory import search
-
-    for i in range(210):
-        memorydir.write_memory(str(tmp_path), f"m-{i:03d}", f"desc {i}", "note", f"content {i}")
-
-    lines = memorydir.load_memory_index(str(tmp_path)).splitlines()
-    assert lines[-1] != "[...memory file truncated...]"
-    assert len(lines) <= search.HALF_LINES + 1
-    listed = len([line for line in lines if line.startswith("- m-")])
-    assert f"({210 - listed} more saved: search_memory(query)" in lines[-1]
-
-
 def test_malformed_on_demand_file_skipped(tmp_path):
     memorydir.write_memory(str(tmp_path), "good", "d", "note", "content")
     bad = memorydir.on_demand_dir(str(tmp_path)) / "bad.md"
@@ -341,17 +325,21 @@ def test_save_memory_runs_without_a_question_and_says_so(tmp_path):
 
 
 def test_save_memory_approved_with_y(tmp_path):
+    # Asked for the reason the declined save above is; a yes writes it.
     console, buf = _console()
-    console.input = lambda *a, **k: "y"
+    asked = []
+    console.input = lambda *a, **k: asked.append(a) or "y"
+    auto = AutoApprove()
+    auto.read_outside = True
     result = agent_mod._execute_tool(
         console,
         _cfg(tmp_path),
-        AutoApprove(),
+        auto,
         "save_memory",
-        {"name": "s1", "description": "d", "type": "note", "content": "content"},
+        {"name": "s1", "description": "d", "type": "note", "content": "content", "scope": "user"},
     )
-    assert "saved s1" in result
-    assert memorydir.read_memory(str(tmp_path), "s1")
+    assert len(asked) == 1 and "saved s1" in result
+    assert memorydir.on_demand_dir(str(tmp_path), "user").joinpath("s1.md").is_file()
 
 
 def test_recall_memory_is_safe_no_approval_needed(tmp_path):

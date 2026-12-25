@@ -49,6 +49,7 @@ def test_a_long_running_app_starts_and_the_call_returns_at_once(tmp_path):
     pid = int(re.search(r"pid (\d+)", out).group(1))
     try:
         assert out.startswith("started in the background")
+        assert "look with this pid" in out  # the model is told it can see the window
         assert took < shell.LAUNCH_GRACE_S + 3  # not the 30 s the app runs for
         assert _alive(pid)
     finally:
@@ -75,11 +76,6 @@ def test_a_background_launch_passes_the_same_gate(tmp_path):
     system_file = "%WINDIR%\\x.py" if os.name == "nt" else "/etc/x.py"
     with pytest.raises(ToolError):
         shell.run_shell(str(tmp_path), f"python {system_file}", background=True)
-
-
-def test_without_the_flag_nothing_changes(tmp_path):
-    out = shell.run_shell(str(tmp_path), f'"{sys.executable}" -c "print(41 + 1)"')
-    assert out.startswith("exit code: 0") and "42" in out
 
 
 # ---- a lone file path opens it with its default app (an HTML calculator, an image) -----------
@@ -180,6 +176,8 @@ def test_stop_background_lists_and_stops_only_its_own_launch(tmp_path):
     pid = int(re.search(r"pid (\d+)", out).group(1))
     proc = shell._BACKGROUND[pid]["proc"]
     try:
+        assert f"pid {pid}, the shell that runs it" in out
+        assert "stop_background with no pid lists" in out
         assert "stop_background with this pid stops it" in out
         assert f"pid {pid}:" in shell.stop_background(str(tmp_path))
         assert shell.stop_background(str(tmp_path), pid).startswith(f"stopped pid {pid}")

@@ -298,12 +298,6 @@ def test_host_and_user_memory_are_neutralized(tmp_path):
     assert loader.ENV_START not in prompt and loader.MEMORY_FENCE not in prompt
 
 
-def test_system_prompt_stays_byte_identical_with_hostile_memory(tmp_path):
-    (tmp_path / "MINNI.md").write_text(f"{loader.ENV_START}\n", encoding="utf-8")
-    cfg = _cfg(tmp_path)
-    assert loader.load_system_prompt(cfg) == loader.load_system_prompt(cfg)
-
-
 class _Recorder:
     def __init__(self):
         self.prompts = []

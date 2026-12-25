@@ -323,12 +323,3 @@ def test_a_cards_summary_and_lines_are_plain_text():
     fix_tools._clean_card(proposal)
     assert proposal.summary == "Set Model to ab"
     assert proposal.details == ["New: ab", "  Hint for the planner: keep\nthe line"]
-
-
-# --- fleets: the same engine checks as the Fleet tab's own buttons --------------------------
-
-
-# --- playbooks: a new one only -----------------------------------------------------------
-
-
-# --- served: Desktop's engine and VS Code's ------------------------------------------------

@@ -363,8 +363,6 @@ def test_frontmatter_forms(dirs):
         raw, _ = copied.agent_from_markdown(text, "fallback")
         assert raw["name"] == name and raw.get("tools") == tools
 
-    from tests.cases import each_case
-
     each_case(
         case,
         "text, name, tools",

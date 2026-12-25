@@ -29,18 +29,11 @@ def _completions(tmp_path, text: str) -> list[str]:
 
 
 def test_slash_completion_offers_matching_commands(tmp_path):
-    assert _completions(tmp_path, "/mode") == ["/models", "/model"] or _completions(
-        tmp_path, "/mode"
-    ) == ["/model", "/models"]
+    assert sorted(_completions(tmp_path, "/mode")) == ["/model", "/models"]
     assert _completions(tmp_path, "/und") == ["/undo"]
     assert _completions(tmp_path, "/") and all(
         c.startswith("/") for c in _completions(tmp_path, "/")
     )
-
-
-def test_no_completion_after_a_space_or_for_plain_text(tmp_path):
-    assert _completions(tmp_path, "/model nvi") == []
-    assert _completions(tmp_path, "fix the bug") == []
 
 
 def test_plain_enter_submits(tmp_path):

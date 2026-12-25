@@ -1,11 +1,6 @@
-"""Desktop's built-in browser as an MCP server:
-the built-in spec appears only in a Desktop serve session with both values and never in a fleet
-or /spawn child, the host rule (local free, another site asks once per host, javascript: and
-data: refused) holds in every mode, credentials are never typed, results are fenced, and the
-token never reaches the model or a child process. The server is a real socket in process."""
-
-import sys
-from pathlib import Path
+"""The rules for Desktop's built-in browser that hold without Desktop plugged in: a fleet child is
+refused its tools by name, a local host is free and another site asks once per host, javascript:
+and data: are refused, and a credential is never typed."""
 
 import pytest
 
@@ -14,8 +9,6 @@ from minni_code.mcp import secrets
 from minni_code.mcp import session as mcp_session
 from minni_code.safety import child_rules as fleet_rules
 from tests.cases import each_case
-
-sys.path.insert(0, str(Path(__file__).parent.parent / "fixtures"))
 
 
 @pytest.fixture(autouse=True)
@@ -27,7 +20,7 @@ def fresh(monkeypatch):
     mcp_session.reset()
 
 
-# --- where the server appears ---
+# --- a fleet child ---
 
 
 def test_the_browser_tools_are_refused_to_a_fleet_child_by_name():
@@ -71,8 +64,6 @@ def test_a_secret_file_is_never_opened(tmp_path):
     secret.write_text("A=1", encoding="utf-8")
     assert safety.browser_url_check(str(tmp_path), secret.as_uri())[0] == "refuse"
 
-    # parser differentials: Python and the browser would read another host
-
 
 def _case_test_other_schemes_are_refused(tmp_path, url):
     assert safety.browser_url_check(str(tmp_path), url)[0] == "refuse"
@@ -109,7 +100,7 @@ def test_an_outside_host_asks(tmp_path):
     )
 
 
-# --- calls through the real client ---
+# --- a new host in auto mode, and what is never typed ---
 
 
 def test_auto_approve_all_never_covers_a_new_host():

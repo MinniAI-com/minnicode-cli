@@ -176,7 +176,7 @@ def test_git_bash_and_the_word_wsl_as_an_argument_still_run(root):
     )
 
 
-def test_the_planner_and_the_gate_agree_on_what_starts_wsl():
+def test_wsl_launcher_tells_wsls_bash_from_git_bash():
     assert shell.wsl_launcher(r"C:\Windows\System32\bash.exe")
     assert shell.wsl_launcher(r"C:\Users\me\AppData\Local\Microsoft\WindowsApps\bash.exe")
     assert not shell.wsl_launcher(r"C:\Program Files\Git\bin\bash.exe")

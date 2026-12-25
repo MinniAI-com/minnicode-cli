@@ -264,7 +264,7 @@ def prompt_text():
 
 
 # The hint in the empty input, the same in every folder and all session long; no suggestions
-# follow the conversation (tests/cli/test_removed_hint.py).
+# follow the conversation (tests/cli/test_cli_audit_followups.py).
 PLACEHOLDER = "Enter Prompt"
 
 

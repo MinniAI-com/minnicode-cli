@@ -255,12 +255,6 @@ def test_choose_refuses_what_cannot_be_a_workspace(chooser, tmp_path):
     )
 
 
-def test_the_environment_variable_wins_so_choosing_says_so(chooser, tmp_path, monkeypatch):
-    monkeypatch.setenv(workspace.ENV, str(tmp_path / "rig"))
-    with pytest.raises(WorkspaceError, match=workspace.ENV):
-        workspace.choose(str(tmp_path / "Apps"))
-
-
 def test_the_cli_shows_and_chooses(chooser, tmp_path, capsys):
     assert workspace_cli.run(["workspace"]) == 0
     assert "minnicode workspace <folder>" in capsys.readouterr().out

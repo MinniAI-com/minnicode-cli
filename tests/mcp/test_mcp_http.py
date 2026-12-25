@@ -483,17 +483,8 @@ def test_import_declined_writes_nothing(tmp_path, isolated_home, answers):
     assert not config_module.USER_CONFIG_PATH.exists()
 
 
-@pytest.mark.parametrize(
-    "name, why",
-    [
-        ("pg", "looks like a key"),
-        ("team", ".mcp.json"),
-        ("old", "SSE"),
-        ("nothing", "None of your other AI tools has a server called nothing"),
-    ],
-)
-def test_import_refusals(tmp_path, isolated_home, answers, name, why):
-    _claude_files(isolated_home, tmp_path)
+def _case_import_refusals(name, why, tmp_path, answers):
+    _claude_files(external.HOME, tmp_path)
     state, buf = _state(tmp_path)
     handle_command(f"/mcp import {name}", state)
     out = buf.getvalue()
@@ -501,14 +492,20 @@ def test_import_refusals(tmp_path, isolated_home, answers, name, why):
     assert not config_module.USER_CONFIG_PATH.exists()
 
 
-def test_import_refuses_a_name_already_configured(tmp_path, isolated_home, answers):
-    _claude_files(isolated_home, tmp_path)
-    _user_config({"fs": {"command": "mine"}})
-    state, buf = _state(tmp_path)
-    handle_command("/mcp import fs", state)
-    assert "already" in buf.getvalue()
-    saved = json.loads(config_module.USER_CONFIG_PATH.read_text(encoding="utf-8"))
-    assert saved["mcp_servers"]["fs"] == {"command": "mine"}
+def test_import_refusals(tmp_path, answers):
+    each_case(
+        _case_import_refusals,
+        "name, why",
+        [
+            ("pg", "looks like a key"),
+            ("team", ".mcp.json"),
+            ("old", "SSE"),
+            ("nothing", "None of your other AI tools has a server called nothing"),
+        ],
+        tmp_path=tmp_path,
+        answers=answers,
+        autouse=("fresh_session",),
+    )
 
 
 # --- minnicode mcp list --json ---

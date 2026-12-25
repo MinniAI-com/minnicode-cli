@@ -56,10 +56,10 @@ def test_a_new_file_gets_the_umask_default_not_0600(tmp_path):
     assert stat.S_IMODE(os.stat(tmp_path / "new.py").st_mode) == 0o644
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
 def test_private_writes_are_owner_only_on_posix(tmp_path):
     atomic.write_text(tmp_path / "config.json", "{}", private=True)
-    if sys.platform != "win32":
-        assert stat.S_IMODE(os.stat(tmp_path / "config.json").st_mode) == 0o600
+    assert stat.S_IMODE(os.stat(tmp_path / "config.json").st_mode) == 0o600
 
 
 def test_a_locked_target_is_retried_then_written_in_place(tmp_path, monkeypatch):

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from rich.console import Console
 
 from minni_code.cli import commands
+from minni_code.cli.input import SLASH_COMMANDS
 from minni_code.core import notices
 from minni_code.engine import agent as agent_mod
 from minni_code.safety import child_rules as rules
@@ -72,20 +73,6 @@ def test_room_post_stays_out_of_the_general_tool_list():
     assert "room_post" not in [t["function"]["name"] for t in agent_mod.TOOL_SCHEMAS]
 
 
-def test_the_terminal_points_at_desktop():
-    from io import StringIO
-
-    from rich.console import Console
-
-    from minni_code.cli import commands
-    from minni_code.cli import input as input_mod
-
-    out = StringIO()
-
-    class Session:
-        console = Console(file=out, width=100, force_terminal=False)
-
-    commands.handle_command("/fleet add csv export", Session())
-    assert "MinniCode Desktop" in out.getvalue()
+def test_fleet_is_not_in_the_menu_or_the_help():
     assert "/fleet" not in commands.HELP
-    assert "/fleet" not in input_mod.SLASH_COMMANDS
+    assert "/fleet" not in SLASH_COMMANDS

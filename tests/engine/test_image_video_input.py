@@ -194,7 +194,6 @@ def test_a_video_no_frame_came_from_is_refused(tmp_path, monkeypatch):
 def test_a_secret_or_refused_video_is_never_read(tmp_path, monkeypatch):
     video = tmp_path / ".env.mp4"
     video.write_bytes(b"x")
-    monkeypatch.setattr(attachments.fs, "is_secret_path", lambda p: True)
     monkeypatch.setattr(attachments, "video_markers", lambda *a, **k: pytest.fail("read"))
     with pytest.raises(attachments.AttachError, match="secrets"):
         attachments.marker(str(video))

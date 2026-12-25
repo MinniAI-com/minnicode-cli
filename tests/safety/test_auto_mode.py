@@ -1,9 +1,9 @@
-"""Auto mode (/auto, --auto, /settings): every risky tool runs unasked except git_push,
-pr_create, MCP starts and user-scope memories; remembered per folder in the user config."""
+"""Auto mode (/auto, --auto, /settings): every risky tool runs unasked except pull requests,
+merges and a few risky steps; remembered per folder in the user config."""
 
-import inspect
 import io
 import json
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -32,28 +32,6 @@ def _console(answers=()):
     it = iter(answers)
     console.input = lambda prompt="", **k: (buf.write(str(prompt)), next(it))[1]
     return console, buf
-
-
-def _case_test_auto_mode_runs_risky_tools_without_asking(tool, args):
-    console, buf = _console([])
-    assert confirm_action(console, tool, args, "preview", AutoApprove(auto_mode=True)) is True
-    # No "(auto mode: ...)" echo: the step's own line says what runs.
-    assert "auto mode" not in buf.getvalue()
-
-
-def test_auto_mode_runs_risky_tools_without_asking():
-    each_case(
-        _case_test_auto_mode_runs_risky_tools_without_asking,
-        "tool, args",
-        [
-            ("write_file", {"path": "a.txt"}),
-            ("delete_file", {"path": "a.txt"}),
-            ("run_shell", {"command": "pytest"}),
-            ("fetch_url", {"url": "https://example.com"}),
-            ("git_commit", {"message": "x"}),
-        ],
-        autouse=("_no_active_reader",),
-    )
 
 
 # Auto mode asks for permission only for PRs and merges.
@@ -89,6 +67,8 @@ def _case_test_auto_mode_runs_everything_else_unasked(tool, args):
     console, buf = _console([])
     assert confirm_action(console, tool, args, "preview", AutoApprove(auto_mode=True)) is True
     assert "Do you want to" not in buf.getvalue()
+    # No "(auto mode: ...)" echo: the step's own line says what runs.
+    assert "auto mode" not in buf.getvalue()
 
 
 def test_auto_mode_runs_everything_else_unasked():
@@ -96,6 +76,11 @@ def test_auto_mode_runs_everything_else_unasked():
         _case_test_auto_mode_runs_everything_else_unasked,
         "tool,args",
         [
+            ("write_file", {"path": "a.txt"}),
+            ("delete_file", {"path": "a.txt"}),
+            ("run_shell", {"command": "pytest"}),
+            ("fetch_url", {"url": "https://example.com"}),
+            ("git_commit", {"message": "x"}),
             ("git_push", {}),
             ("mcp_start", {"server": "x"}),
             ("mcp_call", {"server": "x"}),
@@ -103,6 +88,7 @@ def test_auto_mode_runs_everything_else_unasked():
             ("github_token", {"action": "remove"}),
             ("save_memory", {"scope": "user"}),
             ("run_shell", {"command": "git push origin feature/x"}),
+            ("run_shell", {"command": "git push origin main"}),
             ("run_shell", {"command": "winget install Git.Git"}),
             ("run_shell", {"command": 'python -c "print(1)"'}),
             ("run_shell", {"command": "git commit -m merge-notes"}),
@@ -191,12 +177,25 @@ def test_settings_row_shows_auto_mode(tmp_path):
     assert "Auto mode" in label and "on" in label
 
 
-def test_run_session_accepts_auto_mode_and_flag_exists():
-    assert "auto_mode" in inspect.signature(agent_mod.run_session).parameters
+def test_the_auto_flag_reaches_the_session(tmp_path, monkeypatch):
     from minni_code import __main__ as entry
+    from minni_code.cli import onboarding, stop_signals
+    from minni_code.install import required_update
 
-    source = inspect.getsource(entry)
-    assert '"--auto"' in source and "auto_mode=args.auto" in source
+    seen = []
+    monkeypatch.setattr(agent_mod, "run_session", lambda cfg, **kw: seen.append(kw) or 0)
+    monkeypatch.setattr(entry, "prepare", lambda: None)
+    monkeypatch.setattr(required_update, "check_at_launch", lambda **kw: None)
+    monkeypatch.setattr(onboarding, "refresh_key_facts", lambda cfg: None)
+    monkeypatch.setattr(stop_signals, "install", lambda: None)
+    monkeypatch.setenv("MINNI_NVIDIA_API_KEY", "test-key")
+    monkeypatch.chdir(tmp_path)
+    for flags in (["--auto"], []):
+        monkeypatch.setattr(sys, "argv", ["minnicode", "-p", "hi", *flags])
+        with pytest.raises(SystemExit) as ended:
+            entry._main()
+        assert ended.value.code == 0
+    assert [kw["auto_mode"] for kw in seen] == [True, False]
 
 
 class _Reader:

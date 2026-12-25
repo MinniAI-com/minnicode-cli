@@ -1,6 +1,5 @@
 """Fixes from the colour user test of the terminal UI."""
 
-import inspect
 import io
 import json
 
@@ -108,8 +107,25 @@ def test_connect_github_uses_the_menu_in_a_real_terminal(tmp_path):
 # 6: no automatic highlighting of plain numbers and paths.
 
 
-def test_the_session_console_does_not_highlight_plain_text():
-    assert "highlight=False" in inspect.getsource(agent_mod.run_session)
+def test_the_session_console_replays_and_does_not_highlight(monkeypatch, tmp_path):
+    given = []
+
+    class Reader:
+        mode = "plain"
+
+        def __init__(self, console, **kwargs):
+            given.append(console)
+
+        def read(self, prompt=""):
+            raise EOFError
+
+    monkeypatch.setattr(agent_mod, "InputReader", Reader)
+    monkeypatch.setattr(agent_mod, "DirectClient", lambda *a, **k: object())
+    cfg = Config(provider="nvidia", model=None, root=str(tmp_path))
+    assert agent_mod.run_session(cfg, save_sessions=False) == 0
+    [console] = given
+    assert isinstance(console, ui.ReplayConsole)  # a resize prints the session again
+    assert console.render_str("42 files in /srv/app").spans == []  # no numbers coloured at random
 
 
 # 7: /status outside a git repository, and on a Claude session.
@@ -233,15 +249,26 @@ def test_resize_moves_up_past_the_added_rows_before_the_redraw():
     assert calls == [("up", 1), ("redraw",)]
 
 
-def test_both_the_input_and_the_menu_use_it():
-    import inspect
+def test_both_the_input_and_the_menu_use_it(monkeypatch, tmp_path):
+    from prompt_toolkit.input import create_pipe_input
+    from prompt_toolkit.output import DummyOutput
 
     from minni_code.cli import input as input_mod
 
-    assert "reflow_safe_resize(session.app, replay)" in inspect.getsource(input_mod.build_session)
-    assert "reflow_safe_resize(app, getattr(self._console" in inspect.getsource(
-        input_mod.InputReader.choose
+    calls = []
+    monkeypatch.setattr(
+        input_mod, "reflow_safe_resize", lambda app, replay=None: calls.append((app, replay))
     )
+    console = ui.ReplayConsole(file=io.StringIO(), force_terminal=False, width=80)
+    with create_pipe_input() as pipe:
+        io_args = {"input": pipe, "output": DummyOutput()}
+        session = input_mod.build_session(tmp_path / "h", replay=console.replay, **io_args)
+        assert calls == [(session.app, console.replay)]
+        reader = input_mod.InputReader(console, history_path=tmp_path / "h2", io=io_args)
+        calls.clear()  # its own input's
+        pipe.send_text("\r")
+        assert reader.choose([("y", "Yes"), ("n", "No")]) == "y"
+    assert [replay for _, replay in calls] == [console.replay]
 
 
 # Resize again and again: Windows Terminal pushed the blank rows that hold the
@@ -297,14 +324,6 @@ def test_resize_with_replay_clears_reprints_and_redraws_from_there():
     ]
 
 
-def test_the_session_console_keeps_what_it_printed():
-    import inspect
-
-    from minni_code.engine import agent
-
-    assert "ui.ReplayConsole(" in inspect.getsource(agent.run_session)
-
-
 # UX pass: a stop at an approval leaves one record, typed or from the menu.
 
 
@@ -319,7 +338,6 @@ def test_a_typed_q_leaves_one_stopped_line(tmp_path):
         confirm_action(console, "delete_file", {"path": "x.py"}, "", AutoApprove())
     out = buf.getvalue()
     assert out.count("Stopped. Tell MinniCode what to do instead.") == 1
-    assert "(turn cancelled)" not in inspect.getsource(agent_mod)
 
 
 def test_a_burst_of_resizes_prints_the_session_once_it_settles():

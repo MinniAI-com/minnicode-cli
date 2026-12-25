@@ -100,7 +100,7 @@ def _stream(c, **kw):
     return list(c.turn_stream(MSGS, tools=[{"type": "function"}], **kw))
 
 
-def test_glm_on_nvidia_streams_text_and_a_whole_tool_call():
+def test_nvidia_streams_text_and_a_whole_tool_call():
     rec = Recorder({(NV_HOST, NV[0]): [(200, _ok_stream())]})
     events = _stream(_client(rec), provider="nvidia")
     assert events[0] == ("text", "hello")
@@ -227,11 +227,9 @@ def test_catalogs_come_from_the_providers_without_a_key():
     assert seen == [(NV_HOST, None)]
 
 
-def test_strip_thinking_and_the_fixed_hosts():
+def test_strip_thinking():
     assert providers.strip_thinking("<think>x</think> answer") == "answer"
     assert providers.strip_thinking("ok <think>cut off") == "ok"
-    assert providers.NVIDIA.base_url == "https://integrate.api.nvidia.com/v1"
-    assert providers.OPENROUTER.base_url == "https://openrouter.ai/api/v1"
 
 
 def test_every_session_uses_the_direct_client(tmp_path):
@@ -245,9 +243,6 @@ def test_every_session_uses_the_direct_client(tmp_path):
 def test_no_key_for_the_session_is_said_at_once_and_never_retried_as_busy():
     """No NVIDIA key read "provider error (HTTP 503)" and was retried 30 times as a busy
     provider."""
-    from minni_code.llm.client import BackendError, MinniClient
-    from minni_code.llm.direct import DirectClient
-
     client = DirectClient(sleep=lambda s: pytest.fail("retried"))
     with pytest.raises(BackendError) as e:
         client.turn([{"role": "user", "content": "hi"}], provider="nvidia", model="m")

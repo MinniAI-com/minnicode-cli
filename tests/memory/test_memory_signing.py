@@ -171,14 +171,12 @@ def test_without_a_store_nothing_is_signed_or_delivered(cfg, monkeypatch):
 
 def test_the_key_is_kept_apart_from_the_memories(cfg):
     path = _save(cfg)
+    delivery.set_mode("mine")  # so there is a config.json
     key = signing.key().hex()
-    assert len(key) == 64 and key not in path.read_text(encoding="utf-8")
-    assert key in (config_module.user_home_dir() / "signing.json").read_text(encoding="utf-8")
-    assert (
-        key not in (config_module.user_home_dir() / "config.json").read_text(encoding="utf-8")
-        if (config_module.user_home_dir() / "config.json").exists()
-        else True
-    )
+    home = config_module.user_home_dir()
+    files = [p for p in home.rglob("*") if p.is_file()]
+    assert len(key) == 64 and path in files and home / "config.json" in files
+    assert [p.name for p in files if key.encode() in p.read_bytes()] == ["signing.json"]
 
 
 def test_the_terminal_and_desktop_say_why_a_planted_memory_is_not_delivered(cfg):

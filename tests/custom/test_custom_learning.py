@@ -13,6 +13,7 @@ from minni_code.core import config as config_module
 from minni_code.custom import checks, instructions, learning, levels
 from minni_code.memory import notes_trust
 from minni_code.safety import AutoApprove
+from tests.cases import each_case
 
 
 @pytest.fixture(autouse=True)
@@ -55,8 +56,24 @@ def test_only_a_repeated_correction_is_offered_and_only_once():
     assert learning.repeated("no, use uv not pip!") is None  # offered already
 
 
-def test_saying_it_was_said_before_counts_on_its_own():
-    assert learning.repeated("again: keep functions under 40 lines") is not None
+def _case_said_before(said, offered):
+    learning.reset()
+    assert (learning.repeated(said) is not None) is offered, said
+
+
+def test_asking_to_do_something_again_is_not_a_repeated_correction():
+    each_case(
+        _case_said_before,
+        "said, offered",
+        [
+            ("no, dont change main.py. try your check of the mountain track again", False),
+            ("no, open it again", False),
+            # Saying it was said before counts on its own.
+            ("again, always write a test first", True),
+            ("again: keep functions under 40 lines", True),
+            ("I told you, use uv instead of pip", True),
+        ],
+    )
 
 
 def test_a_yes_keeps_it_where_chosen_and_esc_keeps_nothing():

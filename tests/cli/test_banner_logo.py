@@ -224,11 +224,6 @@ def test_on_windows_a_console_with_no_window_is_not_windows_terminal(monkeypatch
     assert ui._hosted_by_windows_terminal() is False
 
 
-def test_the_logo_is_the_minni_labs_mark():
-    # The company logo, not the MinniCode desktop icon.
-    assert "Minni AI" in logo.__doc__
-
-
 # --- without the image --------------------------------------------------------------------
 
 
@@ -239,14 +234,6 @@ def test_without_the_image_the_text_starts_at_the_card_edge(monkeypatch):
     ui._print_banner_box(console, "/Users/me/project", "Model name")
     out = console.export_text()
     assert "\u2502  Low-cost, open-model coding agent by Minni AI" in out and "Corp" not in out
-
-
-def test_the_cursor_position_warning_is_never_printed():
-    from prompt_toolkit.application import Application
-
-    import minni_code.cli.input  # noqa: F401 (quiets it on import)
-
-    assert Application.cpr_not_supported_callback(object()) is None
 
 
 def test_inline_code_in_a_reply_is_in_the_theme_not_teal():

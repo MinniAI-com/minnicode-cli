@@ -4,7 +4,7 @@ script's call count, removed provider keys dropped from the user config."""
 
 # The harness audit's tests are split by what each one protects; the rest:
 #  tests/cli/test_harness_audit.py, tests/core/test_harness_audit.py,
-#  tests/memory/test_harness_audit.py, tests/repo/test_harness_audit.py,
+#  tests/memory/test_harness_audit.py,
 #  tests/support/test_harness_audit.py, tests/tools/test_harness_audit.py
 
 from minni_code.core.config import Config

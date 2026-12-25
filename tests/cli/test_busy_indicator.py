@@ -140,8 +140,7 @@ def test_a_local_call_written_as_text_keeps_the_spinner_while_it_is_hidden(monke
     )
     _run(screen, client, provider="local")
     assert client.seen == {"call starting": True, "call hidden": True}
-    # Nothing of the call is drawn as a reply: the live view, if any, is the spinner alone.
-    assert screen.live_view is None or isinstance(screen.live_view, ui._Busy) or not screen.live_on
+    assert "read_file" not in screen.console.file.getvalue()  # nor printed as a reply after
 
 
 def test_a_retry_wait_says_so_on_the_busy_line(monkeypatch):

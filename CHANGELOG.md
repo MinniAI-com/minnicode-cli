@@ -6,16 +6,19 @@ date. Newest first. Versions follow `MAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
-- On Windows, ending a session with a program still running in the background no longer leaves that
-  program's output file behind in MinniCode's folder.
-- With a free key, NVIDIA's or OpenRouter's, MinniCode now starts on Nemotron 3.5 Super VL, with
-  Nemotron 3.5 Lightning behind it. Nemotron 3 Ultra stopped answering on both. You can still pick it
-  with `/model`; while it does not answer, the next model does and MinniCode says so once.
-- Adding an NVIDIA key no longer fails because one model is down or slow: MinniCode asks the next
-  model, and refuses the key only when NVIDIA does.
-- A memory whose name has a dot or another mark in it, or is too long, is now saved under the same
-  name in the allowed form ("hello.py location" becomes `hello-py-location`). Before, it was refused
-  and nothing was saved. It never replaces a memory that already has that name.
+## 0.25.2 (2026-12-25)
+
+- MinniCode now starts on Nemotron 3.5 Super VL with an NVIDIA or an OpenRouter key, unless you chose
+  another model. Nemotron 3.5 Lightning is the backup. NVIDIA stopped answering for Nemotron 3 Ultra,
+  the old first choice, and OpenRouter's free copy of it runs at NVIDIA too.
+- You can still pick Nemotron 3 Ultra with `/model`. While it does not answer, the next model does, and
+  MinniCode says so once in the session.
+- Adding an NVIDIA key no longer fails because one model is down or slow. MinniCode asks the next model
+  instead.
+- A memory with a dot in its name is now saved, with hyphens in the name ("hello.py location" becomes
+  `hello-py-location`). Before, it was refused.
+- On Windows, leaving MinniCode with `/exit` while a program it started still runs in the background no
+  longer leaves that program's output file behind.
 
 ## 0.25.1 (2026-12-24)
 

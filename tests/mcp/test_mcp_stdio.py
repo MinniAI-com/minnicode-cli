@@ -14,7 +14,7 @@ from rich.console import Console
 
 from minni_code.cli.commands import SessionState, handle_command
 from minni_code.core import config as config_module
-from minni_code.core.config import PROJECT_TRUST_KEYS, Config, trust_project
+from minni_code.core.config import Config, trust_project
 from minni_code.mcp import servers as mcp
 from minni_code.mcp.client import McpError
 from minni_code.safety import AutoApprove
@@ -59,10 +59,6 @@ def registry(tmp_path):
 
 
 # --- configuration ---
-
-
-def test_mcp_servers_is_a_project_trust_key():
-    assert "mcp_servers" in PROJECT_TRUST_KEYS
 
 
 def test_a_stdio_spec_parses():

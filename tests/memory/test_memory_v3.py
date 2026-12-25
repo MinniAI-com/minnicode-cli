@@ -16,6 +16,7 @@ from minni_code.engine import agent as agent_mod
 from minni_code.safety import AutoApprove
 from minni_code.tools import fs, git
 from minni_code.tools.fs import ToolError
+from tests.cases import each_case
 
 
 def _cfg(root, **kw) -> Config:
@@ -320,10 +321,10 @@ class _ToolLoopClient:
             )
 
 
-def test_reminders_injected_every_n_tool_turns(tmp_path, monkeypatch):
+def _case_reminders_injected(tmp_path, monkeypatch, test_command, reminder):
     # A message that changed files: a read-only one gets no reminder.
     monkeypatch.setattr(agent_mod, "_changed_files_this_turn", lambda stats: True)
-    cfg = _cfg(tmp_path, reminder_every=3)
+    cfg = _cfg(tmp_path, reminder_every=3, test_command=test_command)
     # The listed folders exist: a round where every call fails now counts toward the
     # failure streak (agent.FAILURE_STOP_AFTER), which is not what this test is about.
     for i in range(1, 12):
@@ -348,13 +349,31 @@ def test_reminders_injected_every_n_tool_turns(tmp_path, monkeypatch):
     reminders = [
         m for m in messages if m["role"] == "user" and m["content"] in memory.loader.ALL_REMINDERS
     ]
-    assert len(reminders) == 2
+    assert [m["content"] for m in reminders] == [reminder, reminder]
     i = messages.index(reminders[0])
     assert messages[i + 1]["role"] == "assistant" and messages[i + 1]["content"] == "Noted."
     assert stats["tool_turns"] == 8
 
 
-def test_reminders_disabled_with_zero(tmp_path):
+def test_reminders_injected_every_n_tool_turns(tmp_path, monkeypatch):
+    each_case(
+        _case_reminders_injected,
+        "test_command, reminder",
+        [
+            (None, memory.loader.REMINDERS_NO_TESTS),  # no run_tests tool to name
+            ("pytest -q", memory.loader.REMINDERS),
+        ],
+        autouse=("_clear_protected",),
+        tmp_path=tmp_path,
+        monkeypatch=monkeypatch,
+    )
+
+
+def test_reminders_disabled_with_zero(tmp_path, monkeypatch):
+    # The same turn as above, which sends them: files changed, and folders that exist.
+    monkeypatch.setattr(agent_mod, "_changed_files_this_turn", lambda stats: True)
+    for i in range(1, 6):
+        (tmp_path / f"d{i}").mkdir()
     cfg = _cfg(tmp_path, reminder_every=0)
     messages = [{"role": "system", "content": "s"}]
     agent_mod.run_turn(
@@ -366,7 +385,7 @@ def test_reminders_disabled_with_zero(tmp_path):
         {"input_tokens": 0, "output_tokens": 0},
         "go",
         None,
-        {},
+        {"facts_nudged": True},
     )
     assert not any(
         m["content"] in memory.loader.ALL_REMINDERS for m in messages if m["role"] == "user"

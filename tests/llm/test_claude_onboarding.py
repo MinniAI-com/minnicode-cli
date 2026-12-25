@@ -13,7 +13,6 @@ from minni_code.__main__ import require_a_key
 from minni_code.cli import onboarding, settings
 from minni_code.core.config import Config, default_route, load_config
 from minni_code.llm import claudecli
-from minni_code.llm.client import MinniClient
 
 pytestmark = pytest.mark.usefixtures("claude_plan_on")
 
@@ -196,10 +195,6 @@ def test_the_user_file_starts_sessions_on_claude_but_a_project_file_cannot(tmp_p
 
 
 # --- /settings ---
-
-
-class _Client(MinniClient):
-    pass
 
 
 @pytest.fixture

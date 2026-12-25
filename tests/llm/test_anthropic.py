@@ -111,17 +111,13 @@ def test_effort_and_thinking_go_only_to_models_that_take_them():
 
     each_case(
         check,
-        *(
-            (
-                "model, effort, sent",
-                [
-                    ("claude-opus-5-6", "xhigh", "xhigh"),
-                    ("claude-opus-4-6", "xhigh", "high"),  # xhigh came with 4.7
-                    ("claude-haiku-4-5", "high", None),  # takes neither thinking nor effort
-                    ("claude-something-new", "high", None),
-                ],
-            )
-        ),
+        "model, effort, sent",
+        [
+            ("claude-opus-5-6", "xhigh", "xhigh"),
+            ("claude-opus-4-6", "xhigh", "high"),  # xhigh came with 4.7
+            ("claude-haiku-4-5", "high", None),  # takes neither thinking nor effort
+            ("claude-something-new", "high", None),
+        ],
     )
 
 
@@ -277,27 +273,21 @@ def test_a_final_failure_is_said_once_in_plain_words():
 
     each_case(
         check,
-        *(
+        "answer, words",
+        [
             (
-                "answer, words",
-                [
-                    (
-                        _error(401, "authentication_error", "invalid x-api-key"),
-                        "Anthropic rejected your key",
-                    ),
-                    (
-                        _error(
-                            400, "invalid_request_error", "Your credit balance is too low to access"
-                        ),
-                        "Your Anthropic account has no credit",
-                    ),
-                    (
-                        _reply(stop="refusal", stop_details={"category": "cyber"}),
-                        "declined to answer",
-                    ),
-                ],
-            )
-        ),
+                _error(401, "authentication_error", "invalid x-api-key"),
+                "Anthropic rejected your key",
+            ),
+            (
+                _error(400, "invalid_request_error", "Your credit balance is too low to access"),
+                "Your Anthropic account has no credit",
+            ),
+            (
+                _reply(stop="refusal", stop_details={"category": "cyber"}),
+                "declined to answer",
+            ),
+        ],
     )
 
 
@@ -353,31 +343,27 @@ def test_what_a_call_cost():
 
     each_case(
         check,
-        *(
+        "call, micro_usd",
+        [
             (
-                "call, micro_usd",
-                [
-                    (
-                        {"model": "claude-sonnet-5-6", "input_tokens": 1000, "output_tokens": 100},
-                        3000,
-                    ),
-                    (
-                        {
-                            "model": "claude-sonnet-5-6",
-                            "input_tokens": 1000,
-                            "cache_read_input_tokens": 500,
-                            "cache_write_input_tokens": 400,
-                        },
-                        2 * (100 + 50 + 500),
-                    ),
-                    (
-                        {"model": "claude-haiku-5-5", "input_tokens": 200_000, "output_tokens": 0},
-                        100_000,
-                    ),
-                    ({"model": "claude-something-new", "input_tokens": 1}, None),
-                ],
-            )
-        ),
+                {"model": "claude-sonnet-5-6", "input_tokens": 1000, "output_tokens": 100},
+                3000,
+            ),
+            (
+                {
+                    "model": "claude-sonnet-5-6",
+                    "input_tokens": 1000,
+                    "cache_read_input_tokens": 500,
+                    "cache_write_input_tokens": 400,
+                },
+                2 * (100 + 50 + 500),
+            ),
+            (
+                {"model": "claude-haiku-5-5", "input_tokens": 200_000, "output_tokens": 0},
+                100_000,
+            ),
+            ({"model": "claude-something-new", "input_tokens": 1}, None),
+        ],
     )
 
 

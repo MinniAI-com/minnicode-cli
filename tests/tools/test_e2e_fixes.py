@@ -49,10 +49,11 @@ def test_bad_base_switches_nothing(repo):
     )
 
 
-# 5. The secrets refusal ended with an unrelated "use relative paths" hint.
+# 5. The secrets refusal ended with a hint about paths, as if another spelling would do.
 def test_secret_refusal_has_no_path_hint(tmp_path):
     (tmp_path / ".env").write_text("K=v\n")
     with pytest.raises(ToolError) as e:
         shell.check_command(str(tmp_path), "type .env")
     msg = str(e.value)
-    assert "secrets file" in msg and "relative to the working root" not in msg
+    assert "secrets file" in msg and "Ask the user to handle it themselves" in msg
+    assert "use another location" not in msg

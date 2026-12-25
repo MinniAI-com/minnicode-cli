@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from minni_code.core import config as config_module
-from minni_code.llm import client, model_names, providers
+from minni_code.llm import model_names, providers
 from minni_code.llm import plan as plan_llm
 from minni_code.safety import child_rules as rules
 from minni_code.tools import shell
@@ -23,7 +23,7 @@ def test_a_label_follows_the_model_not_the_provider_that_served_it():
 def test_the_pin_reaches_the_config_and_saves_nothing(monkeypatch, tmp_path):
     saved = tmp_path / "config.json"
     saved.write_text('{"use_claude": true}', encoding="utf-8")
-    monkeypatch.setattr(config_module, "CONFIG_PATH", saved, raising=False)
+    monkeypatch.setattr(config_module, "USER_CONFIG_PATH", saved)
     monkeypatch.setenv("MINNI_NVIDIA_API_KEY", "k")
     monkeypatch.setenv("MINNI_PROVIDER", "claude")
     monkeypatch.setenv("MINNI_MODEL", "haiku")
@@ -38,11 +38,6 @@ def test_a_childs_own_commands_never_see_the_pin(monkeypatch):
     monkeypatch.delenv(rules.ENV, raising=False)
     env = shell.child_env()
     assert "MINNI_PROVIDER" not in env and "MINNI_MODEL" not in env
-
-
-def test_a_retired_model_hands_over_to_the_next_one():
-    assert 410 in plan_llm.TRANSIENT_STATUSES
-    assert client.looks_like_model_gone("nvidia provider error (HTTP 410)")
 
 
 DEAD = {

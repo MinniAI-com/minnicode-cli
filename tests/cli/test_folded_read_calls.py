@@ -8,6 +8,10 @@ from rich.console import Console
 
 from minni_code.cli import ui
 from minni_code.core import eventlog
+from minni_code.core.config import Config
+from minni_code.engine import agent
+from minni_code.engine.history import FileHistory
+from minni_code.safety import AutoApprove
 
 pytestmark = pytest.mark.ui
 
@@ -105,9 +109,29 @@ def test_a_call_that_is_not_asked_to_fold_keeps_its_two_lines():
     assert _all(console) == ["", f"{ui.BULLET} Read(a.py)", f"{ui.RESULT}Read 2 lines"]
 
 
-def test_the_agent_asks_for_the_fold_where_it_runs_a_tool():
-    import inspect
+def test_a_turn_folds_the_reads_it_runs(tmp_path):
+    (tmp_path / "f.py").write_text("x = 1\n")
+    read = {"name": "read_file", "arguments": '{"path": "f.py"}'}
+    replies = [
+        {"content": None, "tool_calls": [{"id": "c1", "type": "function", "function": read}]},
+        {"content": "It sets x.", "tool_calls": None},
+    ]
 
-    from minni_code.engine import agent
+    class Client:
+        def turn_stream(self, messages, **kwargs):
+            message = {"role": "assistant", **replies.pop(0)}
+            yield "done", {"message": message, "finish_reason": "stop", "usage": None}
 
-    assert "ui.print_tool_call(console, name, args, fold=True)" in inspect.getsource(agent)
+    console = _console()
+    assert agent.run_turn(
+        console,
+        Config(provider="nvidia", model=None, root=str(tmp_path)),
+        Client(),
+        AutoApprove(),
+        [{"role": "system", "content": "s"}],
+        {"input_tokens": 0, "output_tokens": 0},
+        "read it",
+        FileHistory(),
+        {},
+    )
+    assert f"{ui.BULLET} Read(f.py) \u00b7 1 line" in _all(console)

@@ -147,10 +147,15 @@ def test_a_model_that_sees_gets_the_picture_itself(tmp_path):
 
 
 def test_no_window_or_a_flat_colour_asks_nobody(tmp_path, monkeypatch):
-    seer = Seer()
-    monkeypatch.setattr(look, "look", lambda root, **k: "pid 7 has no window open yet.")
-    out, failed = agent._invoke_tool(_cfg(tmp_path), "look", {"pid": 7}, client=seer)
-    assert (out, failed, seer.calls) == ("pid 7 has no window open yet.", False, [])
+    monkeypatch.setattr(look.sys, "platform", "win32")
+    monkeypatch.setitem(shell._BACKGROUND, 7, {"command": "game"})
+    monkeypatch.setattr(look, "process_tree", lambda pid: {pid})
+    monkeypatch.setattr(look, "capture", lambda hwnd: (4, 2, [bytes(12)] * 2))  # all black
+    for window, said in ((None, "has no window open yet"), ((1, "Game"), "gave one flat colour")):
+        monkeypatch.setattr(look, "largest_window", lambda pids, window=window: window)
+        seer = Seer()
+        out, failed = agent._invoke_tool(_cfg(tmp_path), "look", {"pid": 7}, client=seer)
+        assert said in out and not failed and seer.calls == []
 
 
 def test_looks_schema_takes_a_question():

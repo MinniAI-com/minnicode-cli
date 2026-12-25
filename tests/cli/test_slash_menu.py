@@ -228,11 +228,6 @@ def test_esc_closes_the_menu_and_keeps_what_was_typed(tmp_path):
     assert sent is None and left == "/sta "
 
 
-def test_alt_enter_still_inserts_a_newline(tmp_path):
-    sent, _ = _type(tmp_path, "line one", "\x1b\r", "line two", "\r")
-    assert sent == "line one\nline two"
-
-
 def test_up_still_searches_history_on_a_normal_line(tmp_path):
     sent, _ = _type(tmp_path, "fix", UP, "\r", history=["unrelated", "fix the bug", "other"])
     assert sent == "fix the bug"

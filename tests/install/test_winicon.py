@@ -184,14 +184,7 @@ def test_the_helper_runs_the_icon_step_only_after_the_install_worked(tmp_path):
     )
 
 
-def test_the_move_from_the_exe_stamps_the_new_launchers(monkeypatch):
-    seen = []
-    monkeypatch.setattr(winicon, "stamp_all", lambda bin_dir, version: seen.append(version))
-    source = (ROOT / "src" / "minni_code" / "install" / "winuv.py").read_text(encoding="utf-8")
-    assert "winicon.stamp_all(bin_dir, version)" in source
-
-
-def test_the_old_path_still_stamps_the_launchers():
+def test_the_old_path_still_stamps_the_launchers(tmp_path):
     """0.21.0 and older end an update with `python -m minni_code.winicon <launchers>` on the
     NEW install, whatever version that is: an old install may skip versions. So the old name
     stays for good and runs the same code as the new one."""
@@ -199,14 +192,17 @@ def test_the_old_path_still_stamps_the_launchers():
 
     assert old_path.main is winicon.main
     assert winuv.icon_command(Path("t"), Path("b"))[2] == "minni_code.install.winicon"
-    ran = subprocess.run(
-        [sys.executable, "-m", "minni_code.winicon"], capture_output=True, text=True, timeout=60
+    launcher = tmp_path / "minnicode.exe"
+    launcher.write_bytes(b"not a program")  # exit code 1 says the stamping was tried
+    ran, new = (
+        subprocess.run(
+            [sys.executable, "-m", module, str(launcher)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        for module in ("minni_code.winicon", "minni_code.install.winicon")
     )
-    new = subprocess.run(
-        [sys.executable, "-m", "minni_code.install.winicon"],
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert (ran.returncode, ran.stdout, ran.stderr) == (new.returncode, new.stdout, new.stderr)
+    assert ran.returncode == new.returncode == 1
+    assert (ran.stdout, ran.stderr) == (new.stdout, new.stderr)
     assert "No module named" not in ran.stderr

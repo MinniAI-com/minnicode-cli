@@ -12,7 +12,7 @@
 //   3. the wheel contains minni_code/memory/AlwaysOnMemory.md (memory/loader.py reads it next to the .py
 //      file when not frozen; without package-data it silently drops out of the wheel)
 //   3b. the wheel contains the built-in agents, minni_code/custom/builtin_agents/*.json
-//   3c. the wheel contains the chat's help index and minnicode.md
+//   3c. the wheel contains the chat's help index and minnicode.md, the notices file and the icon
 //   4. the wheel's METADATA reports the same version
 //   5. the wheel's entry_points.txt lists all three console scripts: minnicode, minni,
 //      minni-code
@@ -95,10 +95,6 @@ if (wheels.length !== 1) {
 check(wheels[0] === EXPECTED_WHEEL, `the wheel is named ${EXPECTED_WHEEL} exactly`, `got ${wheels[0]}`);
 
 const wheelPath = path.join(tmp, wheels[0]);
-// Wheel filename is <distribution>-<version>-py3-none-any.whl; the dist-info folder inside
-// drops the tag suffix and keeps the same distribution-version stem.
-const distInfo = wheels[0].replace(/-py3-none-any\.whl$/, "") + ".dist-info";
-check(distInfo === EXPECTED_DIST_INFO, `the dist-info folder is named ${EXPECTED_DIST_INFO} exactly`, `got ${distInfo}`);
 
 const py = String.raw`
 import json, re, sys, zipfile
@@ -118,7 +114,7 @@ out = {
 print(json.dumps(out))
 `;
 
-const inspect = spawnSync(venvPython, ["-c", py, wheelPath, distInfo], { encoding: "utf8" });
+const inspect = spawnSync(venvPython, ["-c", py, wheelPath, EXPECTED_DIST_INFO], { encoding: "utf8" });
 let info;
 try {
   info = JSON.parse(inspect.stdout.trim().split(/\r?\n/).pop());
@@ -128,7 +124,9 @@ try {
   process.exit(1);
 }
 
-check(info.names.includes("minni_code/memory/AlwaysOnMemory.md"), "the wheel contains minni_code/memory/AlwaysOnMemory.md", `dist-info guessed as ${distInfo}`);
+const distInfos = [...new Set(info.names.map((name) => name.split("/")[0]).filter((top) => top.endsWith(".dist-info")))];
+check(distInfos.length === 1 && distInfos[0] === EXPECTED_DIST_INFO, `the dist-info folder is named ${EXPECTED_DIST_INFO} exactly`, `got ${distInfos.join(", ")}`);
+check(info.names.includes("minni_code/memory/AlwaysOnMemory.md"), "the wheel contains minni_code/memory/AlwaysOnMemory.md", "missing from package-data");
 // The built-in agents (custom/agents.py reads them next to the .py file, 2026-11-28).
 for (const name of [
   "builder", "reviewer", "tester", "security-reviewer", "docs-writer",
@@ -141,6 +139,10 @@ for (const name of [
 // OnDemandMemory module (2026-11-25).
 for (const file of ["minni_code/_generated/help_index.py", "minni_code/help/search.py", "minni_code/memory/OnDemandMemory/minnicode.md"]) {
   check(info.names.includes(file), `the wheel contains ${file}`, "missing from the wheel");
+}
+// The licenses `--licenses` prints, and the icon winicon.py stamps on the launchers.
+for (const file of ["minni_code/THIRD_PARTY_NOTICES.txt", "minni_code/assets/MinniCode.ico"]) {
+  check(info.names.includes(file), `the wheel contains ${file}`, "missing from package-data");
 }
 // Split rather than build a regex out of the version: METADATA is a line-per-field file, and an
 // exact line match needs no escaping of the dots in a version string.

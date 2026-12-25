@@ -10,7 +10,6 @@ import time
 
 from rich.console import Console
 
-from minni_code.cli import ui
 from minni_code.cli.commands import SessionState
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
@@ -154,20 +153,3 @@ def test_a_background_summary_that_hangs_is_replaced_by_the_trim(tmp_path, monke
     assert time.monotonic() - started < 3
     assert len(state.messages) < before
     assert "compacted conversation" in state.console.file.getvalue()
-
-
-def test_no_measured_size_and_a_small_history_does_not_compact(tmp_path):
-    msgs = [{"role": "system", "content": "sys"}]
-    for i in range(80):  # 161 messages, a few thousand characters
-        msgs += [
-            {"role": "user", "content": f"q{i}"},
-            {"role": "assistant", "content": f"a{i}", "tool_calls": None},
-        ]
-    state = _state(tmp_path, _Never(), msgs)
-    state.cfg.compact_at_tokens = 60_000
-    assert agent_mod._compaction_due(state) is None
-
-
-def test_the_compacting_line_counts_seconds():
-    assert "compacting the conversation... 12s" in ui.compaction_status_text(True, 12.4)
-    assert "esc to skip" in ui.compaction_status_text(True, 3)

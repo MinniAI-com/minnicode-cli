@@ -188,20 +188,27 @@ def _no_nudge_cases():
     ]
 
 
+def _case_no_nudge(tmp_path, monkeypatch, why, setup):
+    _project(tmp_path)
+    script, stats, auto = setup(tmp_path, monkeypatch)
+    expected = len(script)
+
+    client, messages, _ = _run(tmp_path, script, stats=stats, auto=auto)
+
+    assert _nudges(messages) == [], why
+    assert client.calls == expected, why
+
+
 def test_no_nudge_when_it_would_not_help(tmp_path, monkeypatch):
-    def check(why, setup):
-        root = tmp_path / "p"
-        root.mkdir(exist_ok=True)
-        _project(root)
-        script, stats, auto = setup(root, monkeypatch)
-        expected = len(script)
-
-        client, messages, _ = _run(root, script, stats=stats, auto=auto)
-
-        assert _nudges(messages) == [], why
-        assert client.calls == expected, why
-
-    each_case(check, "why, setup", _no_nudge_cases())
+    # The fixtures go through each_case: a one-shot row left set would hide every later row.
+    each_case(
+        _case_no_nudge,
+        "why, setup",
+        _no_nudge_cases(),
+        autouse=("fresh",),
+        tmp_path=tmp_path,
+        monkeypatch=monkeypatch,
+    )
 
 
 def test_one_edit_counts_as_real_work(tmp_path):

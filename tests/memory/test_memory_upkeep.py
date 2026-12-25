@@ -104,8 +104,6 @@ def _seed(root, name, *, by="model", saved=OLD, content=LONG, keep=False, scope=
     if keep:
         meta["keep"] = "yes"
     text = memorydir.render_memory_file(meta, content)
-    from minni_code.memory import signing
-
     text = signing.sign(text)  # every file MinniCode writes is signed, as write_memory does
     (folder / f"{name}.md").write_text(text, "utf-8")
     memorydir.rebuild_index(str(root), scope)
@@ -165,7 +163,6 @@ def test_the_text_never_changes_and_nothing_is_deleted(tmp_path):
         "---\nLine one.", "keep: yes\n---\nLine one."
     )
     assert signing.verify(after)  # kept, it is signed again over its new keep line
-    assert not hasattr(upkeep, "delete") and "unlink" not in upkeep.__dict__
 
 
 def test_the_user_tier_never_moves(tmp_path):

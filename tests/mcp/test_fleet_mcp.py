@@ -67,10 +67,11 @@ class _Remote:
     def __init__(self, answer="yes"):
         self.requests = []
         self.answer = answer
+        self.answers = {}  # by tool, where one differs from `answer`
 
     def approve(self, request):
         self.requests.append(request)
-        return self.answer
+        return self.answers.get(request["tool"], self.answer)
 
 
 def _cfg(root):
@@ -202,9 +203,6 @@ def test_a_changed_env_value_is_no_change_but_a_new_variable_name_is(monkeypatch
     assert _key("fake", raw) != _key("fake", _fake(env={"TOKEN_B": "${ONE}"}))
 
 
-# -- M4: Start approves starting --------------------------------------------------------------
-
-
 # -- M5: every call through the approval rules ------------------------------------------------
 # With nothing plugged in, starting a granted server is asked too: the person's Start, which
 # covers it in a fleet (M4), is Desktop's.
@@ -243,9 +241,10 @@ def test_a_declined_call_runs_nothing(tmp_path, monkeypatch, remote):
     raw = _fake()
     _user_config({"fake": raw})
     _grant(monkeypatch, ("fake", None, _key("fake", raw)))
-    remote.answer = "no"
+    remote.answers = {"mcp_call": "no"}  # yes to starting the server, which is asked first here
     out = _run(tmp_path, "mcp_call", {"server": "fake", "tool": "echo", "arguments": {}})
     assert out == mcp_tools.DECLINED
+    assert [r["tool"] for r in remote.requests] == ["mcp_start", "mcp_call"]
 
 
 def test_a_secret_in_the_arguments_is_refused_before_anyone_is_asked(tmp_path, monkeypatch, remote):
@@ -317,9 +316,6 @@ def test_a_childs_server_logs_apart(tmp_path, monkeypatch):
     assert servers.log_path("fake").name == "mcp-fake-fleet-1-load.log"
     monkeypatch.delenv(rules.ENV)
     assert servers.log_path("fake").name == "mcp-fake.log"
-
-
-# -- what a model or a pipeline cannot do ------------------------------------------------------
 
 
 # -- an agent naming servers ------------------------------------------------------------------
