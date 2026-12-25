@@ -230,9 +230,6 @@ def test_another_account_s_folder_in_a_repo_is_refused_before_any_warning(
     assert refused.value.confirm is None
 
 
-# --- the protocol ---------------------------------------------------------------------------
-
-
 # --- the workspaces this computer has used ---------------------------------------------------
 
 

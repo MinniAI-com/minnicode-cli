@@ -100,7 +100,7 @@ def test_ambiguous_error_lists_occurrence_lines(tmp_path):
         fs.edit_file(str(tmp_path), "a.py", "x = 1", "x = 2")
     msg = str(exc.value)
     assert "appears 3 times" in msg
-    assert "1" in msg and "2" in msg and "3" in msg
+    assert "First occurrences at line(s): 1, 2, 3." in msg
 
 
 # --- replace_lines ---
@@ -153,14 +153,6 @@ def test_replace_lines_undo_restores(tmp_path):
 # --- syntax check ---
 
 
-def test_syntax_problem_flags_bad_python():
-    assert fs.syntax_problem("a.py", "def f(:\n    pass\n") is not None
-
-
-def test_syntax_problem_none_for_good_python():
-    assert fs.syntax_problem("a.py", "def f():\n    return 1\n") is None
-
-
 def test_syntax_problem_flags_bad_json():
     assert fs.syntax_problem("a.json", "{not valid}") is not None
 
@@ -206,10 +198,12 @@ def test_a_short_change_is_echoed_whole():
     assert [ln.split("|")[0].strip() for ln in block.splitlines()] == [str(n) for n in range(3, 11)]
 
 
-def test_echo_region_still_caps_at_40_lines():
-    content = "\n".join(f"line{i}" for i in range(1, 101)) + "\n"
-    block = fs._echo_region(content, 50, 50)  # one changed line, small window
-    assert block.count("\n") <= 40
+def test_an_echo_of_very_long_lines_is_cut_at_2_000_characters():
+    content = "\n".join("x" * 900 for _ in range(20)) + "\n"
+    block = fs._echo_region(content, 5, 8)
+    shown, _, left_out = block.rpartition("\n")
+    assert len(shown) <= 2_000 and shown.startswith("   3| x")
+    assert left_out == "... (6 more lines)"
 
 
 # --- run_tests paths ---

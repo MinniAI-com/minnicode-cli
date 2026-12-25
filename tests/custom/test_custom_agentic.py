@@ -119,9 +119,15 @@ def test_a_safety_setting_asks_and_is_never_auto_answered(monkeypatch):
 
 def test_keys_trust_and_the_model_are_never_set_by_asking(monkeypatch):
     cfg = cfg_here()
-    for name in ("nvidia_api_key", "openrouter_key", "trusted_notes", "model"):
+    by_asking = "is not changed by asking"
+    for name, why in (
+        ("nvidia_api_key", by_asking),
+        ("openrouter_key", by_asking),
+        ("trusted_notes", by_asking),
+        ("model", "changed with switch_model"),
+    ):
         _, messages = turn(monkeypatch, cfg, {"kind": "setting", "name": name, "value": "x"})
-        assert "Tool error" in result(messages) or "not changed" in result(messages)
+        assert why in result(messages), name
     assert not os.path.exists(config_module.USER_CONFIG_PATH)
 
 
@@ -251,10 +257,11 @@ def test_a_hook_asks_first_and_is_removed_by_asking(monkeypatch):
 
 def test_a_tool_turned_off_is_not_offered_or_run_and_on_asks(monkeypatch):
     cfg = cfg_here()
+    assert "fetch_url(" in json.dumps(agent.session_tool_schemas(cfg))
     turn(monkeypatch, cfg, {"kind": "tool", "name": "fetch_url", "value": "off"})
     assert "fetch_url" in changes.tools_off(cfg)
-    offered = {t["function"]["name"] for t in agent.session_tool_schemas(cfg)}
-    assert "fetch_url" not in offered and "customize" in offered or "load_tools" in offered
+    listed = json.dumps(agent.session_tool_schemas(cfg))  # fetch_url is a line in load_tools
+    assert "fetch_url(" not in listed and "customize(" in listed
     _, messages = turn(monkeypatch, cfg, {"url": "https://example.com"}, tool="fetch_url")
     assert "turned off" in result(messages)
     shown, _ = turn(monkeypatch, cfg, {"kind": "tool", "name": "fetch_url", "value": "on"})
@@ -531,18 +538,16 @@ def test_the_users_own_request_is_detected():
         "turn off web_search",
     ):
         assert agent.asks_for_a_change(asks), asks
-    for not_asking in ("What does notes.md say?", "Thanks, looks good."):
+    for not_asking in (
+        "What does notes.md say?",
+        "Thanks, looks good.",
+        "what is compact_at_tokens?",  # naming a setting alone
+        "Does web_search cost anything?",
+    ):
         assert not agent.asks_for_a_change(not_asking), not_asking
 
 
 # --- security fixes ----------------------------------------------------------------------
-
-
-def test_naming_a_setting_alone_asks_for_no_change():
-    assert not agent.asks_for_a_change("what is compact_at_tokens?")
-    assert not agent.asks_for_a_change("Does web_search cost anything?")
-    assert agent.asks_for_a_change("Set compact_at_tokens to 50000.")
-    assert agent.asks_for_a_change("turn off web_search")
 
 
 def by_message(monkeypatch, plan):

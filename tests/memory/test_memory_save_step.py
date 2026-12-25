@@ -5,7 +5,8 @@ naming a file that exists are never refused for it."""
 
 import os
 
-from minni_code.engine import agent as agent_mod  # noqa: F401 - the turn helper's module
+import pytest
+
 from minni_code.memory import lifecycle, memorydir
 from minni_code.safety import AutoApprove
 from minni_code.tools import memory_tools
@@ -44,13 +45,10 @@ def _case(tmp_path, text, origin, scope, level, refused):
     (root / "src").mkdir(parents=True)
     (root / "src" / "app.py").write_text("x", encoding="utf-8")
     if refused:
-        try:
+        with pytest.raises(ToolError) as said:
             _save(root, text, origin, scope, level)
-        except ToolError as e:
-            assert str(e).startswith("not saved: every project file it names is missing (")
-            assert "src/old.py" in str(e)
-        else:
-            raise AssertionError("saved")
+        assert str(said.value).startswith("not saved: every project file it names is missing (")
+        assert "src/old.py" in str(said.value)
         assert not memorydir._memory_path(str(root), "where", scope).exists()
         assert memorydir.list_memories(str(root), scope) == []
     else:
@@ -107,10 +105,9 @@ def test_the_refusal_is_answered_before_any_approval(tmp_path):
 def test_once_the_file_exists_the_same_save_goes_through(tmp_path):
     root = tmp_path / "proj"
     root.mkdir()
-    try:
+    with pytest.raises(ToolError, match="not saved"):
         _save(root, "The parser is in src/new.py", MODEL)
-    except ToolError:
-        pass
+    assert memorydir.list_memories(str(root)) == []
     (root / "src").mkdir()
     (root / "src" / "new.py").write_text("x", encoding="utf-8")
     assert "saved where" in _save(root, "The parser is in src/new.py", MODEL)

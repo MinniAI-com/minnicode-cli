@@ -330,7 +330,7 @@ def test_config_ignores_broken_files(monkeypatch, tmp_path):
     (tmp_path / ".minnicode.json").write_text("{not json")
     args = SimpleNamespace(backend_url=None, api_key=None, provider=None, model=None)
     cfg = config_module.load_config(args, user_config_path=tmp_path / "missing.json")
-    assert cfg.provider in ("nvidia", "cerebras", "openrouter", "anthropic")
+    assert cfg.provider == config_module.DEFAULT_PROVIDER
 
 
 # --- safety: --allow-shell ---
@@ -362,7 +362,7 @@ class _EchoClient:
         yield (
             "done",
             {
-                "message": {"role": "assistant", "content": "4", "tool_calls": None},
+                "message": {"role": "assistant", "content": "It is four.", "tool_calls": None},
                 "finish_reason": "stop",
                 "usage": {"input_tokens": 3, "output_tokens": 1},
             },
@@ -388,7 +388,7 @@ def test_one_shot_returns_zero_and_saves(monkeypatch, tmp_path, capsys):
     code = agent_mod.run_session(_cfg(tmp_path), one_shot="What is 2+2?")
 
     assert code == 0
-    assert "4" in capsys.readouterr().out
+    assert "It is four." in capsys.readouterr().out
     assert made["c"].seen == [["system", "user", "assistant", "user"]]
     assert len(list((tmp_path / "s").glob("*.json"))) == 1
 

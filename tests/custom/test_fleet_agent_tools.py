@@ -114,9 +114,9 @@ def test_refused_tools_stay_refused_whatever_the_agent_says(monkeypatch):
 
 def test_a_session_outside_a_fleet_is_not_narrowed_by_the_variable(monkeypatch):
     monkeypatch.delenv(rules.ENV, raising=False)
-    monkeypatch.delenv(agents.TOOLS_ENV, raising=False)
+    monkeypatch.setenv(agents.TOOLS_ENV, "read")
     full = str(agent_mod.session_tool_schemas(FakeCfg()))
-    assert "write_file" in full
+    assert "write_file" in full and "run_shell" in full
 
 
 # -- single tools: an agent may select specific tools ----------------

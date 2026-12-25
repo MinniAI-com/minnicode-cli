@@ -1,4 +1,3 @@
-# ruff: noqa: F811
 """New servers in other AI tools:
 a fingerprint per listed server (tool, name, command line or URL, hashed; never a value or an env
 name) in <home>/mcp_seen.json, written through atomic.py; each list row says new; Not now
@@ -180,6 +179,3 @@ def test_a_child_counts_nothing(tmp_path, monkeypatch):
     monkeypatch.setenv(rules.ENV, "1")
     state, _ = _state(tmp_path)
     assert mcp_new_servers(state) == (0, [])
-
-
-# -- through minnicode serve ---------------------------------------------------------------

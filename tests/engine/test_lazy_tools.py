@@ -60,5 +60,5 @@ def test_a_catalogued_tool_called_by_name_runs_and_counts_as_loaded(tmp_path):
     (tmp_path / "a.py").write_text("def f():\n    return 1\n", encoding="utf-8")
     cfg = _cfg(tmp_path, provider="openrouter")
     out = _execute(cfg, "file_outline", {"path": "a.py"})
-    assert "f" in out and "Unknown tool" not in out
+    assert "def f" in out and "Unknown tool" not in out
     assert "file_outline" in _names(agent.session_tool_schemas(cfg))

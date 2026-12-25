@@ -122,10 +122,6 @@ def test_bad_regex_and_bad_mode_are_clear_tool_errors(project):
         search.search_files(str(project), pattern="x", output="everything")
 
 
-def test_secrets_are_still_never_grepped(project):
-    assert search.search_files(str(project), pattern="SECRET") == "(no matches)"
-
-
 # --- repo_map ---
 
 

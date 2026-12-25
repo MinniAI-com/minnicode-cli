@@ -363,12 +363,18 @@ def test_error_lines_are_capped_newest_first_and_merged(tmp_path):
 
 
 def test_a_report_over_32_kib_is_cut_to_fit():
-    report = _report(error_lines=[], feedback="x" * 40_000)
-    report["error_lines"] = [
-        {"kind": "error", "text": "y" * 500, "count": 1, "runbook": None} for _ in range(200)
+    lines = [
+        {"kind": "error", "text": f"{n} " + "y" * 490, "count": 1, "runbook": None}
+        for n in range(200)
     ]
-    fitted = reports.fit(report)
+    fitted = reports.fit(_report(error_lines=lines, feedback="hi"))
     assert reports.size(fitted) <= reports.MAX_BODY_BYTES
+    kept = fitted["error_lines"]
+    assert 0 < len(kept) < 200 and kept == lines[: len(kept)]  # newest first: the oldest go
+    assert fitted["feedback"] == "hi" and fitted["crash"]
+    long = reports.fit(_report(error_lines=lines, feedback="x" * 40_000))
+    assert reports.size(long) <= reports.MAX_BODY_BYTES
+    assert long["error_lines"] == [] and long["feedback"]
 
 
 # --- the scrub --------------------------------------------------------------------------
@@ -718,10 +724,6 @@ def _old_style(path: Path) -> str:
     lines = path.read_text(encoding="utf-8").splitlines()
     return "\n".join(x for x in lines if not x.startswith(("Frames: ", "Exception: ")))
 
-    # A frame of a real module and a made-up function, inside the message.
-    # A module MinniCode does not have, by its full path and by a relative one.
-    # A whole forged block: a real function at a line outside it, then a made-up one.
-
 
 def _case_test_a_frame_in_an_exceptions_message_is_never_a_frame(tmp_path, fake):
     path = _forged(tmp_path, "could not start\n" + fake())
@@ -741,7 +743,7 @@ def test_a_frame_in_an_exceptions_message_is_never_a_frame(tmp_path):
         "fake",
         [
             # A frame of a real module and a made-up function, inside the message.
-            lambda: f'  File "{PACKAGE / "agent.py"}", line 9, in NebulaPay_tbalwin',
+            lambda: f'  File "{PACKAGE / "engine" / "agent.py"}", line 9, in NebulaPay_tbalwin',
             # A module MinniCode does not have, by its full path and by a relative one.
             lambda: f'  File "{PACKAGE / "grace_hopper_payroll.py"}", line 3, in build',
             lambda: '  File "minni_code/grace_hopper_payroll.py", line 4, in build',
@@ -782,7 +784,7 @@ def test_a_frame_names_only_a_function_minnicode_defines_at_a_line_inside_it():
         _case_test_a_frame_names_only_a_function_minnicode_defines_at_a_line_inside_it,
         "path,line,fn",
         [
-            (PACKAGE / "agent.py", 9, "NebulaPay_tbalwin"),
+            (PACKAGE / "engine" / "agent.py", 9, "NebulaPay_tbalwin"),
             (PACKAGE / "grace_hopper_payroll.py", 3, "build"),
             ("minni_code/grace_hopper_payroll.py", 3, "build"),
             (PACKAGE / "support" / "reports.py", 999_999, "build"),
@@ -975,8 +977,6 @@ def test_the_probe_leaves_nothing_private_in_a_report(tmp_path, monkeypatch):
         assert "ZephyrLedgerError" not in report["crash_types"]
     assert "zephyr secret" in feedback and "could not sign in" in feedback
     assert "zephyrcorp.com" in feedback and "quillon" in feedback
-
-    # "users" was a word of a regular expression only, not of a message (it is no word now).
 
 
 def _case_test_an_error_keeps_only_minnicodes_own_vocabulary(message, expected):
@@ -1306,7 +1306,7 @@ def test_the_last_reviews_inputs_leave_nothing_private_in_a_built_report(tmp_pat
     _forged(
         user_home_dir(),
         "could not start\n"
-        f'  File "{PACKAGE / "agent.py"}", line 9, in NebulaPay_tbalwin\n'
+        f'  File "{PACKAGE / "engine" / "agent.py"}", line 9, in NebulaPay_tbalwin\n'
         '  File "minni_code/grace_hopper_payroll.py", line 4, in build',
     )
     said = [n for n, _ in NUMBERS] + [
@@ -1345,8 +1345,6 @@ def test_a_spaced_project_folder_is_one_path():
 def test_a_user_module_named_like_python_s_own_never_names_a_crash(tmp_path, monkeypatch):
     """A project's own tabnanny.py (on sys.path when MinniCode runs from its folder) is not
     Python's: its exception classes are never a crash type."""
-    import importlib.util
-
     path = tmp_path / "tabnanny.py"
     path.write_text("class QuasarLedgerError(Exception):\n    pass\n", encoding="utf-8")
     spec = importlib.util.spec_from_file_location("tabnanny", path)
@@ -1359,9 +1357,7 @@ def test_a_user_module_named_like_python_s_own_never_names_a_crash(tmp_path, mon
     assert reports.crash_type("QuasarLedgerError", known) == reports.UNKNOWN_TYPE
     assert reports.crash_type("tabnanny.QuasarLedgerError", known) == reports.UNKNOWN_TYPE
     assert {"JSONDecodeError", "ReadTimeout", "ValueError"} <= known
-    import json as stdlib_json
-
-    assert reports._trusted(stdlib_json, reports._trusted_dirs())
+    assert reports._trusted(json, reports._trusted_dirs())
     assert not reports._trusted(module, reports._trusted_dirs())
 
 
@@ -1369,7 +1365,6 @@ def test_a_library_reached_through_a_link_is_still_python_s_own(tmp_path, monkey
     """Homebrew's Python names its library through a link and loads modules from the folder
     behind it, so every crash of Python's own was reported as UnknownError."""
     import sysconfig
-    import types
 
     (tmp_path / "Cellar" / "lib").mkdir(parents=True)
     link = tmp_path / "opt"
@@ -1494,9 +1489,11 @@ def test_the_terminal_prints_the_report_and_sends_it_only_after_a_typed_send(min
 
 def test_the_terminal_shows_the_feedback_note_only_with_feedback(minni, typed):
     reports.set_allowed(True)
+    _with_lines()  # an empty report is never shown
     typed["answers"] += ["d"]
     console = _console()
     reports.offer(console, feedback="")
+    assert "exactly as it would be sent to minniai.com" in console.file.getvalue()
     assert "Your feedback is sent as you typed it" not in console.file.getvalue()
 
 
@@ -1769,14 +1766,21 @@ def test_reports_not_available_yet_on_the_token_route_says_so(minni):
     assert outcome.text == reports.NOT_YET and minni.paths() == ["POST /api/v1/reports/token"]
 
 
+def _files() -> set:
+    """Every file in MinniCode's home but its event log."""
+    home = user_home_dir()
+    return {p for p in home.rglob("*") if p.is_file() and p.parent != home / "logs"}
+
+
 def test_no_answer_sends_nothing_keeps_nothing_and_does_not_try_again(minni):
     reports.set_allowed(True)
     account._store().put(reports.TOKEN_KEY, TOKEN)
     minni.answers += [(0, httpx.ConnectError("no route"))]
+    before = _files()
     outcome = reports.send(reports.body(_report()))
     assert outcome.text == reports.OFFLINE and len(minni.seen) == 1
     assert not (user_home_dir() / "reports").exists()
-    assert not list(user_home_dir().glob("*unsent*"))
+    assert _files() == before
 
 
 def test_the_event_log_records_a_send_without_its_content(minni):
@@ -2087,6 +2091,3 @@ def test_the_list_shows_each_whole_id_and_where_to_quote_it(minni, monkeypatch):
     settings._my_reports(types.SimpleNamespace(console=_console()), choose)
     title, intro, rows = seen[0]
     assert reports.LIST_NOTE in intro and rows[0][1].startswith(RID)
-
-
-# --- what only Desktop's engine knows ---------------------------------------------------------

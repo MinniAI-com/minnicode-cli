@@ -322,7 +322,7 @@ def _case_test_the_terminal_prints_the_key_status_and_asks_for_the_paste_as_befo
     assert got == fk.of(provider, "8888") and choose.seen == []  # no window, no pop-up
     out = console.file.getvalue()
     assert f"An {NAME[provider]} key is saved, ending 7777" in out
-    assert "key-saved-before" not in out
+    assert fk.of(provider, "7777")[:24] not in out
 
 
 def test_the_terminal_prints_the_key_status_and_asks_for_the_paste_as_before(user_cfg, in_terminal):
@@ -360,7 +360,8 @@ def _case_test_desktop_shows_the_key_status_in_a_pop_up_and_close_reports_nothin
     assert onboarding.key_status(console, provider, choose, scripted([]), no_call) is None
     window = choose.seen[0]
     assert window["popup"] is True and window["title"] == f"{NAME[provider]} key"
-    assert "ending 7777" in window["text"] and "key-saved-before" not in window["text"]
+    assert "ending 7777" in window["text"]
+    assert fk.of(provider, "7777")[:24] not in window["text"]
     assert window["rows"] == [onboarding._REPLACE, onboarding._CHECK, onboarding._QUIT]
     assert console.sent == []
     assert "ending 7777" in console.file.getvalue()  # the line stays in Settings
@@ -431,7 +432,7 @@ def _case_test_checking_the_saved_key_asks_its_provider_once(provider, user_cfg,
     assert got == fk.of(provider, "7777") and checked == [fk.of(provider, "7777")]
     assert [m["outcome"] for m in console.sent] == ["unchanged"]
     assert "accepted" in console.sent[0]["text"]
-    assert "key-saved-before" not in console.sent[0]["text"]
+    assert fk.of(provider, "7777")[:24] not in console.sent[0]["text"]
 
 
 def test_checking_the_saved_key_asks_its_provider_once(user_cfg, in_app):

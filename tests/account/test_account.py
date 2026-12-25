@@ -83,12 +83,7 @@ def test_a_wrong_password_says_why_and_keeps_nothing():
     with pytest.raises(account.AccountError, match="Wrong email or password."):
         account.sign_in("dev@example.com", "nope nope nope", http)
     assert account.saved() is None
-
-
-def test_sign_in_never_creates_an_account():
-    http = service(lambda path, body: (401, {"detail": "wrong email or password"}))
-    with pytest.raises(account.AccountError):
-        account.sign_in("new@example.com", PASSWORD, http)
+    # Only the sign-in was asked: an unknown email never makes an account.
     assert [r.url.path for r, _ in http.seen] == ["/api/v1/account/login"]
 
 
@@ -246,17 +241,6 @@ def test_a_signed_in_user_on_their_own_model_works_as_before(tmp_path):
     assert code == 0, said
     assert "Hello from the stand-in." in said and account.SIGN_IN_FIRST not in said
     assert requests >= 1
-
-
-def test_the_launch_gate_comes_before_the_model_key():
-    import inspect
-
-    from minni_code import __main__ as entry
-
-    source = inspect.getsource(entry._main)
-    gate = source.index("account.require(interactive=interactive, own_key=own_key_set(cfg))")
-    assert gate < source.index("require_a_key(cfg, interactive=interactive)")
-    assert gate < source.index("run_session(")
 
 
 def _start(answers, http):

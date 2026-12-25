@@ -21,7 +21,6 @@ from tests.cases import each_case
 
 SECRET = "sk-live-" + "q" * 32
 HEADER_SECRET = "ghp_" + "Z" * 36
-INPUT_FILLED = "do-not-show-this-value"
 # Python 3.10 has no tomllib: Codex's file is skipped there, with a note, and each test that
 # has one checks that.
 READS_CODEX = external._has_toml()
@@ -120,7 +119,10 @@ def _every_tool():
         {
             "theme": "dark",
             "mcpServers": {
-                "gem": {"httpUrl": "https://gem.example.com/mcp", "headers": {"X-Key": SECRET}},
+                "gem": {
+                    "httpUrl": "https://gem.example.com/mcp",
+                    "headers": {"X-Key": HEADER_SECRET},
+                },
                 "gem-sse": {"url": "https://gem.example.com/sse"},
                 "gem-cmd": {"command": "gem-mcp", "env": {"GEM_KEY": "$GEM_KEY"}},
             },
@@ -408,7 +410,6 @@ def test_import_from_vscode_makes_its_inputs_keys_to_fill(tmp_path):
     assert name == "vs"
     assert entry["env"] == {"VS_TOKEN": "${VS_TOKEN}", "HOME_DIR": "${HOME}"}
     assert names == ["HOME", "VS_TOKEN"]
-    assert INPUT_FILLED not in json.dumps(entry)
 
 
 def test_import_from_codex_and_windsurf_keeps_variable_names(tmp_path):
@@ -465,7 +466,8 @@ def test_a_fleet_or_run_child_reads_no_other_tool(tmp_path, monkeypatch):
 
 def test_minnicode_never_writes_another_tool_s_file(tmp_path, monkeypatch):
     _every_tool()
-    before = {p: p.read_bytes() for p in _home().rglob("*") if p.is_file() and "appdata" in str(p)}
+    before = {p: p.read_bytes() for p in _home().rglob("*") if p.is_file()}
+    assert len(before) >= 8  # every tool's own file
     answers = ["desk", "y"]
     monkeypatch.setattr("minni_code.safety.ask", lambda console, prompt: answers.pop(0))
     state, _ = _state(tmp_path)

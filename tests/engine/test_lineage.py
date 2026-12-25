@@ -167,9 +167,6 @@ def test_a_git_failure_gives_none_and_never_raises(tmp_path, monkeypatch):
     assert lineage.last_commit(str(tmp_path)) is None
 
 
-# ---- minnicode serve ---------------------------------------------------------------------------
-
-
 # ---- broken saved lineages, odd numbers, git outside the lock ------------------------------------
 
 BAD_LINEAGES = [

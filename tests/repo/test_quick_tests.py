@@ -2,9 +2,11 @@
 long): which test files a change picks."""
 
 import importlib.util
+import os
 import pathlib
 import re
 import subprocess
+import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("quick_tests", ROOT / "scripts" / "quick_tests.py")
@@ -54,7 +56,7 @@ def test_a_module_path_names_its_module():
     assert quick.module_of("scripts/quick_tests.py") is None
 
 
-def test_a_change_inside_a_function_names_that_function_only(tmp_path):
+def test_a_change_inside_a_function_names_that_function_only():
     source = (
         '"""Doc."""\n\nX = 1\n\n\ndef a():\n    return 1\n\n\n'
         "class B:\n    def c(self):\n        return 2\n"
@@ -102,3 +104,19 @@ def test_no_origin_main_is_one_sentence_and_not_a_traceback(monkeypatch, capsys)
     monkeypatch.setattr(quick, "_git", no_such_ref)
     assert quick.main([]) == 2
     assert "git fetch origin" in capsys.readouterr().err
+
+
+def test_quick_tests_prints_what_a_cp1252_console_cannot():
+    code = (
+        "import sys; sys.argv=['q']; sys.path.insert(0, r'%s');"
+        "import importlib.util as u;"
+        "s=u.spec_from_file_location('q', r'%s'); m=u.module_from_spec(s); s.loader.exec_module(m);"
+        "m.pick = lambda files, point='': ([], ['none']);"
+        "m.changed = lambda base: [];"
+        "m._git = lambda *a: ['HEAD'];"
+        "sys.exit(m.main(['--list']) or print('\u2192 \u2014'))"
+    ) % (ROOT, ROOT / "scripts" / "quick_tests.py")
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, env=env, cwd=ROOT)
+    assert done.returncode == 0, done.stderr.decode("utf-8", "replace")[-500:]
+    assert "→".encode("utf-8") in done.stdout

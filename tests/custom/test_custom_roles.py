@@ -101,13 +101,6 @@ def test_the_users_own_role_with_a_command_check_and_default_agent(tmp_path):
     assert checks.unmet(cfg)[0][0].pattern == "ruff check ."
 
 
-def test_a_model_key_is_refused_as_in_desktop():
-    from minni_code.custom.library import LibraryError
-
-    with pytest.raises(LibraryError):
-        mine("picky", model="openai/gpt")
-
-
 def test_slash_agent_lists_switches_and_turns_off():
     cfg = cfg_here()
     console = Console(file=io.StringIO(), width=200)

@@ -124,6 +124,8 @@ def test_a_projects_own_agents_md_is_never_copied(tmp_path, monkeypatch):
     root = _project(tmp_path)
     (root / "AGENTS.md").write_text("# Theirs\n- run make\n", encoding="utf-8")
     cfg = _load(root, monkeypatch)
+    assert project.copy_due(str(root), cfg.memory_root) == ""  # so nobody is asked
+    assert project.copy_home(str(root), cfg.memory_root) == ""
     assert not os.path.exists(os.path.join(cfg.memory_root, "MINNI.md"))
     assert "run make" in memory.load_system_prompt(cfg)  # still read, read only
 

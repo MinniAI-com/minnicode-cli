@@ -31,10 +31,6 @@ def _console(answers):
     console.input = lambda prompt="", **k: (buf.write(str(prompt)), next(it))[1]
     return console, buf
 
-    # A program that runs whatever it is given: the exact command only.
-    # A path as the first word, or quoting in the words that would make the rule.
-    # Extra spacing is kept, so the rule is a prefix of what actually ran.
-
 
 def _case_test_suggest_rule(command, rule):
     assert suggest_rule(command) == rule

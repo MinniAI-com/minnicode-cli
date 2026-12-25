@@ -1,4 +1,3 @@
-# ruff: noqa: F811
 """The Tools tab's import card:
 the list message carries, per server found in another AI tool, the exact entry Import writes (values
 as ${NAME}), the variables it needs with yes or no for whether each is set now, and a digest;
@@ -204,6 +203,3 @@ def test_a_name_minnicode_already_has_is_refused(tmp_path):
     assert not import_from_card(state, "cursor", "pg", "", digest)
     assert "already" in buf.getvalue()
     assert _saved()["pg"] == {"command": "mine"}
-
-
-# -- through minnicode serve ---------------------------------------------------------------

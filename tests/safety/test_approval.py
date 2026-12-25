@@ -8,7 +8,7 @@ from prompt_toolkit.output import DummyOutput
 from rich.console import Console
 
 from minni_code.cli.input import InputReader, set_active_reader
-from minni_code.safety import PROMPT, AutoApprove, SessionQuit, confirm_action
+from minni_code.safety import AutoApprove, SessionQuit, confirm_action
 from tests.cases import each_case
 
 
@@ -100,7 +100,6 @@ def _case_test_yes_variants_through_the_line_editor(tmp_path, keys):
         set_active_reader(reader)
         pipe.send_text(keys)
         assert confirm_action(console, "write_file", {"path": "x"}, "diff", AutoApprove()) is True
-    assert "Approve?" in PROMPT
 
 
 def test_yes_variants_through_the_line_editor(tmp_path):

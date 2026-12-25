@@ -10,8 +10,9 @@ from rich.console import Console
 from minni_code.core import interrupt
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
-from minni_code.engine.agent import STEER_PREFIX, STOPPED_NOTE, _run_tool_loop
+from minni_code.engine.agent import STOPPED_NOTE, _run_tool_loop
 from minni_code.llm.client import BackendError
+from minni_code.memory.loader import ALL_REMINDERS
 from minni_code.safety import AutoApprove
 from minni_code.tools import todo
 
@@ -139,11 +140,15 @@ def test_ctrl_c_after_steering_rolls_back_the_whole_turn(tmp_path):
     assert "rolled back to before it" in console.file.getvalue()
 
 
-def test_a_failure_after_a_reminder_rolls_back_the_whole_turn(tmp_path):
+def test_a_failure_after_a_reminder_rolls_back_the_whole_turn(tmp_path, monkeypatch):
+    # Only a message that changed files gets a reminder.
+    monkeypatch.setattr(agent_mod, "_changed_files_this_turn", lambda stats: True)
+    reminded = []
     for i in range(1, 3):
         (tmp_path / f"d{i}").mkdir()
     client = Scripted(
-        [[("list_dir", {"path": "d1"})], [("list_dir", {"path": "d2"})], BackendError("down")]
+        [[("list_dir", {"path": "d1"})], [("list_dir", {"path": "d2"})], BackendError("down")],
+        during={3: lambda: reminded.extend(m for m in messages if m["content"] in ALL_REMINDERS)},
     )
     messages = [*_earlier(), {"role": "user", "content": "look"}]
 
@@ -157,5 +162,5 @@ def test_a_failure_after_a_reminder_rolls_back_the_whole_turn(tmp_path):
         stats={},
     )
 
+    assert reminded  # there was one to roll back
     assert messages == _earlier()
-    assert not any(STEER_PREFIX in str(m.get("content")) for m in messages)

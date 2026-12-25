@@ -5,7 +5,6 @@ from types import SimpleNamespace
 
 from rich.console import Console
 
-from minni_code.cli import commands
 from minni_code.cli.commands import HELP, handle_command
 from minni_code.cli.input import COMMAND_HINTS, SLASH_COMMANDS
 from minni_code.install import selfmanage
@@ -62,4 +61,3 @@ def test_a_failed_update_does_not_end_the_session(monkeypatch):
 def test_update_is_listed_everywhere_a_command_is():
     assert "/update" in SLASH_COMMANDS and "/update" in COMMAND_HINTS
     assert "\n  /update" in HELP
-    assert hasattr(commands, "_update")

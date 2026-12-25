@@ -9,16 +9,17 @@ from minni_code.tools.fs import ToolError
 def test_refuses_with_no_origin_at_all(repo):
     git.git_checkout_branch(str(repo), "feature/x")
 
-    assert "REFUSED" in github.preview_pr_create(str(repo), "title")
-    with pytest.raises(ToolError):
+    assert "no 'origin' remote" in github.preview_pr_create(str(repo), "title")
+    with pytest.raises(ToolError, match="no 'origin' remote"):
         github.pr_create(str(repo), "title")
 
 
 def test_refuses_on_main(repo, bare_remote):
     subprocess.run(["git", "remote", "add", "origin", str(bare_remote)], cwd=repo, check=True)
 
-    assert "REFUSED" in github.preview_pr_create(str(repo), "title")
-    with pytest.raises(ToolError):
+    # main was never pushed either: only this reason shows the branch itself is refused.
+    assert "nothing to open a PR from" in github.preview_pr_create(str(repo), "title")
+    with pytest.raises(ToolError, match="nothing to open a PR from"):
         github.pr_create(str(repo), "title")
 
 

@@ -289,6 +289,8 @@ def test_fetch_url_end_to_end_uses_the_pinned_transport(monkeypatch):
 
     assert "ok /next" in out
     assert out.startswith("https://example.test/start (text/plain, HTTP 200)")
+    assert web.UNTRUSTED_HEADER.format(url="https://example.test/start") + "ok /next" in out
+    assert out.endswith(web.UNTRUSTED_FOOTER)
     assert [str(r.url) for r in seen] == [f"https://{PUBLIC}/start", f"https://{PUBLIC}/next"]
     assert all(r.extensions["sni_hostname"] == "example.test" for r in seen)
     assert seen[0].headers["user-agent"].startswith("MinniCode/")

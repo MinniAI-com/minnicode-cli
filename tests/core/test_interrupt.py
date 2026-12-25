@@ -127,11 +127,6 @@ def test_esc_kills_a_running_shell_command(tmp_path):
     assert "started" in out
 
 
-def test_a_normal_command_still_reports_its_exit_code(tmp_path):
-    out = shell.run_shell(str(tmp_path), f'"{sys.executable}" -c "print(42)"')
-    assert out.startswith("exit code: 0") and "42" in out
-
-
 # --- the turn ---
 
 

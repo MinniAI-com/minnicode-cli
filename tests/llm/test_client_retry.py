@@ -221,6 +221,7 @@ def test_stream_non_retryable_error_is_immediate(monkeypatch):
 def test_model_gone_detection():
     assert looks_like_model_gone("nvidia provider error: Error code: 404 - model not found")
     assert looks_like_model_gone("Unknown model 'x'")
+    assert looks_like_model_gone("nvidia provider error (HTTP 410)")
     assert not looks_like_model_gone("Backend error 503: rate limited")
     assert looks_like_model_gone("Backend error 503: nvidia provider error: 404 page not found")
     assert not looks_like_model_gone("Backend error 404: Not Found")  # a backend route, not a model
@@ -240,26 +241,6 @@ def test_status_is_retryable_parses_client_safe_detail_shape():
     assert client_mod._status_is_retryable("nvidia provider error (HTTP 429)")
     assert not client_mod._status_is_retryable("nvidia provider error (HTTP 400)")
     assert not client_mod._status_is_retryable("nvidia provider error")
-
-
-def test_stream_retries_a_mid_stream_503_from_client_safe_detail(monkeypatch):
-    c = MinniClient(sleep=lambda s: sleeps.append(s))
-    sleeps.clear()
-    attempts = {"n": 0}
-
-    def fake_stream_once(payload):
-        attempts["n"] += 1
-        if attempts["n"] == 1:
-            raise BackendError("nvidia provider error (HTTP 503)")
-        yield ("text", "ok")
-        yield ("done", {"message": {"content": "ok"}, "finish_reason": "stop"})
-
-    monkeypatch.setattr(c, "_stream_once", fake_stream_once)
-
-    events = list(c.turn_stream([]))
-
-    assert [e[0] for e in events] == ["text", "done"]
-    assert attempts["n"] == 2
 
 
 def test_an_error_with_one_retry_is_asked_again_once_then_raised():

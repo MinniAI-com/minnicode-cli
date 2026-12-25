@@ -1,4 +1,3 @@
-# ruff: noqa: F811
 """What the VS Code extension's editor context adds to a message."""
 
 from minni_code.engine import editor_context as ec

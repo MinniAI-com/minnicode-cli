@@ -1,4 +1,3 @@
-# ruff: noqa: F811
 """Before a turn that changed files ends, the editor's errors in them get one fix-up round."""
 
 import pytest
@@ -13,16 +12,7 @@ WARNING = {"path": "a.txt", "line": 3, "severity": "warning", "message": "unused
 def _no_not_verified_question(monkeypatch):
     """These tests script every model reply of a turn; the "not verified" question
     (tests/engine/test_kimiracers_loop.py) would take one more."""
-    from minni_code.engine import agent as _agent
-
-    monkeypatch.setattr(_agent, "_unverified_due", lambda stats, reply: False)
-
-
-@pytest.fixture(autouse=True)
-def _no_check_left_over():
-    agent.PROBLEMS_CHECK = None
-    yield
-    agent.PROBLEMS_CHECK = None
+    monkeypatch.setattr(agent, "_unverified_due", lambda stats, reply: False)
 
 
 def test_errors_make_one_message_and_warnings_alone_none():

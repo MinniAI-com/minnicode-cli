@@ -5,8 +5,8 @@ in a picture. Also: the bare word "issue" loaded GitHub's tool list, and each ne
 the files of the turn before in a small conversation."""
 
 # The KimiRacers walk's tests are split by what each one protects; the rest:
-#  tests/custom/test_kimiracers_walk.py, tests/mcp/test_kimiracers_walk.py,
-#  tests/memory/test_kimiracers_walk.py, tests/tools/test_kimiracers_walk.py
+#  tests/mcp/test_kimiracers_walk.py, tests/memory/test_kimiracers_walk.py,
+#  tests/tools/test_kimiracers_walk.py
 
 import io
 import json
@@ -214,7 +214,7 @@ def test_a_turn_with_no_edit_is_not_asked_to_look(tmp_path):
 
 def test_a_small_conversation_keeps_its_files_between_turns():
     assert agent._turn_end_evicts({"context_tokens": 35_000}) is False
-    assert agent._turn_end_evicts({"context_tokens": agent.TURN_EVICT_OVER}) is True
+    assert agent._turn_end_evicts({"context_tokens": 40_000}) is True
     assert agent._turn_end_evicts({"context_tokens": 0}) is True  # unknown size: as before
     assert agent._turn_end_evicts(None) is True
 
@@ -257,6 +257,7 @@ def test_look_refuses_what_is_not_a_picture_or_not_allowed(tmp_path):
         [
             ({"path": "notes.txt"}, "not a picture"),
             ({"path": "missing.png"}, "is not a file"),
+            ({"path": ".env.png"}, "secrets file"),
             ({}, "needs a pid"),
         ],
     )

@@ -9,6 +9,7 @@ from minni_code import memory
 from minni_code.cli.commands import SessionState, handle_command
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
+from minni_code.memory import memorydir
 from minni_code.safety import AutoApprove
 
 
@@ -113,6 +114,7 @@ def test_remember_local_writes_local_file_not_project_file(repo):
     local_text = (repo / "MINNI.local.md").read_text(encoding="utf-8")
     assert "## Notes" in local_text and "- this box uses a proxy on 8080" in local_text
     assert not (repo / "MINNI.md").exists()
+    assert memorydir.list_memories(str(repo)) == []
     assert "this box uses a proxy on 8080" in state.messages[0]["content"]
 
     exclude = (repo / ".git" / "info" / "exclude").read_text(encoding="utf-8")
@@ -132,17 +134,18 @@ def test_remember_local_never_enforced(repo):
 # --- /memory shows the local file too ---
 
 
-def test_show_memory_includes_local_file(repo, capsys=None):
+def test_show_memory_includes_local_file(repo):
     cfg = _cfg(repo)
     state = _state(cfg)
-    handle_command("/remember plain note", state)
+    handle_command("/remember gotcha tabs only", state)
     handle_command("/remember local machine note", state)
+    said = len(state.console.file.getvalue())
 
     handle_command("/memory", state)
 
-    out = state.console.file.getvalue()
-    assert "MINNI.md" in out and "MINNI.local.md" in out
-    assert "machine note" in out
+    out = state.console.file.getvalue()[said:]
+    assert "tabs only" in out
+    assert "MINNI.local.md" in out and "machine note" in out
 
 
 # --- /status shows both files' presence and line counts ---
@@ -251,7 +254,7 @@ def test_nested_memory_not_attached_on_tool_failure(tmp_path):
     assert loaded == set()
 
 
-def test_nested_memory_touched_path_outside_root_attaches_nothing(tmp_path):
+def test_nested_memory_touching_the_root_itself_attaches_nothing(tmp_path):
     (tmp_path / "MINNI.md").write_text("# root\n")
     (tmp_path / "x.py").write_text("pass\n")
     cfg = _cfg(tmp_path)

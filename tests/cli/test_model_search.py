@@ -379,12 +379,11 @@ def test_the_client_lists_claude_and_the_local_model_beside_both_catalogs(monkey
     client = direct.DirectClient.__new__(direct.DirectClient)
     client._http = _http()
     client._anthropic_api_key, client.anthropic_saved = "", False
-    client._local = plan.Local(port=11434, model="qwen3") if hasattr(plan, "Local") else None
+    client._local = plan.Local(port=11434, model="qwen3")
     rows = client.every_model()
     providers_seen = {r[0] for r in rows}
     assert {"nvidia", "openrouter", "claude"} <= providers_seen
-    if client._local is not None:
-        assert ("local", "qwen3", "", None, None) in rows
+    assert ("local", "qwen3", "", None, None) in rows
 
 
 def test_list_models_keeps_the_free_filter_for_its_own_callers():

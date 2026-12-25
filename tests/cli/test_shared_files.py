@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from minni_code.cli import settings
 from minni_code.core import filelock
 from minni_code.llm import plan, requests_today
 
@@ -142,7 +141,6 @@ def test_a_lock_that_cannot_be_taken_is_skipped_not_fatal(tmp_path, capsys):
     assert filelock._try_lock(holder)
     try:
         ran = []
-        result = {}
 
         def attempt():
             with filelock.locked(target, timeout=0.2):
@@ -151,13 +149,11 @@ def test_a_lock_that_cannot_be_taken_is_skipped_not_fatal(tmp_path, capsys):
         thread = threading.Thread(target=attempt)
         thread.start()
         thread.join(5)
-        result["ran"] = ran
     finally:
         filelock._unlock(holder)
         holder.close()
-    assert result["ran"] == [1]
+    assert ran == [1]
     assert "could not lock" in capsys.readouterr().err
-    assert settings.save_user_settings  # imported so a rename here is caught
 
 
 def test_requests_made_in_the_same_clock_tick_all_count(tmp_path):

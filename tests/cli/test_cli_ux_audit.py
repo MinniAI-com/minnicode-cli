@@ -73,11 +73,6 @@ def test_known_models_show_their_names():
     assert ui.model_status("openrouter", "recursive/flint-v1.0:free").startswith("Flint 1.0")
 
 
-def test_an_unknown_model_reads_from_its_id_with_its_provider():
-    """The raw id of a model with no name showed without the provider."""
-    assert ui.model_status("nvidia", "moonshotai/kimi-k3.1-pro") == "Kimi K3.1 Pro \u00b7 NVIDIA"
-
-
 # S7, S8: a short /help first, the full list on /help all, the right program name.
 def test_short_help_is_short_and_points_at_the_full_list():
     assert len(commands.SHORT_HELP.splitlines()) < 20

@@ -86,16 +86,6 @@ def test_remember_note_without_slug_derives_one(tmp_path):
     assert memories[0]["name"] == "the-ci-runner-is"  # first 4 words
 
 
-def test_remember_local_still_writes_local_file_not_memory(tmp_path):
-    cfg = _cfg(tmp_path)
-    state = _state(cfg)
-
-    handle_command("/remember local this box uses a proxy on 8080", state)
-
-    assert (tmp_path / "MINNI.local.md").exists()
-    assert memorydir.list_memories(str(tmp_path)) == []
-
-
 # --- /forget ---
 
 

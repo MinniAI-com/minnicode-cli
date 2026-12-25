@@ -557,13 +557,6 @@ def test_a_rollback_runs_the_pinned_installer_and_says_how_to_return(at_0_9):
     assert any("minnicode update" in line for line in out)
 
 
-def test_a_rollback_to_the_oldest_offered_release_goes_ahead(at_0_9):
-    out, run = [], Runs()
-    code = selfmanage.update(kind="uv", http=_routes(), run=run, out=out.append, version="0.8.4")
-    assert code == 0 and run.cmds == [["sh", "-c", selfmanage.install_line(False, "0.8.4")]]
-    assert not any("has no update command" in line for line in out)
-
-
 def _case_test_a_version_that_is_not_digits_and_dots_never_runs_anything(at_0_9, bad):
     run, out, seen = Runs(), [], []
     code = selfmanage.update(kind="uv", http=_routes(seen), run=run, out=out.append, version=bad)
@@ -766,6 +759,8 @@ def test_an_exe_update_downloads_checks_swaps_and_never_starts_powershell(tmp_pa
     # The exe and its checksum come from the release the version route named, by version.
     assert f"/install/minnicode/v/{NEWER}/MinniCode.exe" in service.seen
     assert f"/install/minnicode/v/{NEWER}/MinniCode.exe.sha256" in service.seen
+    assert not (tmp_path / selfmanage.ROLLBACK_NAME).exists()
+    assert selfmanage.ROLLBACK_NAME in selfmanage.INSTALLED_FILES  # uninstall removes it
     selfmanage.cleanup_old_exe(exe)
     assert not (tmp_path / "MinniCode.exe.old").exists()
 
@@ -898,14 +893,6 @@ def test_a_rollback_works_even_after_the_new_exe_deleted_the_set_aside_one(tmp_p
     assert code == 1
     assert exe.read_bytes() == b"OLD-EXE"
     assert sorted(p.name for p in tmp_path.iterdir()) == ["MinniCode.exe"]
-
-
-def test_a_good_update_leaves_no_rollback_copy_behind(tmp_path):
-    exe = _installed(tmp_path)
-    code, _ = _exe_update(exe, Service(), lambda p: NEWER)
-    assert code == 0
-    assert not (tmp_path / selfmanage.ROLLBACK_NAME).exists()
-    assert selfmanage.ROLLBACK_NAME in selfmanage.INSTALLED_FILES  # uninstall removes it
 
 
 def test_each_update_outcome_is_recorded_in_the_local_event_log(tmp_path):

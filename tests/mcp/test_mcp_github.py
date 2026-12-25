@@ -113,8 +113,6 @@ def test_mcp_add_without_any_sign_in_says_how_to_get_one(tmp_path, monkeypatch):
     handle_command("/mcp add github", state)
     out = buf.getvalue()
     assert "gh auth login" in out and "/mcp login github" in out
-    handle_command("/mcp add jira", state)
-    assert "MinniCode doesn't know a server called jira" in buf.getvalue()
 
 
 def test_mcp_login_and_logout_github_save_and_delete_a_pasted_token(tmp_path, monkeypatch):

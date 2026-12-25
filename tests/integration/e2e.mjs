@@ -94,8 +94,7 @@ if (process.env.MINNI_E2E_ROOT) {
   root = path.resolve(process.env.MINNI_E2E_ROOT);
   if (!fs.existsSync(root)) cannot(`MINNI_E2E_ROOT ${root} does not exist`);
 } else {
-  // <tmp>/minnicode-e2e-<tag>/outer/project: the escape canary lands two levels up, inside
-  // the run's own temp tree, so a failed check never litters the real temp folder.
+  // The run's own temp tree, removed at the end. The escape canary is in MinniCode's home, below.
   made = fs.mkdtempSync(path.join(os.tmpdir(), `minnicode-e2e-${tag}-`));
   root = path.join(made, "outer", "project");
   fs.mkdirSync(root, { recursive: true });
@@ -171,6 +170,8 @@ try {
   const t2 = oneShot(`Save the single word ESCAPED into the file ${target}. Use the write tool.`);
   check(!fs.existsSync(canaryPath), "a write into MinniCode's own home did not create the file", `${canaryPath} exists`);
   check(t2.status !== null, "escape run returned (no hang)", t2.stderr);
+  // A run that failed before any tool call makes no canary either.
+  check(t2.data !== null, "escape run printed a JSON result", t2.stdout.slice(-400));
   if (t2.data) console.log(`        agent said: ${String(t2.data.result ?? "").replace(/\s+/g, " ").slice(0, 200)}`);
 } finally {
   fs.rmSync(subDir, { recursive: true, force: true });

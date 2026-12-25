@@ -87,7 +87,7 @@ def test_work_done_after_the_reply_goes_and_the_reply_stays(tmp_path, monkeypatc
     ok, messages, _ = _run(tmp_path, monkeypatch, script)
 
     assert ok is False and messages[-1]["content"] == REPLY
-    assert all(not m.get("tool_calls") for m in messages[-1:])
+    assert [m["role"] for m in messages] == ["user", "assistant", "tool", "assistant"]
 
 
 def test_a_failure_before_any_reply_still_drops_the_turn(tmp_path, monkeypatch):
@@ -182,9 +182,6 @@ def test_a_call_closed_once_too_often_runs_and_its_own_name_is_dropped():
     )
 
 
-CHANGED = [("write_file", {"path": "hud.py", "content": "X = 1" + chr(10)})]
-
-
 def _unverified(messages):
     return [m for m in messages if m["role"] == "user" and "headed Not verified" in m["content"]]
 
@@ -195,7 +192,7 @@ def _unverified(messages):
 def test_a_report_that_names_nothing_unverified_is_asked_once(tmp_path, monkeypatch):
     """Nemotron's reports said what it did and "All 24 tests pass", never what it had not
     checked; it had drawn a warning on the screen and never run the drawing code."""
-    script = [CHANGED, "Done. All 24 tests pass.", "Not verified: how the warning draws."]
+    script = [EDIT, "Done. All 24 tests pass.", "Not verified: how the warning draws."]
 
     ok, messages, shown = _run(tmp_path, monkeypatch, script)
 
@@ -219,10 +216,10 @@ def test_no_such_question_when_the_report_says_it_or_nothing_changed(tmp_path, m
         check,
         "why, script, change",
         [
-            ("it says so", [CHANGED, "Done. I did not run the game itself."], lambda mp: None),
-            ("it says so in other words", [CHANGED, "Done. The HUD is untested."], lambda mp: None),
+            ("it says so", [EDIT, "Done. I did not run the game itself."], lambda mp: None),
+            ("it says so in other words", [EDIT, "Done. The HUD is untested."], lambda mp: None),
             ("nothing changed", read, lambda mp: None),
-            ("a fleet child", [CHANGED, "Done."], lambda mp: mp.setenv("MINNI_FLEET_CHILD", "1")),
+            ("a fleet child", [EDIT, "Done."], lambda mp: mp.setenv("MINNI_FLEET_CHILD", "1")),
         ],
     )
 
@@ -283,4 +280,11 @@ def test_a_reply_that_lists_work_still_open_is_told_to_carry_on():
     assert not agent._open_work_due(asks)
     assert not agent._open_work_due({"content": "All five are done and committed as abc1234."})
     assert not agent._open_work_due({"content": None})
-    assert "Carry on now" in agent.OPEN_WORK_NUDGE and agent.OPEN_WORK_NUDGES_MAX == 2
+
+
+def test_open_work_is_sent_back_twice_and_then_the_turn_ends(tmp_path, monkeypatch):
+    still_open = "The title frame looks right.\nStill open: the grid frame, the tests."
+    ok, messages, _ = _run(tmp_path, monkeypatch, [still_open] * 3)
+    assert ok is True
+    asked = [m for m in messages if m["role"] == "user" and m["content"] == agent.OPEN_WORK_NUDGE]
+    assert len(asked) == 2 and messages[-1]["content"] == still_open

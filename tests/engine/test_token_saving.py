@@ -89,9 +89,27 @@ def test_a_result_no_longer_in_the_conversation_runs_the_read_again(tmp_path, mo
     assert "alpha" in again
 
 
-def test_a_new_message_starts_with_no_reads_kept():
-    stats = {"reads_this_turn": {("list_dir", "{}"): ("c1", "x")}}
-    messages = [{"role": "tool", "tool_call_id": "c1", "content": "x"}]
-    assert agent._same_read(stats, messages, ("list_dir", "{}"))
-    stats["reads_this_turn"] = {}  # what run_turn sets at each message's start
-    assert not agent._same_read(stats, messages, ("list_dir", "{}"))
+class _ListsOnce:
+    """Every message: list the folder, then reply."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def turn_stream(self, messages, tools=None, **kw):
+        self.calls += 1
+        call = {"id": f"c{self.calls}", "type": "function"}
+        call["function"] = {"name": "list_dir", "arguments": '{"path": "."}'}
+        calls = [call] if self.calls % 2 else None
+        message = {"role": "assistant", "content": None if calls else "ok", "tool_calls": calls}
+        finish = "tool_calls" if calls else "stop"
+        yield ("done", {"message": message, "finish_reason": finish, "usage": None})
+
+
+def test_a_new_message_starts_with_no_reads_kept(tmp_path, monkeypatch):
+    cfg = _session(tmp_path, monkeypatch)
+    client, messages, stats = _ListsOnce(), [{"role": "system", "content": "s"}], {}
+    for text in ("what is here?", "and now?"):
+        console = Console(file=io.StringIO())
+        agent.run_turn(console, cfg, client, AutoApprove(), messages, {}, text, stats=stats)
+    first, second = [m["content"] for m in messages if m["role"] == "tool"]
+    assert "a.txt" in first and second == first

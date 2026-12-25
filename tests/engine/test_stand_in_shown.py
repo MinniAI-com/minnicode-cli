@@ -60,6 +60,7 @@ def test_his_walk_kimi_busy_shows_on_the_status_line_and_the_model_is_told(tmp_p
     assert agent.standing_in_label(cfg) == "Kimi K3.1 Pro busy"
     line = ui.status_bar_text("nvidia", NEMOTRON, standing=agent.standing_in_label(cfg))
     assert "Nemotron 3 Ultra · NVIDIA (Kimi K3.1 Pro busy)" in _text(line)
+    assert "(" not in _text(ui.status_bar_text("nvidia", NEMOTRON))  # nobody stands in
 
     second = _turn(cfg, nemotron, messages, "hello")
     assert "answered by" not in second  # the grey note stays once a session
@@ -84,12 +85,6 @@ def test_a_switch_ends_the_stand_in(tmp_path):
     _turn(cfg, _Answers(NEMOTRON), [{"role": "system", "content": "s"}], "hello")
     cfg.model = "minimaxai/minimax-m3"
     assert agent.standing_in_label(cfg) == "" and agent._stand_in_note(cfg) == ""
-
-
-def test_the_status_line_names_the_chosen_model_beside_the_one_answering():
-    line = ui.status_bar_text("nvidia", NEMOTRON, standing="Kimi K3.1 Pro busy")
-    assert "Nemotron 3 Ultra · NVIDIA (Kimi K3.1 Pro busy)" in _text(line)
-    assert "(" not in _text(ui.status_bar_text("nvidia", NEMOTRON))
 
 
 def test_the_stand_in_is_told_who_paused_the_chosen_model(tmp_path):

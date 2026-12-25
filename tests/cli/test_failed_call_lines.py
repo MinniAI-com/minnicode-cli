@@ -32,7 +32,7 @@ def test_a_failed_call_is_one_short_line(monkeypatch):
     lines = _lines(console)
     assert len(lines) == 1
     assert "search_files: bad arguments" in lines[0]
-    assert "MinniCode-dev13" not in lines[0]
+    assert "demo" not in lines[0] and "Nothing ran" not in lines[0]
 
 
 def test_the_same_failure_again_counts_up(monkeypatch):

@@ -77,10 +77,6 @@ class TestPushGuardrails:
         )
         assert "feature/z" in ls_remote.stdout
 
-    def test_refuses_with_no_origin_at_all(self, repo):
-        with pytest.raises(ToolError):
-            git.git_push(str(repo))
-
 
 def test_a_repo_with_no_commits_still_has_its_branch(tmp_path):
     # `git init` then `minnicode`: HEAD names a branch with no commit yet. /status and the

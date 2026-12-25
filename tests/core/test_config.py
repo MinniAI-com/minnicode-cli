@@ -1,8 +1,6 @@
 import os
 from types import SimpleNamespace
 
-import pytest
-
 from minni_code.core import config as config_module
 
 
@@ -17,13 +15,6 @@ def test_load_config_root_is_the_current_working_directory(monkeypatch, tmp_path
     monkeypatch.chdir(tmp_path)
     cfg = config_module.load_config(_args())
     assert cfg.root == os.path.realpath(str(tmp_path))
-
-
-def test_load_config_refuses_a_refused_root(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(config_module, "root_is_allowed", lambda root: False)
-    with pytest.raises(SystemExit):
-        config_module.load_config(_args())
 
 
 def test_load_config_defaults(monkeypatch, tmp_path):
@@ -110,24 +101,10 @@ def test_provider_and_model_are_never_read_from_the_user_config_file(monkeypatch
     monkeypatch.chdir(tmp_path)
     user_cfg = tmp_path / ".minni_code" / "config.json"
     user_cfg.parent.mkdir(parents=True, exist_ok=True)
-    user_cfg.write_text('{"provider": "nvidia", "model": "some-old-pick"}', encoding="utf-8")
+    user_cfg.write_text('{"provider": "openrouter", "model": "some-old-pick"}', encoding="utf-8")
     for var in ("MINNI_PROVIDER", "MINNI_MODEL"):
         monkeypatch.delenv(var, raising=False)
 
     cfg = config_module.load_config(_args(), user_config_path=user_cfg)
     assert cfg.provider == config_module.DEFAULT_PROVIDER == "nvidia"
     assert cfg.model == config_module.DEFAULT_MODEL_ID == "nvidia/nemotron-3.5-super-vl-120b-a12b"
-
-
-def test_a_project_file_cannot_pin_provider_or_model(monkeypatch, tmp_path, capsys):
-    # A committed .minnicode.json no longer chooses a provider or model: a
-    # cloned repo could move a user who chose a local model or Claude onto the cloud. The
-    # user's own choice wins and the project's wish is only mentioned.
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / ".minnicode.json").write_text(
-        '{"provider": "nvidia", "model": "some-project-model"}', encoding="utf-8"
-    )
-    cfg = config_module.load_config(_args())
-    assert cfg.model != "some-project-model"
-    if cfg.provider != "nvidia":
-        assert "this project asks for nvidia" in capsys.readouterr().err

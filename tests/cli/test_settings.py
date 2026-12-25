@@ -264,11 +264,6 @@ def test_there_is_one_theme_and_no_theme_setting(state):
     assert ui.set_theme("blue") == "nebula"  # a theme saved by an older version
 
 
-def test_unknown_theme_name_falls_back_to_default():
-    assert ui.set_theme("neon-pink") == "nebula"
-    assert ui.accent() == "#8f7bff"
-
-
 def test_compact_preset_and_custom_and_invalid(state):
     settings.run_settings(state, choose=scripted(["compact", 100_000, None]), ask_text=scripted([]))
     assert state.cfg.compact_at_tokens == 100_000

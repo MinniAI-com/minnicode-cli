@@ -64,15 +64,8 @@ def test_several_reads_in_one_reply_run_side_by_side_and_keep_their_order(tmp_pa
     assert all(f"content {n}" in messages[n]["content"] for n in range(3))
 
 
-def test_a_risky_call_between_reads_keeps_them_in_order(tmp_path, monkeypatch):
+def test_a_risky_call_between_reads_keeps_them_in_order(tmp_path):
     (tmp_path / "a.py").write_text("old", encoding="utf-8")
-    order = []
-    real_read = agent_mod.EXECUTORS["read_file"]
-    monkeypatch.setitem(
-        agent_mod.EXECUTORS,
-        "read_file",
-        lambda root, **kw: order.append("read") or real_read(root, **kw),
-    )
     calls = [
         _call(0, "read_file", {"path": "a.py"}),
         _call(1, "write_file", {"path": "a.py", "content": "new"}),
@@ -127,17 +120,6 @@ def test_counter_fails_open_on_a_bad_file(tmp_path):
 def test_no_key_or_no_limit_means_no_count(tmp_path):
     assert requests_today.RequestCounter(tmp_path, "", 50).snapshot() is None
     assert requests_today.RequestCounter(tmp_path, "k", 0).label() == ""
-
-
-class _Resp:
-    def __init__(self, status, body=None, headers=None):
-        self.status_code = status
-        self._body = body if body is not None else {"message": {}, "finish_reason": "stop"}
-        self.headers = headers or {}
-        self.text = json.dumps(self._body)
-
-    def json(self):
-        return self._body
 
 
 def _hooked(counter, outcomes):

@@ -66,8 +66,6 @@ def test_other_system_package_managers_stay_refused():
     assert shell.app_manager("pip install wingetx") is None
     assert shell.app_manager("echo winget-notes") is None
 
-    # Auto mode (/auto) runs it unasked: it asks only for a PR or a merge.
-
 
 def _case_test_an_app_change_asks_whatever_would_approve_it(auto):
     args = {"command": "winget uninstall Git.Git"}

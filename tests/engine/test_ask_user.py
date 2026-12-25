@@ -5,7 +5,6 @@ approval mode answers it."""
 
 import io
 import json
-from types import SimpleNamespace
 
 import pytest
 from rich.console import Console
@@ -160,15 +159,6 @@ def test_a_one_shot_run_has_nobody_to_ask(reader, monkeypatch):
     assert result == ask_user.NOBODY and menu.asked == []
 
 
-def test_at_most_two_questions_a_turn_and_a_new_turn_asks_again(reader):
-    menu = reader(_Menu("0"))
-    auto = AutoApprove()
-    for _ in range(2):
-        assert _run(auto=auto)[0].startswith("The person chose")
-    third, _ = _run(auto=auto)
-    assert "already asked 2 questions" in third and len(menu.asked) == 2
-
-
 def test_no_approval_mode_answers_a_question(reader):
     menu = reader(_Menu("0"))
     auto = AutoApprove(files=True, shell=True, full_auto=True, auto_mode=True)
@@ -242,4 +232,3 @@ def test_the_tool_description_says_when_not_to_ask():
     fn = next(t["function"] for t in TOOL_SCHEMAS if t["function"]["name"] == "ask_user")
     assert "Never for what you can read" in fn["description"]
     assert fn["parameters"]["required"] == ["question", "options"]
-    assert SimpleNamespace(**fn).name == "ask_user"

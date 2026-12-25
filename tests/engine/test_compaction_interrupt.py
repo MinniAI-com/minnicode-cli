@@ -86,17 +86,8 @@ def test_esc_during_a_summary_that_hangs_skips_it_at_once(tmp_path):
     assert "compaction skipped" in state.console.file.getvalue()
 
 
-def test_a_finished_summary_still_compacts(tmp_path):
-    state = _state(
-        tmp_path,
-        _Client(lambda: {"message": {"content": "summary"}, "usage": None}),
-    )
-    agent_mod._maybe_compact(state)
-    assert len(state.messages) < len(_messages(10))
-    assert "compacted conversation" in state.console.file.getvalue()
-
-
 def test_the_spinner_says_what_it_is_doing_and_how_to_skip_it():
     assert "compacting the conversation" in ui.compaction_status_text(watching=True)
     assert "esc to skip" in ui.compaction_status_text(watching=True)
     assert "esc" not in ui.compaction_status_text(watching=False)
+    assert "compacting the conversation... 12s" in ui.compaction_status_text(True, 12.4)

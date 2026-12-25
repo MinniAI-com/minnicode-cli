@@ -104,7 +104,7 @@ def test_the_key_is_found_in_what_was_pasted(logged):
 def test_two_different_keys_are_not_guessed_between(logged):
     boxes = Boxes(f"{KEY} {KEY[:-1]}Q", None)
     assert add(boxes, onboarding.validate_nvidia_key) is None
-    assert "two" in boxes.shown[2] or "more than one" in boxes.shown[2]
+    assert "more than one NVIDIA key" in boxes.shown[2]
 
 
 def test_openrouter_keys_too(logged):

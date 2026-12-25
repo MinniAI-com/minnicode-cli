@@ -19,7 +19,7 @@ from minni_code.engine import agent as agent_mod
 from minni_code.engine import compaction
 from minni_code.llm.client import BackendError
 from minni_code.safety import AutoApprove, confirm_action
-from minni_code.tools import fs, git, shell
+from minni_code.tools import fs, shell
 from minni_code.tools.fs import MEMORY_DIR_NAME, ToolError
 from tests.cases import each_case
 
@@ -80,9 +80,6 @@ def test_file_tools_refuse_every_alias_form(tmp_path):
         tmp_path=tmp_path,
     )
 
-    # Folder streams in the middle of a path, and a trailing separator (a review of the
-    # inline-python exemption).
-
 
 def _case_test_shell_gate_refuses_every_alias_form(tmp_path, command):
     # A real .minni_code folder inside the project (coincidence, or a hostile
@@ -123,8 +120,6 @@ def test_shell_gate_refuses_every_alias_form(tmp_path):
         ],
         tmp_path=tmp_path,
     )
-
-    # Python escapes after a colon used to read as a stream.
 
 
 def _case_test_shell_gate_keeps_allowing_ordinary_commands(tmp_path, command):
@@ -256,7 +251,7 @@ def test_slash_trust_declined_changes_nothing(tmp_path):
     )
     commands_mod.handle_command("/trust", state)
     assert cfg.test_command is None
-    user = config_module.memory_dir(str(tmp_path)) / "config.json"
+    user = config_module.USER_CONFIG_PATH
     assert "test_command" not in load_file_config(str(tmp_path), user)
 
 
@@ -363,11 +358,6 @@ def test_enter_still_approves_previewed_file_edits():
     assert any("[Y/n" in p for p in console.prompts)
 
 
-def _unused():
-    console = Scripted([""])
-    assert confirm_action(console, "write_file", {"path": "a.py"}, "+x", AutoApprove()) is True
-
-
 # ------------------------------------------ --json never blocks on stdin
 
 
@@ -384,20 +374,19 @@ def test_non_interactive_declines_without_reading_stdin():
 
 
 def test_run_session_json_mode_is_non_interactive(monkeypatch, tmp_path):
-    captured = {}
+    seen = []
 
-    def fake_loop(console, cfg, client, auto, *a, **k):
-        captured["auto"] = auto
+    def turn(console, cfg, client, auto, *a, **k):
+        seen.append(auto.non_interactive)
         return True
 
     monkeypatch.setattr(agent_mod, "DirectClient", lambda *a, **k: object())
-    monkeypatch.setattr(agent_mod, "run_turn", lambda *a, **k: True)
-    monkeypatch.setattr(agent_mod, "_run_tool_loop", fake_loop, raising=False)
-    cfg = _cfg(tmp_path)
-    agent_mod.run_session(cfg, one_shot="hi", json_output=True, save_sessions=False)
-    # run_turn was stubbed; assert on what run_session built
-    src = open(agent_mod.__file__, encoding="utf-8").read()
-    assert "non_interactive=json_output" in src
+    monkeypatch.setattr(agent_mod, "run_turn", turn)
+    for json_output in (True, False):
+        agent_mod.run_session(
+            _cfg(tmp_path), one_shot="hi", json_output=json_output, save_sessions=False
+        )
+    assert seen == [True, False]
 
 
 # ------------------------------------------ compaction framing
@@ -550,21 +539,26 @@ def test_fallback_never_switches_to_a_paid_model(tmp_path):
     assert cfg.model == "c:free"
 
 
-def test_fallback_ignores_other_errors(tmp_path):
-    cfg = _cfg(tmp_path)
-    err = BackendError("nvidia provider error: 503 busy")
+def _case_only_a_404_switches_the_model(tmp_path, provider, failure):
+    cfg = _cfg(tmp_path, provider=provider, fallback_models=["a:free", "b:free"])
+    err = BackendError(failure)
     assert agent_mod.switch_to_fallback_model(Scripted([]), cfg, None, err) is False
     assert cfg.model is None
 
 
-def test_an_exhausted_retry_budget_no_longer_switches_model(tmp_path):
-    # The backend already walks every model of both
-    # providers before a request fails, so switching after ~13 minutes of
-    # retries only started a second ~13-minute round on the same key. 404 only.
-    cfg = _cfg(tmp_path, provider="openrouter", fallback_models=["a:free", "b:free"])
-    err = BackendError("openrouter provider error (HTTP 429) (gave up after 30 attempts)")
-    assert agent_mod.switch_to_fallback_model(Scripted([]), cfg, None, err) is False
-    assert cfg.model is None
+def test_only_a_404_switches_the_model(tmp_path):
+    # Every model of both providers is walked before a request fails, so switching after the
+    # retries only started a second round of them on the same key.
+    each_case(
+        _case_only_a_404_switches_the_model,
+        "provider, failure",
+        [
+            ("nvidia", "nvidia provider error: 503 busy"),
+            ("openrouter", "openrouter provider error (HTTP 429) (gave up after 30 attempts)"),
+            ("openrouter", "openrouter provider error (HTTP 429)"),
+        ],
+        tmp_path=tmp_path,
+    )
 
 
 def test_an_nvidia_session_switches_within_nvidia_models(tmp_path):
@@ -577,20 +571,3 @@ def test_an_nvidia_session_switches_within_nvidia_models(tmp_path):
     err = BackendError("nvidia provider error (HTTP 404)")
     assert agent_mod.switch_to_fallback_model(Scripted([]), cfg, FakeClient(), err) is True
     assert cfg.model == "nvidia/nemotron-3.5-super-vl-120b-a12b"
-
-
-def test_fallback_ignores_a_transient_error_that_was_never_actually_retried(tmp_path):
-    # A bare mention of a retryable-looking status without the exhaustion
-    # suffix must not trigger fallback -- only a confirmed "we retried the
-    # full budget and it still failed" does.
-    cfg = _cfg(tmp_path)
-    err = BackendError("openrouter provider error (HTTP 429)")
-    assert agent_mod.switch_to_fallback_model(Scripted([]), cfg, None, err) is False
-    assert cfg.model is None
-
-
-# ------------------------------------------ git: memory dir never staged (kept)
-
-
-def test_memory_dir_still_never_staged():
-    assert git.must_not_stage(".minni_code/config.json")

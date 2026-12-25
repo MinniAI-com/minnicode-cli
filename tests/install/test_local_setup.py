@@ -79,7 +79,7 @@ def user_cfg(tmp_path, monkeypatch):
     return path
 
 
-def _run(machine, answers, opener=None, monkeypatch=None):
+def _run(machine, answers):
     console = Console(file=io.StringIO(), force_terminal=False, width=200)
     menu = Menu(answers)
     picked = onboarding.setup_local(

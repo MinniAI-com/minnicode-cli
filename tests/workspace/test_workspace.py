@@ -379,13 +379,6 @@ def test_a_name_opens_that_project_from_anywhere(ruled, tmp_path, monkeypatch):
     assert os.path.realpath(os.getcwd()) == os.path.realpath(root)
 
 
-def test_an_unknown_name_stops(ruled, tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    with pytest.raises(SystemExit) as e:
-        workspace_cli.enter("Nope", one_shot=True)
-    assert "No project named" in str(e.value.code)
-
-
 def _case_test_a_child_or_a_rig_is_left_where_it_started(ruled, tmp_path, monkeypatch, name):
     monkeypatch.setenv(name, "1")
     monkeypatch.chdir(tmp_path)
@@ -599,6 +592,7 @@ def test_an_unknown_name_says_how_to_start_it(ruled, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     with pytest.raises(SystemExit) as e:
         workspace_cli.enter("brand-new-app", one_shot=True)
+    assert "No project named" in str(e.value.code)
     assert "minnicode new brand-new-app" in str(e.value.code)
 
 

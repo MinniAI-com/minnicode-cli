@@ -87,16 +87,19 @@ def test_from_claude_code_enter_connects_the_signed_in_claude(monkeypatch, user_
     assert models_screen.FROM_CLAUDE_CODE in text
 
 
+@pytest.mark.usefixtures("claude_plan_on")
 def test_from_claude_code_without_claude_enter_stays_nvidia(monkeypatch, user_cfg):  # noqa: F811
     text, default = _defaults(monkeypatch, True, MISSING)
     assert default == "nvidia" and models_screen.FROM_CLAUDE_CODE not in text
 
 
+@pytest.mark.usefixtures("claude_plan_on")
 def test_a_plain_terminal_keeps_nvidia_first(monkeypatch, user_cfg):  # noqa: F811
     text, default = _defaults(monkeypatch, False, SIGNED_IN)
     assert default == "nvidia" and models_screen.FROM_CLAUDE_CODE not in text
 
 
+@pytest.mark.usefixtures("claude_plan_on")
 def test_from_claude_code_claude_is_still_never_turned_on_by_itself(
     monkeypatch, user_cfg  # noqa: F811
 ):
@@ -171,10 +174,6 @@ def test_a_claude_skill_through_a_link_is_not_read(tmp_path):
     except (OSError, NotImplementedError):
         pytest.skip("no symlinks here")
     assert "greet" not in skills.active(str(project))
-
-
-def test_no_claude_code_files_changes_nothing(tmp_path):
-    assert skills.find(str(tmp_path)) == []
 
 
 def test_claude_md_header_says_it_is_the_whole_file(tmp_path):
@@ -263,12 +262,3 @@ def test_the_watch_never_starts_outside_a_terminal():
     console = Console(file=io.StringIO(), force_terminal=False)
     with ui.redraw_when_narrower(console, 76, lambda: 76) as watch:
         assert watch._thread is None
-
-
-def test_the_setup_card_menu_still_answers_from_a_pipe(monkeypatch):
-    from minni_code.cli import settings
-
-    answers = iter(["2"])
-    monkeypatch.setattr(settings, "_ask", lambda console, prompt: next(answers))
-    choose = settings.plain_choose(Console(file=io.StringIO(), width=72))
-    assert choose("Models", "Pick one.", [("a", "One"), ("b", "Two")], "a") == "b"

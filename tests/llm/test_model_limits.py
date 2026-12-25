@@ -133,6 +133,7 @@ def test_the_compaction_point_follows_the_window():
             (60000, 262144, 16384, 60000),  # a big window: the setting is lower
             (60000, 32768, 16384, 8192),  # 75% of 32k, minus room for the reply
             (60000, 8192, 16384, 5000),  # never below MIN_COMPACT_TOKENS
+            (600000, 256000, 16384, 175616),  # the default, lowered to fit a 256k window
             (0, 32768, 16384, 0),  # 0 turns size compaction off, and stays off
         ],
     )

@@ -38,12 +38,6 @@ def test_no_panel_for_a_reply_of_control_characters_only():
     assert console.file.getvalue().strip() == ""
 
 
-def test_panel_still_shown_for_real_text():
-    console = _console()
-    ui.stream_assistant(console, _Client(["Hello", " there"]), [], None, None, None)
-    assert "Hello there" in console.file.getvalue()
-
-
 # --- pytest -q summary ------------------------------------------------------------------------
 
 

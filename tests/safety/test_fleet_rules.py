@@ -76,7 +76,7 @@ def test_the_schemas_leave_the_refused_tools_out(child, tmp_path):
     assert not names & rules.REFUSED_TOOLS
 
 
-def test_a_child_has_no_mcp(child):
+def test_a_fleet_child_counts_as_a_spawn_child(child):
     assert mcp_session.is_spawn_child()
 
 
@@ -135,7 +135,7 @@ def test_a_spawn_child_keeps_no_mcp(tmp_path, monkeypatch):
     mcp_session.reset()
 
 
-def test_a_child_refuses_fleet_and_spawn_commands(child, tmp_path):
+def _case_a_child_refuses_the_command(command, child, tmp_path):
     out = console()
     state = SessionState(
         console=out,
@@ -145,8 +145,18 @@ def test_a_child_refuses_fleet_and_spawn_commands(child, tmp_path):
         messages=[],
         session_usage={},
     )
-    assert handle_command("/fleet build it", state) is True
-    assert "not available to a fleet child" in out.file.getvalue()
+    assert handle_command(f"{command} x", state) is True
+    assert f"{command} is not available to a fleet child" in out.file.getvalue()
+
+
+def test_a_child_refuses_fleet_and_spawn_commands(child, tmp_path):
+    each_case(
+        _case_a_child_refuses_the_command,
+        "command",
+        ["/fleet", "/spawn", "/approve", "/worktree", "/mcp", "/cd"],
+        child=child,
+        tmp_path=tmp_path,
+    )
 
 
 # Git through run_shell is a read-only allowlist, not a regex of bad words.

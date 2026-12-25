@@ -6,6 +6,7 @@ its item."""
 #  tests/memory/test_terminal_walk.py, tests/tools/test_terminal_walk.py
 
 import io
+import re
 
 import pytest
 from rich.console import Console
@@ -30,7 +31,7 @@ def test_a_new_file_is_one_line_not_its_text():
     )
     out = console.export_text()
     assert "Created g.py with 30 lines" in out
-    assert "line 0" not in out and "+N lines" not in out and "more" not in out
+    assert "line 0" not in out and not re.search(r"\+\d+ (more )?lines", out)
 
 
 # --- 19: a rewrite says how long the new file is, not "1 addition and 524 removals" --------
@@ -144,20 +145,6 @@ def _drawn(renderable, width=100):
     console = Console(file=io.StringIO(), force_terminal=False, width=width)
     console.print(renderable)
     return console.file.getvalue()
-
-
-# --- 4: the company's name ------------------------------------------------------------------
-
-
-def test_the_identity_line_names_minni_labs():
-    from pathlib import Path
-
-    first = (
-        (Path(ui.__file__).parent.parent / "memory" / "AlwaysOnMemory.md")
-        .read_text(encoding="utf-8")
-        .splitlines()[0]
-    )
-    assert "Minni AI" in first and "Minni.ai" not in first and "Corp" not in first
 
 
 # --- 10: the no-match text reads right on screen --------------------------------------------

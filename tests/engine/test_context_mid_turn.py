@@ -157,13 +157,37 @@ def test_a_small_context_is_never_rewritten_so_the_cached_prefix_holds(tmp_path)
 
 
 def test_eviction_inside_a_message_can_be_switched_off(tmp_path):
+    # The run of the first test above, which stubs its oldest results, with the switch off.
     ok, messages = _run(
-        tmp_path, _RoundsClient(5), evict_in_turn_after=0, evict_tool_results_over=50
+        tmp_path,
+        _RoundsClient(7, input_tokens=600),
+        evict_in_turn_after=0,
+        evict_tool_results_over=50,
+        compact_at_tokens=1_000,
     )
     assert ok
     assert not any(
         r["content"].startswith(compaction.EVICTED_MARKER) for r in _tool_results(messages)
     )
+
+
+class _WatchedClient(_RoundsClient):
+    """Keeps whether the last call was sent a stub: the end of a turn stubs results too."""
+
+    def turn_stream(self, messages, tools=None, tool_choice="auto", **kwargs):
+        self.sent_a_stub = any(
+            r["content"].startswith(compaction.EVICTED_MARKER) for r in _tool_results(messages)
+        )
+        yield from super().turn_stream(messages, tools, tool_choice, **kwargs)
+
+
+def test_with_a_far_summary_point_old_results_are_stubbed_from_80_000_tokens(tmp_path):
+    # Half of the default point is 300,000 tokens, too late to start clearing.
+    assert Config.compact_at_tokens == 600_000
+    for size, stubbed in ((79_000, False), (81_000, True)):
+        client = _WatchedClient(7, input_tokens=size)
+        ok, _ = _run(tmp_path, client, evict_tool_results_over=50)
+        assert ok and client.sent_a_stub is stubbed, size
 
 
 def test_a_long_message_over_the_limit_is_summarized_at_a_round_boundary(tmp_path):
@@ -198,24 +222,6 @@ def test_compact_mid_turn_refuses_a_cut_that_is_not_a_round_start():
     ]
     new, usage = compaction.compact_mid_turn(None, messages, 2, "task")
     assert new is messages and usage is None
-
-
-def test_on_claude_a_long_message_never_rewrites_an_earlier_round(tmp_path):
-    # Same 7 rounds that evict 4 results on other providers: on claude nothing is stubbed,
-    # since a rewritten round would restart the cached Claude conversation.
-    for n in range(1, 8):
-        (tmp_path / f"big{n}.py").write_text("X" * 400, encoding="utf-8")
-    cfg = _cfg(tmp_path, reminder_every=0, evict_in_turn_after=2, evict_tool_results_over=50)
-    cfg.provider = "claude"
-    messages = [{"role": "system", "content": "s"}]
-    ok = agent_mod.run_turn(
-        _console(), cfg, _RoundsClient(7), AutoApprove(), messages,
-        {"input_tokens": 0, "output_tokens": 0}, "fix big.py", stats={},
-    )  # fmt: skip
-    assert ok
-    assert not any(
-        r["content"].startswith(compaction.EVICTED_MARKER) for r in _tool_results(messages)
-    )
 
 
 class _SizedClient(_RoundsClient):

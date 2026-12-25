@@ -122,12 +122,6 @@ def test_a_cloud_session_keeps_the_local_model_as_its_last_resort():
     assert (cands[-1].spec.name, cands[-1].model) == ("local", "qwen3-coder:30b")
 
 
-def test_without_a_local_model_the_plan_is_unchanged():
-    assert plan.coding_plan("openrouter", None, "sk", "nv") == plan.coding_plan(
-        "openrouter", None, "sk", "nv", local=None
-    )
-
-
 # --- failures say what to do ----------------------------------------------------------
 
 

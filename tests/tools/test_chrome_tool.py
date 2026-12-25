@@ -229,15 +229,131 @@ def test_an_allowed_page_passes_untouched(tmp_path):
     assert page.sent == []
 
 
-def test_every_page_action_is_guarded():
-    import inspect
+class _MovedPage(_FakePage):
+    """A page that is at a blocked file once the action ran; `found` is what its scripts give."""
 
-    # chrome() judges the page before every action; run_action judges it again after each
-    # one that can move it (and just before a screenshot).
-    assert "_guard(page)" in inspect.getsource(chrome.chrome)
-    assert inspect.getsource(chrome.run_action).count("_guard(page)") >= 11
-    for helper in (chrome._run_script, chrome._download, chrome._upload, chrome._after_move):
-        assert "_guard(" in inspect.getsource(helper), helper.__name__
+    def __init__(self, url, found):
+        super().__init__([url])
+        self.found = found
+        self.calls = []
+
+    def evaluate(self, expression, by_value=True):
+        return self.found
+
+    def call(self, method, params=None):
+        self.calls.append(method)
+        if method == "Page.getNavigationHistory":
+            return {"currentIndex": 1, "entries": [{"id": 1}, {"id": 2}, {"id": 3}]}
+        if method == "Network.loadNetworkResource":
+            return {"resource": {"success": True, "stream": "s"}}
+        if method == "IO.read":
+            return {"data": "x", "eof": True}
+        return super().call(method, params)
+
+    def wait_loaded(self, seconds=15):
+        pass
+
+    def close(self):
+        pass
+
+
+BOX = {"x": 1, "y": 2, "role": "button", "label": "Go"}
+# (action, its arguments, what the page's scripts give): every action run_action judges after.
+GUARDED = [
+    ("read", {}, "SECRET"),
+    ("map", {}, {}),
+    ("click", {"ref": "r1"}, BOX),
+    ("hover", {"ref": "r1"}, BOX),
+    ("key", {"text": "Enter"}, ""),
+    ("select", {"ref": "r1", "text": "One"}, "One"),
+    ("scroll", {"ref": "r1"}, BOX),
+    ("scroll", {"direction": "down"}, [800, 600]),
+    ("wait", {"selector": "#a"}, True),
+    ("wait", {"seconds": 0.01}, ""),
+    ("wait", {"text": "Done"}, True),
+    ("back", {}, ""),
+    ("forward", {}, ""),
+    ("reload", {}, ""),
+    ("screenshot", {"path": "s.png"}, ""),
+    ("javascript", {"script": "1"}, 1),
+    ("download", {"url": "https://example.com/a", "path": "a.txt"}, ""),
+    ("upload", {"ref": "r1", "path": "mine.txt"}, {"objectId": "o"}),
+]
+
+
+def _case_an_action_that_ends_on_a_blocked_page(action, args, found, tmp_path, monkeypatch):
+    monkeypatch.setattr(chrome, "_pages", lambda: [])
+    (tmp_path / "mine.txt").write_text("x")
+    page = _MovedPage(_blocked_file(tmp_path), found)
+    with pytest.raises(ToolError, match="Nothing from that page was returned"):
+        chrome.run_action(page, str(tmp_path), action, **args)
+    assert page.sent == ["about:blank"]
+    assert "Page.captureScreenshot" not in page.calls
+
+
+def test_every_page_action_is_guarded(tmp_path, monkeypatch):
+    each_case(
+        _case_an_action_that_ends_on_a_blocked_page,
+        "action, args, found",
+        GUARDED,
+        tmp_path=tmp_path,
+        monkeypatch=monkeypatch,
+    )
+    # A new action needs a row in one of the two tables, or a place here: these return nothing
+    # from the page's own document.
+    others = {"close", "dialog", "console", "network", "tabs", "tab_close"}
+    assert {row[0] for row in GUARDED + JUDGED_BY_THE_TOOL} | others == set(chrome.ACTIONS)
+
+
+def test_a_click_that_opens_a_blocked_page_in_a_new_tab_is_refused(tmp_path, monkeypatch):
+    page = _MovedPage("https://example.com/", BOX)
+    opened = _MovedPage(_blocked_file(tmp_path), BOX)
+    tabs = [[], [{"id": "new", "webSocketDebuggerUrl": "ws://new"}]]
+    monkeypatch.setattr(chrome, "_state", {**chrome._state, "tab": "t"})
+    monkeypatch.setattr(chrome, "_pages", lambda: tabs.pop(0))
+    monkeypatch.setattr(chrome, "_watch", lambda tab: None)
+    monkeypatch.setattr(chrome, "_Page", lambda url: opened)
+    with pytest.raises(ToolError, match="Nothing from that page was returned"):
+        chrome.run_action(page, str(tmp_path), "click", ref="r1")
+    assert opened.sent == ["about:blank"] and page.sent == []
+
+
+# (action, its arguments): the ones chrome() or tabs_action judges; `type` before it types.
+JUDGED_BY_THE_TOOL = [
+    ("open", {"url": "https://example.com/"}),
+    ("type", {"ref": "r1", "text": "hello"}),
+    ("tab_new", {"url": "https://example.com/"}),
+    ("tab_switch", {"tab": "t"}),
+]
+
+
+def _case_the_tool_judges_the_page_itself(action, args, tmp_path, monkeypatch):
+    page = _MovedPage(_blocked_file(tmp_path), BOX)
+    tab = {"id": "t", "url": "https://example.com/", "webSocketDebuggerUrl": "ws://x"}
+    monkeypatch.setattr(chrome, "_state", {**chrome._state, "tab": "t"})
+    monkeypatch.setattr(chrome, "_http", lambda method, path: tab)
+    monkeypatch.setattr(chrome, "_pages", lambda: [tab])
+    monkeypatch.setattr(chrome, "_alive", lambda port: True)
+    monkeypatch.setattr(chrome, "_current", lambda: tab)
+    monkeypatch.setattr(chrome, "_watch", lambda tab: None)
+    monkeypatch.setattr(chrome, "_open_dialog", lambda tab: None)
+    monkeypatch.setattr(chrome, "_Page", lambda url: page)
+    monkeypatch.setattr(chrome, "_connect", lambda: page)
+    with pytest.raises(ToolError, match="Nothing from that page was returned"):
+        chrome.chrome(str(tmp_path), action, **args)
+    assert page.sent[-1] == "about:blank" and "Input.insertText" not in page.calls
+
+
+def test_the_tool_judges_a_tab_it_opens_or_switches_to_and_the_page_before_an_action(
+    tmp_path, monkeypatch
+):
+    each_case(
+        _case_the_tool_judges_the_page_itself,
+        "action, args",
+        JUDGED_BY_THE_TOOL,
+        tmp_path=tmp_path,
+        monkeypatch=monkeypatch,
+    )
 
 
 # --- full control: a branded tab the tool fully controls, signed in once there ---------------

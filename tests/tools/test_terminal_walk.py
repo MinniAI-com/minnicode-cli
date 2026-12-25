@@ -22,12 +22,3 @@ def test_stopping_an_ended_background_process_says_it_ended(monkeypatch):
     monkeypatch.setattr(shell, "_forget_if_done", lambda proc: None)
     out = shell.stop_background(".", 1932)
     assert "has already ended (exit code 0)" in out and "not a background process" not in out
-
-
-def test_the_background_result_says_the_pid_is_its_shell():
-    import inspect
-
-    from minni_code.tools import shell
-
-    source = inspect.getsource(shell)
-    assert "the shell that runs it" in source and "stop_background with no pid lists" in source

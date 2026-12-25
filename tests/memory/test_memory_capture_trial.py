@@ -136,18 +136,20 @@ def test_the_first_start_question_is_asked_once_and_its_answer_is_the_setting(mo
 def test_the_question_is_never_asked_where_nobody_answers(monkeypatch):
     assert not commands.memory_capture_due()  # a rig: MINNICODE_NO_NOTICES
     monkeypatch.delenv(notices.NO_NOTICES_ENV, raising=False)
+    assert commands.memory_capture_due()  # a person is there
     monkeypatch.setenv("MINNI_FLEET_CHILD", "1")
-    from minni_code.safety import child_rules as fleet_rules
-
-    if fleet_rules.is_child():
-        assert not commands.memory_capture_due()
+    assert not commands.memory_capture_due()
     monkeypatch.delenv("MINNI_FLEET_CHILD", raising=False)
     monkeypatch.setenv("MINNI_RUN_PARENT", "x")
     assert not commands.memory_capture_due()
 
 
-def test_a_repo_cannot_turn_capture_on():
+def test_a_repo_cannot_turn_capture_on(tmp_path, monkeypatch):
     assert "memory_capture" in config_module.USER_ONLY_KEYS
+    (tmp_path / ".minnicode.json").write_text(json.dumps({"memory_capture": "propose"}))
+    monkeypatch.chdir(tmp_path)
+    config_module.load_config(argparse.Namespace())
+    assert capture_setting.mode() == "off"  # read from the user's own config only
 
 
 # --- at a session's start -----------------------------------------------------------------------

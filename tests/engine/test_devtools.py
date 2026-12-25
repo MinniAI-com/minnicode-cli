@@ -83,15 +83,15 @@ def test_run_tests_parses_pytest_failures(tmp_path):
     (tmp_path / "test_x.py").write_text(
         "def test_ok():\n    assert 1 == 1\n\n\ndef test_bad():\n    assert 1 + 1 == 3, 'math'\n"
     )
-    testing.configure(f'"{sys.executable}" -m pytest -q -p no:cacheprovider')
+    testing.configure(f'"{sys.executable}" -m pytest -v -p no:cacheprovider')
 
     out = testing.run_tests(str(tmp_path))
 
     assert out.startswith("exit code: 1")
     assert "1 failed, 1 passed" in out
     assert "FAILED test_x.py::test_bad" in out
-    assert "E       assert" in out or "E   " in out
-    assert "test_ok" not in out.split("\n", 2)[2] or "PASSED" not in out  # passes are not listed
+    assert "E       assert" in out
+    assert "test_ok" not in out  # passes are not listed
 
 
 def test_run_tests_allows_listed_alternative_command(tmp_path):
@@ -164,7 +164,9 @@ def test_compacts_by_measured_context_size(tmp_path):
     agent_mod._maybe_compact(state)
     assert client.calls == 1
     head = compaction.head_length(state.messages)  # system + the ENVIRONMENT turn
+    assert head == 3  # the ENVIRONMENT turn is put back
     assert len(state.messages) - head < 8 and state.messages[head]["content"].startswith("[")
+    assert "compacted conversation" in console.file.getvalue()
     assert state.stats["context_tokens"] == 0
 
 

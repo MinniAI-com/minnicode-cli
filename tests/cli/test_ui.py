@@ -7,7 +7,6 @@ from minni_code.cli.ui import (
     _live_panel,
     _ReflowLiveRender,
     looks_like_tool_failure,
-    print_banner,
     stream_assistant,
 )
 
@@ -90,23 +89,6 @@ def test_stream_assistant_no_panel_for_tool_only_turn():
     assert console.file.getvalue().strip() == ""
 
 
-def test_print_banner_shows_root():
-    console = _console()
-
-    print_banner(console, "nvidia", "nvidia/nemotron-3-super-120b-a12b", r"C:\a")
-
-    assert r"C:\a" in console.file.getvalue()
-
-
-def test_print_banner_leaves_the_model_to_the_status_line():
-    # The banner's model line repeated the status line and went stale.
-    console = _console()
-
-    print_banner(console, "nvidia", None, r"C:\a")
-
-    assert "nvidia/default" not in console.file.getvalue()
-
-
 def test_looks_like_tool_failure_matches_every_bad_call_shape():
     # Every literal prefix _execute_tool and the pre-dispatch validation code
     # actually produce -- most real ToolError text (e.g. fs.py's "No such
@@ -141,7 +123,7 @@ def test_a_forced_terminal_on_a_pipe_prints_the_reply_once(monkeypatch):
     stream_assistant(console, _TextClient(), [{"role": "user", "content": "hi"}], None, None, None)
 
     assert out.getvalue().count("Hello") == 1
-    assert "working" not in out.getvalue()
+    assert "Thinking" not in out.getvalue()
 
 
 # --- live panel erase after a window resize ----------------------

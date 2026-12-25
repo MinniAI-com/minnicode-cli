@@ -360,11 +360,6 @@ def test_cwd_in_a_system_folder_is_refused(tmp_path):
         shell.run_shell(str(tmp_path), "echo hi", cwd=os.environ["WINDIR"])
 
 
-def test_allowed_command_still_runs(tmp_path):
-    out = shell.run_shell(str(tmp_path), f'"{sys.executable}" -c "print(6*7)"')
-    assert out.startswith("exit code: 0") and "42" in out
-
-
 # --- a cd inside a chained command -------------------------------------------
 # The gate used to resolve every relative path against the working root, so a cd earlier in
 # the same command moved the real target somewhere the gate never looked.

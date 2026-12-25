@@ -8,7 +8,6 @@ from rich.console import Console
 
 from minni_code.cli import onboarding, settings, ui
 from minni_code.core.config import DEFAULT_MODELS
-from minni_code.engine import agent
 from tests.cli.test_settings import scripted, state  # noqa: F401 (the shared fixture)
 
 
@@ -69,18 +68,14 @@ def _console():
     return Console(file=buf, force_terminal=False, width=120), buf
 
 
-def test_the_banner_names_the_folder_once_and_leaves_the_model_to_the_status_line(tmp_path):
-    # The folder was printed twice at start. And the banner's model line went stale after
-    # /settings and repeated the status line, which shows the model live, and so did the
-    # "<root> | <model>" line printed after a switch.
+def test_the_banner_names_the_folder_once(tmp_path):
     # A short folder: the banner cuts a long path to fit its column, and a machine's own temp
     # folder (tmp_path) can be long enough to be cut, so the full path would not be found.
     root = tmp_path.anchor + "proj"
     console, buf = _console()
     ui.print_banner(console, "nvidia", "nvidia/x", root)
     out = buf.getvalue()
-    assert out.count(root) == 1 and "nvidia/x" not in out
+    assert out.count(root) == 1
     assert "shift+tab" not in out  # the status line says it
-    assert not hasattr(ui, "print_route_line") and not hasattr(agent, "show_route_change")
     status = "".join(t for _, t in ui.status_bar_text("nvidia", "nvidia/y", folder="proj"))
     assert ui.model_status("nvidia", "nvidia/y") + " | proj" in status  # "<model> · NVIDIA"

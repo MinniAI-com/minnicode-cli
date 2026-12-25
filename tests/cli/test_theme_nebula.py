@@ -1,6 +1,5 @@
-"""The Nebula theme: default selection, gradient wordmark, rounded panels,
-the diamond prompt/toolbar and the dialog background. Classic stays
-selectable and keeps the old plain look."""
+"""How the terminal draws the banner card, replies, tool calls, the prompt and the status line
+in Nebula, its one theme."""
 
 import io
 import re
@@ -26,14 +25,9 @@ def _record_console(**kwargs):
     )
 
 
-def test_nebula_is_the_default_theme():
-    ui.set_theme("nebula")  # settle any theme left over from another test module
-    assert ui.DEFAULT_THEME == "nebula"
-
-
 def test_unknown_theme_falls_back_to_nebula():
     assert ui.set_theme("does-not-exist") == "nebula"
-    assert ui.theme_name() == "nebula"
+    assert ui.theme_name() == "nebula" and ui.accent() == "#8f7bff"
 
 
 def _card(width, image=False, monkeypatch=None, root=r"C:\Apps\Demo", provider="nvidia"):
@@ -45,30 +39,28 @@ def _card(width, image=False, monkeypatch=None, root=r"C:\Apps\Demo", provider="
     return console
 
 
-def test_print_banner_is_card_b_in_every_theme(monkeypatch):
+def test_print_banner_is_card_b(monkeypatch):
     # Card B: a card in the theme's colour, MinniCode and the
     # build in its top border; the tagline, "Powered by MinniMemoryMCP", Folder and Model rows;
     # the tips under a divider. No empty row inside but the one between the two groups.
-    for theme in ("nebula",):
-        ui.set_theme(theme)
-        out = _card(120, monkeypatch=monkeypatch).export_text()
-        lines = out.strip("\n").splitlines()
-        assert lines[0].startswith("\u256d\u2500 MinniCode ") and lines[0].endswith("\u2500\u256e")
-        assert ui._shown_version().upper() in lines[0] or ui._shown_version() in lines[0]
-        body = [ln.strip("\u2502").strip() for ln in lines[1:-3]]
-        assert body == [
-            "Low-cost, open-model coding agent by Minni AI",
-            "Powered by MinniMemoryMCP",
-            "",
-            r"Folder  C:\Apps\Demo",
-            "Model   Nemotron 3.5 Super VL via NVIDIA",
-        ]
-        assert lines[-3].startswith("\u251c") and lines[-1].startswith("\u2570")
-        assert "/help commands   /settings keys and model   esc stops a reply" in lines[-2]
-        assert "auto" not in out.lower()  # the approval mode is on the status line
-        assert "Welcome" not in out and "free" not in out.lower() and "\u2014" not in out
-        assert "\x1bP" not in out and not _CONTROL_CHARS.search(out)
-    ui.set_theme("nebula")
+    out = _card(120, monkeypatch=monkeypatch).export_text()
+    lines = out.strip("\n").splitlines()
+    assert lines[0].startswith("\u256d\u2500 MinniCode ") and lines[0].endswith("\u2500\u256e")
+    version = ui._shown_version()
+    assert (version if version.startswith("v") else version.upper()) in lines[0]
+    body = [ln.strip("\u2502").strip() for ln in lines[1:-3]]
+    assert body == [
+        "Low-cost, open-model coding agent by Minni AI",
+        "Powered by MinniMemoryMCP",
+        "",
+        r"Folder  C:\Apps\Demo",
+        "Model   Nemotron 3.5 Super VL via NVIDIA",
+    ]
+    assert lines[-3].startswith("\u251c") and lines[-1].startswith("\u2570")
+    assert "/help commands   /settings keys and model   esc stops a reply" in lines[-2]
+    assert "auto" not in out.lower()  # the approval mode is on the status line
+    assert "Welcome" not in out and "free" not in out.lower() and "\u2014" not in out
+    assert "\x1bP" not in out and not _CONTROL_CHARS.search(out)
 
 
 def test_the_card_is_as_wide_as_what_it_holds_at_80_and_120_columns(monkeypatch):
@@ -149,16 +141,13 @@ def test_the_logo_is_a_whole_sixel_image_as_tall_as_the_rows():
     assert logo.ROWS == len(ui._banner_rows("x", "y"))  # centred on the card's rows
 
 
-def test_a_reply_is_a_dot_and_the_text_with_no_box_in_every_theme():
+def test_a_reply_is_a_dot_and_the_text_with_no_box():
     # Replies read like Claude Code's, a dot then the text (was a titled panel).
-    for theme in ("nebula",):
-        ui.set_theme(theme)
-        console = _record_console()
-        console.print(ui._response_panel("hi"))
-        out = console.export_text()
-        assert ui.BULLET + " hi" in out
-        assert "\u256d" not in out and "MinniCode" not in out
-    ui.set_theme("nebula")
+    console = _record_console()
+    console.print(ui._response_panel("hi"))
+    out = console.export_text()
+    assert ui.BULLET + " hi" in out
+    assert "\u256d" not in out and "MinniCode" not in out
 
 
 def test_print_tool_call_reads_like_claude_code():
@@ -187,11 +176,6 @@ def test_status_bar_text_shows_mode_model_and_usage(monkeypatch):
     assert "accept edits on" in edits and ui.model_status("nvidia", None) in edits
 
 
-def test_dialog_bg_is_nebulas():
-    ui.set_theme("nebula")
-    assert ui.dialog_bg() == "#0f1326"
-
-
 def test_settings_dialogs_sit_on_the_terminals_own_background():
     """On macOS a background of their own showed between the lines of the side borders."""
     from minni_code.cli import settings
@@ -200,7 +184,6 @@ def test_settings_dialogs_sit_on_the_terminals_own_background():
     style = settings._dialog_style()
     rules = dict(style.style_rules)
     assert rules["dialog"] == "bg:default" and rules["dialog.body"].startswith("bg:default")
-    ui.set_theme("classic")
 
 
 def test_prompt_renders_rule_and_arrow_through_vt100(tmp_path):
