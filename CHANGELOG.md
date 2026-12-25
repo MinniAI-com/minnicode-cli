@@ -6,6 +6,9 @@ date. Newest first. Versions follow `MAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
+- On Windows, ending a session with a program still running in the background no longer leaves that
+  program's output file behind in MinniCode's folder.
+
 ## 0.25.1 (2026-12-24)
 
 - An MCP server from your own settings now starts as the one you named, not a copy the project

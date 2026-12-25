@@ -74,3 +74,62 @@ def test_a_crash_on_start_leaves_no_output_file(tmp_path):
     out = shell.run_shell(str(tmp_path), f'"{sys.executable}" game.py', background=True)
     assert "exited within" in out and "no display" in out
     assert set(os.listdir(shell._log_dir())) == before
+
+
+def _refuse_deletes(monkeypatch, times: int) -> list:
+    """Windows refuses to delete a file another process has open: the first `times` deletes of
+    a background output file are refused, as they are while a stopped program is still ending."""
+    real, refused = os.remove, []
+
+    def remove(path, *args, **kwargs):
+        if str(path).endswith(".log") and len(refused) < times:
+            refused.append(path)
+            raise PermissionError(13, "The process cannot access the file", path)
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(shell.os, "remove", remove)
+    return refused
+
+
+def test_an_output_file_still_held_when_the_session_ends_is_deleted_once_it_is_free(
+    tmp_path, monkeypatch
+):
+    pid = _launch(tmp_path, "import time\ntime.sleep(60)\n")
+    path = shell._LOGS[pid]["path"]
+    refused = _refuse_deletes(monkeypatch, 3)
+    shell.stop_all_background()
+    assert len(refused) == 3 and not os.path.exists(path)
+
+
+def test_an_output_file_that_stays_held_does_not_keep_the_session_from_ending(
+    tmp_path, monkeypatch
+):
+    _launch(tmp_path, "import time\ntime.sleep(60)\n")
+    monkeypatch.setattr(shell, "REMOVE_WAIT_S", 0.2)
+    refused = _refuse_deletes(monkeypatch, 10**9)
+    shell.stop_all_background()
+    tried = len(refused)
+    shell.stop_all_background()  # the exit handler's second call has nothing left to wait for
+    assert tried > 1 and len(refused) == tried
+
+
+def test_a_stopped_process_is_waited_for_until_it_has_ended(monkeypatch):
+    """On Windows a kill() of a process that is still ending marks it ended, and a wait() after
+    that returns at once: its files were still open when they were deleted."""
+
+    class Ending:
+        pid, returncode, ended = 4242, None, False
+
+        def kill(self):
+            self.returncode = 1
+
+        def wait(self, timeout=None):
+            if self.returncode is None:
+                self.returncode, self.ended = 1, True
+            return self.returncode
+
+    monkeypatch.setattr(shell.subprocess, "run", lambda *a, **k: None)
+    monkeypatch.setattr(shell.os, "killpg", lambda *a: None, raising=False)
+    proc = Ending()
+    shell._kill_tree(proc)
+    assert proc.ended
