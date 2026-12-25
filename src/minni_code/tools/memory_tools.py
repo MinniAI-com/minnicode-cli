@@ -103,10 +103,11 @@ def save_refusal(
     root: str, name="", scope: str = "project", description="", content="", **_rest
 ) -> Optional[str]:
     """Why the model's save_memory with these arguments will be refused as not its to make
-    (memorydir.model_save_refusal: a memory the person saved, or a name saved only in the other
-    tier), or as one the next start would put away at once (memorydir.files_gone_refusal), or
-    None. For the turn loop, which answers such a call before any approval is asked, and for the
-    preview; write_memory makes the same checks when it runs."""
+    (memorydir.model_save_refusal: a memory the person saved, a name saved only in the other
+    tier, or a changed name that is taken), or as one the next start would put away at once
+    (memorydir.files_gone_refusal), or None. For the turn loop, which answers such a call before
+    any approval is asked, and for the preview; write_memory makes the same checks when it
+    runs."""
     from datetime import datetime, timezone
 
     from minni_code.memory import memory_sources
@@ -138,7 +139,7 @@ def preview_save_memory(
     """What the approval prompt shows: every field save_memory writes, the content in full
     (write_memory caps it at 4,000 chars), so nothing is approved unseen."""
     try:
-        slug = memorydir.validate_slug(name)
+        slug = memorydir.save_slug(name)
     except ToolError as e:
         return str(e)
     if scope not in memorydir.SCOPES:
@@ -147,7 +148,7 @@ def preview_save_memory(
     if len(body) > memorydir.MAX_MEMORY_CONTENT_CHARS:
         cap = memorydir.MAX_MEMORY_CONTENT_CHARS
         body = body[:cap] + "\n(over the cap: save_memory refuses it)"
-    refusal = save_refusal(root, slug, scope, description, content)
+    refusal = save_refusal(root, name, scope, description, content)
     if refusal:
         return f"save_memory refuses this. {refusal}"
     if isinstance(triggers, (list, tuple)):

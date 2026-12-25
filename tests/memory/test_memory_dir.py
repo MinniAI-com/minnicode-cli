@@ -74,6 +74,45 @@ def test_validate_slug_puts_a_near_miss_in_the_allowed_form():
     )
 
 
+# --- save_slug: a model's save takes a name with other marks in it ---
+
+
+def _case_test_save_slug_keeps_the_name_in_the_allowed_form(given, slug):
+    assert memorydir.save_slug(given) == slug
+
+
+def test_save_slug_keeps_the_name_in_the_allowed_form():
+    each_case(
+        _case_test_save_slug_keeps_the_name_in_the_allowed_form,
+        "given,slug",
+        [
+            ("hello.py location", "hello-py-location"),  # Nemotron 3.5 Super VL's two names
+            ("how to run hello.py", "how-to-run-hello-py"),
+            ("test-command", "test-command"),
+            ("release_manager", "release-manager"),
+            ("a - b", "a---b"),  # allowed already, so the name it always had
+            ("(v1.2) notes!", "v1-2-notes"),
+            ("a" * 48, "a" * 48),
+            ("word " * 9 + "end", "word-" * 9 + "end"),  # 48 characters, a word's end
+            ("word " * 9 + "ends", ("word-" * 9)[:-1]),  # 49: the last word goes
+            ("a" * 60, "a" * 48),  # one word: nowhere else to cut
+        ],
+    )
+
+
+def _case_test_save_slug_refuses(bad):
+    with pytest.raises(ToolError, match="is not a valid memory name"):
+        memorydir.save_slug(bad)
+
+
+def test_save_slug_refuses_a_path_and_a_name_it_would_have_to_change():
+    each_case(
+        _case_test_save_slug_refuses,
+        "bad",
+        ["../x", "a/b", "a\\b", "/etc/x", "C:x", "c:\\x", "..", ".", "", None, "é", "日本 notes"],
+    )
+
+
 # --- write / read ---
 
 

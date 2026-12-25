@@ -13,6 +13,9 @@ date. Newest first. Versions follow `MAJOR.MINOR.PATCH`.
   `/model`; while NVIDIA does not serve it, the next model answers and MinniCode says so once.
 - Adding an NVIDIA key no longer fails because one model is down or slow: MinniCode asks the next
   model, and refuses the key only when NVIDIA does.
+- A memory whose name has a dot or another mark in it, or is too long, is now saved under the same
+  name in the allowed form ("hello.py location" becomes `hello-py-location`). Before, it was refused
+  and nothing was saved. It never replaces a memory that already has that name.
 
 ## 0.25.1 (2026-12-24)
 
