@@ -52,7 +52,7 @@ def test_an_nvidia_key_alone_starts_the_session_on_nvidia(monkeypatch, tmp_path)
     cfg = config_module.load_config(_args())
     assert (cfg.provider, cfg.model, cfg.provider_pinned) == (
         "openrouter",
-        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "nvidia/nemotron-3.5-super-vl:free",
         True,
     )
 

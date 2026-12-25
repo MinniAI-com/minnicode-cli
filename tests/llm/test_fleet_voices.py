@@ -51,6 +51,8 @@ DEAD = {
     "poolside/laguna-s-2.1:free",
     "moonshotai/kimi-k2.6",
     "mistralai/mistral-large-4-1t-a52b",
+    "nvidia/nemotron-3-ultra-550b-a55b",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
 }
 
 

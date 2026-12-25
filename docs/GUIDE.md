@@ -359,7 +359,7 @@ touched.
 runs on Nemotron 3.5 Super VL, with Nemotron 3.5 Lightning behind it. With both keys it goes first. NVIDIA's free endpoints are meant for development, which is what MinniCode does with your code.
 
 **OpenRouter: free, 50 requests a day** (1,000 after a one-time $10 credit). MinniCode then runs
-on Nemotron 3 Ultra (free), with Nemotron 3.5 Super VL and Nemotron 3.5 Lightning behind it.
+on Nemotron 3.5 Super VL (free), with Nemotron 3.5 Lightning behind it.
 With both keys, NVIDIA goes first and OpenRouter takes over when NVIDIA is busy. MinniCode always
 shows the model that really answered, on whichever key. One app or bug fix takes roughly 5 to 10 requests.
 
@@ -579,7 +579,7 @@ approval prompt, and hands the output to the model as context for your next ques
 | `/star` | open MinniCode's GitHub page in your browser, where you can star it |
 | `/models` | the Models screen (keys, a local model, Start on); `/models list` prints the live catalog (no key sent) |
 | `/model <words\|id\|default>` | switch model; a word searches: `/model deepseek`; a paid one asks first |
-| `/provider <name>` | `openrouter` (default `nvidia/nemotron-3-ultra-550b-a55b:free`, 50 a day free), `nvidia` (default `nvidia/nemotron-3.5-super-vl-120b-a12b`, free key), `anthropic` (Claude on your own Anthropic key, paid per use, models `sonnet`, `opus`, `haiku`, `fable`; see "Use Claude on your own Anthropic key" above) or `local` (the model on this computer set up in `/settings`; it never falls back to the cloud unless you turned that on). Switches to that provider's default model; needs that provider's key. MinniCode calls that provider directly on your own key, and still falls back to your other free key's models if this one fails (never to or from `anthropic`). Session-only, like `/model`; never persisted. |
+| `/provider <name>` | `openrouter` (default `nvidia/nemotron-3.5-super-vl:free`, 50 a day free), `nvidia` (default `nvidia/nemotron-3.5-super-vl-120b-a12b`, free key), `anthropic` (Claude on your own Anthropic key, paid per use, models `sonnet`, `opus`, `haiku`, `fable`; see "Use Claude on your own Anthropic key" above) or `local` (the model on this computer set up in `/settings`; it never falls back to the cloud unless you turned that on). Switches to that provider's default model; needs that provider's key. MinniCode calls that provider directly on your own key, and still falls back to your other free key's models if this one fails (never to or from `anthropic`). Session-only, like `/model`; never persisted. |
 | `/sessions` | recent saved sessions and how to resume them |
 | `/trust` | Enable the execution keys this project's `.minnicode.json` asks for (`test_command`, `auto_approve_commands`, `auto_approve_edits`, `auto_approve_all`, `mcp_servers`), after showing them and asking. Until then those keys are ignored: a repo you just cloned cannot hand itself a command that runs without a prompt. Trust is bound to the file's exact contents, so any later edit needs a fresh `/trust`. |
 | `/mcp` | your MCP servers (and other AI tools'), where each is configured, its state and tool count; `/mcp start\|stop\|tools <server>`, `/mcp login\|logout <server>` (browser sign-in), `/mcp import <name>` (copy one from another tool). See MCP servers below. |

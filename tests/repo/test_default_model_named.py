@@ -1,6 +1,6 @@
 """Every text that tells a person which model a free key starts on names the model it really starts
-on (llm/plan.py's chains). NVIDIA took Nemotron 3 Ultra down while the help, the key screens and the
-guide each named it in their own words."""
+on (llm/plan.py's chains), and no chain starts on one that stopped answering. NVIDIA took Nemotron 3
+Ultra down while the help, the key screens and the guide each named it in their own words."""
 
 import re
 from pathlib import Path

@@ -2,7 +2,7 @@
 the user's machine.
 
 The user's NVIDIA key first when they have one (Nemotron 3.5 Super VL, Nemotron 3.5 Lightning;
-no daily cap), then their OpenRouter key (Nemotron 3 Ultra, then the same two; 50 a day
+no daily cap), then their OpenRouter key (the same two; 50 a day
 unfunded) as the backup. NVIDIA leads: it has no daily cap, and one long run can spend
 OpenRouter's whole free day. A transient failure moves to the next model; a key-level limit or
 a refused key skips the rest of that key's models; anything else stops.
@@ -36,7 +36,7 @@ if TYPE_CHECKING:  # httpx loads with the first request, not with this module
 # Measured on the real loop, one model at a time.
 # Nemotron 3.5 Super VL: 12 s, and as many of the audit's tasks solved as Nemotron 3 Ultra.
 # Nemotron 3.5 Lightning: 14 s, the smallest, so it is the last. Nemotron 3 Ultra led until
-# 2026-12-25: NVIDIA's free endpoint answers it with HTTP 404 on every call while its catalog still
+# NVIDIA's free endpoint answered it with HTTP 404 on every call while its catalog still
 # lists it. A catalog listing proves nothing: GLM-5.3 and Nemotron 3 Super had died in this chain
 # unnoticed, and each one is now called before a release.
 NVIDIA_CHAIN = [
@@ -52,11 +52,11 @@ def nvidia_default() -> str:
     return (source.nvidia_chain(source.held("nvidia_api_key")) or NVIDIA_CHAIN)[0]
 
 
-# Nemotron 3 Ultra answered every task of its tests through OpenRouter. The others answered one
-# tool call each, spared the tasks to save the key's 50 a day. Nemotron 3.5 Lightning answered
-# the release check's tool call 3 of 3, in 2 s or less.
+# The same two through OpenRouter. Each answered one tool call, spared the tasks to save the key's
+# 50 a day; Nemotron 3.5 Lightning answered the release check's 3 of 3, in 2 s or less. Nemotron 3
+# Ultra led here too: NVIDIA is the only host of its free copy, and OpenRouter's status page had it
+# up 0% of the day. /model can still pick it.
 OPENROUTER_CHAIN = [
-    "nvidia/nemotron-3-ultra-550b-a55b:free",
     "nvidia/nemotron-3.5-super-vl:free",
     "nvidia/nemotron-3.5-lightning:free",
 ]
