@@ -9,7 +9,7 @@ from rich.console import Console
 
 from minni_code.cli.commands import SessionState, handle_command
 from minni_code.core.config import Config
-from minni_code.engine import agent as agent_mod
+from minni_code.engine import session_life
 from minni_code.safety import AutoApprove
 
 
@@ -69,7 +69,7 @@ def test_refused_bang_command_is_an_error_line_not_a_crash(tmp_path):
     (tmp_path / ".env").write_text("K=canary\n")
     state, buf = _state(tmp_path)
     before = len(state.messages)
-    agent_mod._shell_escape(state, "type .env")
+    session_life._shell_escape(state, "type .env")
     out = buf.getvalue()
     assert "secrets file" in out and "canary" not in out
     assert len(state.messages) == before

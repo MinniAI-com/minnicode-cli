@@ -16,7 +16,10 @@ shape the tool expects instead.
 from __future__ import annotations
 
 import inspect
+import re
 from typing import Callable, Optional
+
+from minni_code.core import tool_records
 
 
 def _properties(schemas: list, name: str) -> dict:
@@ -144,6 +147,35 @@ def misnamed(schemas: list, name: str, args: dict) -> Optional[str]:
         if required and all(r in args for r in required) and all(k in properties for k in args):
             fits.append(function["name"])
     return fits[0] if len(fits) == 1 else None
+
+
+# What other coding agents call the tools MinniCode has under its own names, without case or
+# punctuation: Claude Code, Codex, Gemini CLI, Cursor, Cline, Copilot and the plain shell words.
+# Models trained on them use these names, and "Unknown tool: grep" alone told them nothing.
+_ELSEWHERE = tool_records.each(lambda tool: tool.also_called)
+_OURS = {word: ours for ours, words in _ELSEWHERE.items() for word in words.split()}
+
+
+def _plain(name) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(name or "").lower())
+
+
+def ours(name, offered) -> Optional[str]:
+    """MinniCode's own name for the tool another agent calls `name`, or None: only one of the
+    `offered` tools, and never for a name that is offered as it is. `Read_File` and
+    `functions.read_file` are read_file, `Bash` is run_shell, and Claude Code's
+    `mcp__server__tool` is mcp_call."""
+    name = str(name or "").strip()
+    if not name or name in offered:
+        return None
+    if name.lower().startswith("mcp__"):
+        return "mcp_call" if "mcp_call" in offered else None
+    own = {_plain(o): o for o in offered}
+    for word in (_plain(name), _plain(re.split(r"[.:/]", name)[-1])):
+        found = own.get(word) or _OURS.get(word)
+        if found in own.values():
+            return found
+    return None
 
 
 def is_glued(schemas: list, name: str, args: dict) -> bool:

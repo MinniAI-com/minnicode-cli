@@ -15,7 +15,7 @@ from minni_code.cli.commands import SessionState
 from minni_code.core import config as config_module
 from minni_code.custom import agents as fleet_agents
 from minni_code.custom import checks, levels, library, roles
-from minni_code.engine import agent
+from minni_code.engine import agent, session_life
 from minni_code.memory import notes_trust
 from minni_code.safety import AutoApprove
 from minni_code.tools import instruction_tools
@@ -132,7 +132,7 @@ def test_an_unknown_role_at_start_is_said_and_dropped():
     from minni_code.custom import roles as r
 
     r.reset()
-    agent.start_session(cfg, console, None, save_sessions=False, one_shot=True)
+    session_life.start_session(cfg, console, None, save_sessions=False, one_shot=True)
     assert "No agent named nobody" in console.file.getvalue() and cfg.agent == ""
 
 

@@ -6,7 +6,8 @@ import io
 from rich.console import Console
 
 from minni_code.cli import ui
-from minni_code.core import eventlog
+from minni_code.core import eventlog, toolresult
+from minni_code.mcp import tools as mcp_tools
 
 
 def _console():
@@ -17,7 +18,7 @@ def _lines(console) -> list[str]:
     return [ln for ln in console.file.getvalue().splitlines() if ln.strip()]
 
 
-BROKEN = (
+BROKEN = toolresult.Failure(
     "Invalid arguments for search_files: an argument's name and value came joined into one key, "
     "e.g. 'patternC:\\Work\\demo\\src\\engine\\agent.py'. Nothing ran. "
     'Send each argument as its own key: {"glob": "...", "pattern": "...", "path": "..."}.'
@@ -57,6 +58,14 @@ def test_another_failure_keeps_its_first_line_cut_short(monkeypatch):
     line = ui.failure_line("read_file", f"Tool error: No such file: {long_path}\nmore")
     assert line.startswith("read_file: Tool error: No such file:")
     assert len(line) <= ui.FAILURE_LINE_CHARS
+
+
+def test_a_servers_error_shows_the_servers_words():
+    """Not the fence around them, which is for the model."""
+    result = mcp_tools.fence_result("db.query", "no such table: orders", True)
+    assert ui.failure_line("mcp_call", result) == (
+        "mcp_call: MCP tool error from db.query: no such table: orders"
+    )
 
 
 def test_the_full_text_goes_to_the_event_log(monkeypatch):

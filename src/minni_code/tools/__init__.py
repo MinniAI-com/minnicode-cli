@@ -1,5 +1,15 @@
-from minni_code.memory import search as memory_search
-from minni_code.tools import (
+"""What the model can call. core/tool_records.py describes each tool and names the function that
+runs it and the one that previews it; here the names become functions."""
+
+import importlib
+from typing import Callable
+
+# Each module a record names, imported here so that a build that follows imports (the exe) holds
+# them all: a tool in a new module adds it (tests/core/test_tool_records.py says so).
+from minni_code.core import tool_records
+from minni_code.memory import search as memory_search  # noqa: F401
+from minni_code.tools import (  # noqa: F401
+    bulk_edit,
     chrome,
     customize_tools,
     fix_tools,
@@ -7,6 +17,7 @@ from minni_code.tools import (
     git,
     github,
     help_tools,
+    in_session,
     instruction_tools,
     look,
     memory_manage,
@@ -24,74 +35,26 @@ from minni_code.tools.schemas import (
     TOOL_SCHEMAS,
 )
 
+
+def _function(named: str) -> Callable:
+    """The function a record names: "tools.fs:read_file" is read_file in minni_code/tools/fs.py."""
+    module, _, function = named.partition(":")
+    return getattr(importlib.import_module(f"minni_code.{module}"), function)
+
+
 # name -> executor(root, **kwargs) -> str
 EXECUTORS = {
-    "read_file": fs.read_file,
-    "file_outline": fs.file_outline,
-    "run_tests": testing.run_tests,
-    "list_dir": fs.list_dir,
-    "search_files": search.search_files,
-    "glob": search.glob,
-    "repo_map": search.repo_map,
-    "git_status": git.below(lambda root, **kw: git.git_status(root)),
-    "git_diff": git.below(git.git_diff),
-    "update_todos": todo.update_todos,
-    "write_file": fs.write_file,
-    "edit_file": fs.edit_file,
-    "multi_edit": fs.multi_edit,
-    "replace_lines": fs.replace_lines,
-    "fetch_url": web.fetch_url,
-    "web_search": web.web_search,
-    "delete_file": fs.delete_file,
-    "move_file": fs.move_file,
-    "run_shell": shell.run_shell,
-    "chrome": chrome.chrome,
-    "stop_background": shell.stop_background,
-    "read_output": shell.read_output,
-    "look": look.look,
-    # Needs the session's client and usage: agent._execute_tool runs the real one
-    # (src/minni_code/engine/subagent.py); this entry is the answer where they are not reachable.
-    "delegate_task": lambda root, task, context="": "delegate_task is not available here",
-    "git_commit": git.below(git.git_commit),
-    "git_checkout_branch": git.below(git.git_checkout_branch),
-    "git_push": git.below(lambda root, **kw: git.git_push(root)),
-    "pr_create": git.below(github.pr_create),
-    "recall_memory": memory_tools.recall_memory,
-    "search_memory": memory_search.search_memory,
-    "save_memory": memory_tools.save_memory,
-    "save_instruction": instruction_tools.save_instruction,
-    "customize": customize_tools.customize,
-    "minnicode_help": help_tools.minnicode_help,
-    # Needs the session (its config, its console for the one question): agent._execute_tool
-    # runs the real one; this entry is the answer where the session is not reachable.
-    "minnicode_state": help_tools.unavailable,
-    "minnicode_propose": fix_tools.unavailable,
-    "manage_memory": memory_manage.unavailable,
-    "switch_model": lambda root, **kw: "switch_model is not available here",
-    "list_models": lambda root, **kw: "list_models is not available here",
-    "change_folder": lambda root, **kw: "change_folder is not available here",
-    "ask_user": lambda root, **kw: "ask_user is not available here",
+    tool.name: _function(tool.runner)
+    for tool in tool_records.TOOLS
+    if tool.runner != tool_records.MCP
 }
 
 # name -> preview(root, **kwargs) -> str | None, shown before a risky
 # tool executes; omitted tools (safe ones) never need a preview.
 PREVIEWS = {
-    "write_file": fs.preview_write_file,
-    "edit_file": fs.preview_edit_file,
-    "multi_edit": fs.preview_multi_edit,
-    "replace_lines": fs.preview_replace_lines,
-    "fetch_url": web.preview_fetch_url,
-    "web_search": web.preview_web_search,
-    "delete_file": fs.preview_delete_file,
-    "move_file": fs.preview_move_file,
-    "git_commit": git.below(git.preview_git_commit),
-    "git_checkout_branch": git.below(git.preview_git_checkout_branch),
-    "git_push": git.below(lambda root, **kw: git.preview_git_push(root)),
-    "pr_create": git.below(github.preview_pr_create),
-    "save_memory": memory_tools.preview_save_memory,
-    "save_instruction": instruction_tools.preview_save_instruction,
-    "customize": customize_tools.preview_customize,
-    "chrome": chrome.preview_chrome,
+    tool.name: _function(tool.preview)
+    for tool in tool_records.TOOLS
+    if tool.preview not in ("", tool_records.ITSELF)
 }
 
 __all__ = [

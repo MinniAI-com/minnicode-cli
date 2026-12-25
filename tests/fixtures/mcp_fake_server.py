@@ -9,6 +9,10 @@ stdio server. FAKE_MCP_MODE (comma-separated) picks the misbehaviour under test:
   bad_version   answers initialize with a revision nobody knows
   stderr_secret writes a bearer token to stderr at start
   deaf          stops reading stdin once its tools are listed
+  silent_call   never answers a call, and appends the method of each notification it gets to the
+                file FAKE_MCP_LOG names
+  newer_only    refuses initialize as a server of the 2026-07-28 spec does
+  no_initialize answers initialize with "method not found"
   store         adds insert (table, rows), which appends each call's arguments as one JSON line
                 to the file FAKE_MCP_LOG names, and lists it with the rest
 
@@ -131,9 +135,20 @@ def main():
     while True:
         msg = read()
         method, rid = msg.get("method"), msg.get("id")
-        if rid is None:
-            continue  # a notification
-        if method == "initialize":
+        if rid is None:  # a notification
+            if "silent_call" in MODES:
+                with open(os.environ["FAKE_MCP_LOG"], "a", encoding="utf-8") as log:
+                    log.write(json.dumps(msg) + "\n")
+            continue
+        if method == "initialize" and MODES & {"newer_only", "no_initialize"}:
+            error = {"code": -32601, "message": "Method not found"}
+            if "newer_only" in MODES:
+                data = {"supported": ["2026-07-28"], "requested": "2025-11-25"}
+                error = {"code": -32022, "message": "Unsupported protocol version", "data": data}
+            send({"jsonrpc": "2.0", "id": rid, "error": error})
+        elif method == "tools/call" and "silent_call" in MODES:
+            continue
+        elif method == "initialize":
             if "hang_init" in MODES:
                 continue
             version = msg["params"]["protocolVersion"]

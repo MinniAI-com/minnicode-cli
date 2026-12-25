@@ -84,11 +84,12 @@ def test_status_diff_memory_with_markup(repo):
 
 def test_shell_escape_output_with_markup(monkeypatch, tmp_path):
     from minni_code.engine import agent as agent_mod
+    from minni_code.engine import session_life
 
     console, buf = _console()
     state = _state(tmp_path, console)
     monkeypatch.setattr(agent_mod.shell, "run_shell", lambda *a, **k: "exit code: 0\n[/dim] [b]x")
-    agent_mod._shell_escape(state, "echo x")
+    session_life._shell_escape(state, "echo x")
     assert "[/dim] [b]x" in buf.getvalue()
     # The output is now delimited as untrusted data, so it is contained
     # rather than trailing (test_security_hardening covers the markers).
@@ -200,6 +201,7 @@ def test_prompt_renders_prompt_and_text_through_vt100(tmp_path):
 def test_shell_escape_shows_the_output_and_a_failed_code_only(monkeypatch, tmp_path):
     # "exit code: 0" stood above every `!` output.
     from minni_code.engine import agent as agent_mod
+    from minni_code.engine import session_life
 
     cases = (
         ("exit code: 0\n5b20b02 start", "5b20b02 start", ""),
@@ -209,7 +211,7 @@ def test_shell_escape_shows_the_output_and_a_failed_code_only(monkeypatch, tmp_p
         console, buf = _console()
         state = _state(tmp_path, console)
         monkeypatch.setattr(agent_mod.shell, "run_shell", lambda *a, r=result, **k: r)
-        agent_mod._shell_escape(state, "git log --oneline")
+        session_life._shell_escape(state, "git log --oneline")
         out = buf.getvalue()
         assert shown in out and "exit code:" not in out
         assert (code in out) if code else ("(exit code" not in out)

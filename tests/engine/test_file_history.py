@@ -15,9 +15,10 @@ def project(tmp_path):
 
 
 def change(history, project, path, text):
-    """What the agent does: snapshot (which tells the review), then write."""
+    """What the agent does: snapshot (which tells the review), write, settle."""
     history.snapshot(str(project), path)
     (project / path).write_text(text, encoding="utf-8", newline="")
+    history.settle()
 
 
 def test_restore_to_a_mark_puts_back_later_changes_only(project):
@@ -26,8 +27,7 @@ def test_restore_to_a_mark_puts_back_later_changes_only(project):
     mark = history.position()
     change(history, project, "a.txt", "two\n")
     change(history, project, "b.txt", "new\n")
-    paths = history.restore_to(str(project), mark)
-    assert sorted(paths) == ["a.txt", "b.txt"]
+    assert sorted(history.restore_to(mark).back) == ["a.txt", "b.txt"]
     assert (project / "a.txt").read_text() == "one\n"
     assert not (project / "b.txt").exists()
     assert history.position() == mark
@@ -37,13 +37,14 @@ def test_an_expired_mark_is_refused(project):
     history = FileHistory()
     mark = history.position()
     for n in range(MAX_ENTRIES + 5):
+        history.begin_turn()
         change(history, project, "a.txt", f"v{n}\n")
     assert history.trimmed == 5 and not history.mark_available(mark)
     with pytest.raises(ToolError, match="too old"):
-        history.restore_to(str(project), mark)
+        history.restore_to(mark)
     late = history.position() - 3
     assert history.mark_available(late)
-    history.restore_to(str(project), late)
+    history.restore_to(late)
     assert (project / "a.txt").read_text() == f"v{MAX_ENTRIES + 5 - 4}\n"
 
 
@@ -53,17 +54,18 @@ def test_undo_path_goes_to_the_first_snapshot_and_keeps_positions(project):
     change(history, project, "b.txt", "x\n")
     change(history, project, "a.txt", "two\n")
     position = history.position()
-    history.undo_path(str(project), "./a.txt")
+    history.undo_path("./a.txt")
     assert (project / "a.txt").read_bytes().decode() == OLD
     assert history.position() == position
     assert (project / "b.txt").read_text() == "x\n"
     with pytest.raises(ToolError):
-        history.undo_path(str(project), "never.txt")
+        history.undo_path("never.txt")
 
 
 def test_paths_since_a_position_survive_trimming(project):
     history = FileHistory()
     for n in range(MAX_ENTRIES + 3):
+        history.begin_turn()
         change(history, project, f"f{n}.txt", "x\n")
     start = history.position()
     change(history, project, "last.txt", "y\n")

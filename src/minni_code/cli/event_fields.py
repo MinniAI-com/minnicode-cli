@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 
 from minni_code.cli import ui
+from minni_code.core import tool_records, toolresult
 from minni_code.core.front_end import MAX_BODY
 
 MAX_SHELL_LINES = 2_000  # last lines of command output kept in a body
@@ -35,16 +36,25 @@ def tool_result_fields(name, args, result, preview) -> dict:
     args = args if isinstance(args, dict) else {}
     # A saved result carries the memory file MinniCode delivered with it: that is for the model,
     # and a resumed session would show its fence lines in the Terminal tab.
+    failed = toolresult.failed(result)
     result = str(result or "")
     if loader.MEMORY_FENCE in result:
         result = loader.without_blocks(result)
-    if ui.looks_like_tool_failure(result):
+    if failed:
         body, truncated = _cap_body(result)
         return {
             "summary": _first_line(result) or "failed",
             "body": body,
             "truncated": truncated,
             "diff": None,
+        }
+    if getattr(args.get("edits"), "bulk", False):
+        body, truncated = _cap_body(result)
+        return {
+            "summary": _first_line(result),
+            "body": body,
+            "truncated": truncated,
+            "diff": ui.diff_data(preview),
         }
     if name in ui._EDIT_TOOLS:
         diff = ui.diff_data(preview)
@@ -57,7 +67,7 @@ def tool_result_fields(name, args, result, preview) -> dict:
         if name == "write_file":
             lines = len(str(args.get("content") or "").splitlines())
             return {"summary": f"Wrote {lines} lines", "body": "", "truncated": False, "diff": None}
-    if name in ("run_shell", "run_tests"):
+    if name in tool_records.RUNS_COMMANDS:
         lines = result.splitlines()
         code = None
         m = re.match(r"exit code: (-?\d+)$", lines[0].strip()) if lines else None

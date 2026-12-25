@@ -24,12 +24,12 @@ import os
 from dataclasses import dataclass
 from typing import Optional
 
+from minni_code.core import tool_records
+
 KINDS = ("forbid_command", "forbid_edit", "require_command", "require_tests")
 MAX_NUDGES = 2
-_EDITS = frozenset(
-    {"write_file", "edit_file", "multi_edit", "replace_lines", "move_file", "delete_file"}
-)
-_PATH_ARGS = ("path", "new_path")
+_EDITS = tool_records.CHANGES_FILES
+_PATH_ARGS = tool_records.PATH_ARGS
 
 
 @dataclass

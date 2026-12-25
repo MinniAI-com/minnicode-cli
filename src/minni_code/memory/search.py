@@ -13,8 +13,9 @@ keeps a subset of it and one line, "N more: search_memory(query)":
 over each memory's name, description, triggers and text. Local: no network, no model. A hit
 counts as use for memory upkeep, as a recall does.
 
-Only the memories the index itself would hold are searched or kept: never one changed outside
-MinniCode, never a put-away one.
+Never one changed outside MinniCode, never a put-away one. The notes the index only counts (the
+model saved them and the person did not ask: lifecycle.unasked) are searched, and every hit says
+which of its words are the person's.
 """
 
 from __future__ import annotations
@@ -48,7 +49,7 @@ def long(entries: list) -> bool:
 
 
 def _metas(root: str, scope: str) -> list:
-    """The memories the index holds, with their files' fields: memorydir's own filter."""
+    """The memories of this tier with their files' fields, but one changed outside MinniCode."""
     from minni_code.memory import signing
 
     has_key = signing.key() is not None
@@ -179,8 +180,9 @@ def search(root: str, query: str, limit: int = RESULTS) -> list:
 
 def search_memory(root: str, query: str) -> str:
     """The tool: the best memories for the query, each a name, its line and the start of its
-    text; a hit counts as use for upkeep (usage.recalled)."""
-    from minni_code.memory import usage
+    text, on two lines a memory cannot add to; what the model wrote is said to be the model's.
+    A hit counts as use for upkeep (usage.recalled)."""
+    from minni_code.memory import lifecycle, usage
     from minni_code.tools.fs import ToolError, assert_allowed_root
 
     assert_allowed_root(root)
@@ -191,11 +193,17 @@ def search_memory(root: str, query: str) -> str:
     if not hits:
         return "No saved memory matches. recall_memory(name) reads one by its name."
     lines = []
+    metas = {(s, m["name"]): m for s in memorydir.SCOPES for m in _metas(root, s)}
     for scope, name, description, text in hits:
         usage.recalled(root, name, scope)
+        meta = metas.get((scope, name), {})
         snippet = " ".join(text.split())
         if len(snippet) > SNIPPET_CHARS:
             snippet = snippet[:SNIPPET_CHARS].rstrip() + "..."
         tier = " (applies in every project)" if scope == "user" else ""
+        if lifecycle.asked_for(meta):
+            description, snippet = f"{description} (the user's words)", f"(the model's) {snippet}"
+        elif lifecycle.whose(meta) is lifecycle.Whose.MODEL or lifecycle.unasked(meta):
+            tier += " (the model wrote it, not the user)"
         lines.append(f"- {name}{tier}: {description}\n  {snippet}")
     return "\n".join(lines) + "\nrecall_memory(name) reads one in full."

@@ -64,6 +64,8 @@ class Nudged:
     # "batch", "todo_alone", "todo_stale",
     # "instructions" (the user's must-hold rules, custom/checks.py)
     # "facts" (once a session: save what was learned about the project, project_facts.py)
+    # "save" (the person asked for a save, or the reply claims one, and none worked)
+    # "withheld" (a tool nobody could say yes to left the message's tools)
     # "look" (files of an open program changed and the model did not look at its window)
     # "unverified" (files changed and the reply names nothing it left unverified)
     # "open_work" (the reply ends on a list of work it left open, with no question)

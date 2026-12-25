@@ -146,7 +146,7 @@ def test_replace_lines_undo_restores(tmp_path):
         history,
     )
     assert (tmp_path / "a.py").read_text() == "one\nTWO\nthree\n"
-    history.undo(str(tmp_path))
+    history.undo()
     assert (tmp_path / "a.py").read_text() == "one\ntwo\nthree\n"
 
 

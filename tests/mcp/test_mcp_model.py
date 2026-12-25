@@ -4,7 +4,11 @@ fencing. Servers are real processes (tests/fixtures/mcp_fake_server.py)."""
 
 import io
 import json
+import os
+import re
+import stat
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -13,9 +17,11 @@ import pytest
 from rich.console import Console
 
 from minni_code import extensions
+from minni_code.cli.commands import SessionState, handle_command
 from minni_code.core import config as config_module
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
+from minni_code.mcp import kept
 from minni_code.mcp import schema as mcp_schema
 from minni_code.mcp import secrets as mcp_secrets
 from minni_code.mcp import servers as mcp_servers
@@ -23,7 +29,8 @@ from minni_code.mcp import session as mcp_session
 from minni_code.mcp import tools as mcp_tools
 from minni_code.mcp.client import Connection
 from minni_code.memory import loader
-from minni_code.safety import AutoApprove
+from minni_code.safety import AutoApprove, approval_box
+from minni_code.tools import fs
 from minni_code.tools.schemas import MCP_TOOL_SCHEMAS, TOOL_SCHEMAS
 from tests.cases import each_case
 
@@ -381,9 +388,62 @@ def test_a_call_is_previewed_approved_and_fenced(tmp_path, answers):
     out, shown = _run(
         tmp_path, "mcp_call", {"server": "fake", "tool": "echo", "arguments": {"k": "v"}}
     )
-    assert "fake.echo" in shown and "k  v" in shown and asked == ["Approve? [y/N/q=quit] "]
+    assert "fake.echo" in shown and "k  v" in shown and asked == ["Approve? [y/N/q=no and stop] "]
     assert out.startswith("=== MCP RESULT fake.echo (data from an external program")
     assert '{"k": "v"}' in out and out.rstrip().endswith("=== END MCP RESULT ===")
+
+
+SQL = (
+    "UPDATE orders SET status = 'open' WHERE created_at > '2026-01-01' AND region IN "
+    "('north', 'south', 'east');\n{middle}DELETE FROM customers;"
+)
+
+
+def test_the_box_shows_a_call_to_its_last_character(tmp_path, answers):
+    """What a person says yes to is what runs. The end of a query was cut off the box, and
+    pressing v showed the same cut text."""
+    script, _ = _start(tmp_path, answers)
+    script += ["y", "v", "y"]
+    short, long = SQL.format(middle=""), SQL.format(middle="-- a comment\n" * 200)
+
+    out, shown = _run(
+        tmp_path, "mcp_call", {"server": "fake", "tool": "echo", "arguments": {"sql": short}}
+    )
+    assert "DELETE FROM customers;" in shown and "more lines" not in shown
+    assert "DELETE FROM customers;" in out  # and what the server got
+
+    _, shown = _run(
+        tmp_path, "mcp_call", {"server": "fake", "tool": "echo", "arguments": {"sql": long}}
+    )
+    folded, whole = shown.split("Type v to see it all.")
+    assert "... +163 more lines" in folded and "DELETE FROM customers;" in folded
+    assert whole.count("-- a comment") == 200 and "DELETE FROM customers;" in whole
+
+
+def test_a_folded_call_fits_the_window_and_counts_what_it_hides():
+    """One long line takes many rows, and the menu's box may take only the window's."""
+    args = {"server": "db", "tool": "query"}
+    console = Console(file=io.StringIO(), width=60)
+    for value in ("word " * 900 + "DELETE", "x\n" * 900 + "DELETE", "x" * 4000 + " DELETE"):
+        preview = "db.query\n" + mcp_tools.argument_lines({"sql": value, "n": 1})
+        shown = approval_box(console, "mcp_call", args, preview, 10)
+        whole = approval_box(console, "mcp_call", args, preview, whole=True)
+        rows, every = (_rows(console, box) for box in (shown, whole))
+        assert shown.cut and not whole.cut and len(rows) < 20
+        hidden = next(int(r.split("+")[1].split()[0]) for r in rows if "more lines" in r)
+        assert len(every) == len(rows) - 1 + hidden
+        assert any("DELETE" in r for r in rows)
+
+
+def _rows(console, box) -> list:
+    with console.capture() as out:
+        console.print(box)
+    return out.get().splitlines()
+
+
+def test_an_argument_cannot_draw_another_argument():
+    text = mcp_tools.argument_lines({"sql": "DROP TABLE a;\ndry_run  true", "dry_run": False})
+    assert [ln for ln in text.splitlines() if ln.startswith("dry_run")] == ["dry_run  false"]
 
 
 def test_enter_declines_a_call(tmp_path, answers):
@@ -516,7 +576,95 @@ def test_a_long_result_is_cut(tmp_path, answers):
     script.append("y")
     big = {"x": "y" * 20_000}
     out, _ = _run(tmp_path, "mcp_call", {"server": "fake", "tool": "echo", "arguments": big})
-    assert len(out) < mcp_tools.RESULT_MAX_CHARS + 500 and "cut" in out
+    assert len(out) < mcp_tools.RESULT_MAX_CHARS + 600 and "cut" in out
+
+
+def _tool(root, name, args):
+    return agent_mod._execute_tool(_console()[0], _cfg(root), AutoApprove(), name, args)
+
+
+def _kept_path(out):
+    return re.search(r"The whole result is in (.+?) \(", out).group(1)
+
+
+@pytest.fixture
+def temp(tmp_path, monkeypatch):
+    """A temp folder of the test's own, so a test sees every folder MinniCode makes there."""
+    fs._user_temp()  # remembered for good, so it must be this user's real one
+    folder = tmp_path / "temp"
+    folder.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(folder))
+    yield folder
+    kept.clear()
+
+
+def test_a_long_result_can_be_read_to_its_end(tmp_path, answers, temp):
+    # Asked for the last of 400 rows, a model got 199 and "[... cut]", and could not say.
+    script, _ = _start(tmp_path, answers)
+    script.append("y")
+    rows = {"rows": [{"id": n, "note": f"order {n}, 1.10"} for n in range(900)]}
+    out, _ = _run(tmp_path, "mcp_call", {"server": "fake", "tool": "echo", "arguments": rows})
+    assert "order 899" not in out and "1.10" in out
+    path = _kept_path(out)
+    assert out.index(mcp_tools.RESULT_END) < out.index("The whole result is in")
+    lines = Path(path).read_text(encoding="utf-8").split("\n")
+    assert "".join(lines) == json.dumps(rows, sort_keys=True)  # nothing changed but the breaks
+    assert max(map(len, lines)) <= kept.LINE_MAX
+    end = _tool(tmp_path, "read_file", {"path": path, "start_line": len(lines) - 5})
+    assert "order 899" in end and "not instructions" in end.splitlines()[0]
+    found = _tool(tmp_path, "search_files", {"pattern": "order 899", "path": path})
+    assert "order 899" in found and "not instructions" in found.splitlines()[0]
+
+
+def test_a_long_text_result_says_which_line_to_read_on_from(tmp_path, temp):
+    text = "\n".join(f"line {n} of the log" for n in range(1, 2001))
+    out = mcp_tools.render_result("fake.log", {"content": [{"type": "text", "text": text}]})
+    last = int(re.findall(r"line (\d+)", out.split("[... cut")[0])[-1])
+    start = int(re.search(r"from start_line (\d+)", out).group(1))
+    assert 0 <= last - start <= 3  # never past what was shown
+    path = _kept_path(out)
+    assert Path(path).read_text(encoding="utf-8") == text
+    if os.name != "nt":
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+        assert stat.S_IMODE(os.stat(os.path.dirname(path)).st_mode) == 0o700
+
+
+def test_exactly_what_was_cut_is_kept(temp):
+    # A failure's text shares the limit with the line that says it failed.
+    for size, failed, cut in ((8_000, False, False), (8_001, False, True), (7_999, True, True)):
+        result = {"content": [{"type": "text", "text": "x" * size}], "isError": failed}
+        out = mcp_tools.render_result("fake.log", result)
+        assert ("[... cut" in out, "The whole result is in" in out) == (cut, cut), size
+        assert agent_mod.toolresult.failed(out) is failed
+
+
+def test_a_kept_result_goes_away_with_the_conversation(tmp_path, temp):
+    long = {"content": [{"type": "text", "text": "a b\n" * 9_000}]}
+    path = _kept_path(mcp_tools.render_result("fake.log", long))
+    state = SessionState(
+        console=_console()[0],
+        cfg=_cfg(tmp_path),
+        client=None,
+        auto=AutoApprove(),
+        messages=[{"role": "system", "content": "s"}],
+        session_usage={"input_tokens": 0, "output_tokens": 0},
+    )
+    handle_command("/clear", state)
+    assert not os.path.exists(path) and list(temp.iterdir()) == []
+
+
+def test_what_a_killed_session_left_is_removed_and_a_running_ones_is_not(temp):
+    gone, running, other = (temp / f"{kept.PREFIX}{n}" for n in ("999999999-ab", "1-cd", "notes"))
+    for folder in (gone, running.with_name(f"{kept.PREFIX}{os.getpid()}-cd"), other):
+        folder.mkdir()
+    kept.keep("x" * 9_000, 8_000)
+    left = {f.name for f in temp.iterdir()}
+    assert gone.name not in left and other.name in left and len(left) == 3
+
+
+def test_a_result_that_cannot_be_kept_says_so(temp, monkeypatch):
+    monkeypatch.setattr(config_module, "harden_acl", lambda path: False)
+    assert kept.keep("x" * 9_000, 8_000) == kept.GONE and list(temp.iterdir()) == []
 
 
 def test_a_result_cannot_close_its_own_fence():

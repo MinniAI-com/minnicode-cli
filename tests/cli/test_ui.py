@@ -6,7 +6,6 @@ from rich.segment import ControlType
 from minni_code.cli.ui import (
     _live_panel,
     _ReflowLiveRender,
-    looks_like_tool_failure,
     stream_assistant,
 )
 
@@ -87,29 +86,6 @@ def test_stream_assistant_no_panel_for_tool_only_turn():
     assert result["message"]["tool_calls"][0]["function"]["name"] == "list_dir"
     # no visible text was ever streamed, so nothing should be printed
     assert console.file.getvalue().strip() == ""
-
-
-def test_looks_like_tool_failure_matches_every_bad_call_shape():
-    # Every literal prefix _execute_tool and the pre-dispatch validation code
-    # actually produce -- most real ToolError text (e.g. fs.py's "No such
-    # file: ...") only reaches here wrapped as "Tool error: ...", which used
-    # to slip past this check entirely (the auto-continue fix).
-    assert looks_like_tool_failure("Malformed tool call from the model: missing function name.")
-    assert looks_like_tool_failure("Invalid JSON arguments from model: Expecting value")
-    assert looks_like_tool_failure("Invalid arguments for read_file: unexpected keyword")
-    assert looks_like_tool_failure("Tool error: No such file: sync.py")
-    assert looks_like_tool_failure("Tool error: 'x' is refused: looks like a secrets file.")
-    assert looks_like_tool_failure("Unexpected error running read_file: boom")
-    assert looks_like_tool_failure("Unknown tool: made_up_tool")
-    assert looks_like_tool_failure("Refused: 'x' is inside a system or program folder")
-    # A command killed at its timeout (Desktop's card showed it as passed).
-    assert looks_like_tool_failure("[timed out after 10s -- pass a larger 'timeout' (max 600)]")
-    assert not looks_like_tool_failure("")
-    assert not looks_like_tool_failure("Wrote 42 bytes to sync.py")
-    assert not looks_like_tool_failure("Cancelled by user (session quit).")
-    assert not looks_like_tool_failure(
-        "User declined to run this action. Do not repeat the identical tool call."
-    )
 
 
 def test_a_forced_terminal_on_a_pipe_prints_the_reply_once(monkeypatch):

@@ -6,6 +6,7 @@ import shutil
 import subprocess
 from typing import Optional
 
+from minni_code.core import toolresult
 from minni_code.tools.fs import (
     ToolError,
     assert_allowed_root,
@@ -25,8 +26,10 @@ from minni_code.tools.fs import (
 # SSH remote) and is refused separately in _refuse_hostile_config instead.
 _GIT_SAFE_FLAGS = [
     "--no-pager",
+    # Empty, not "false": both mean off, but git before 2.36 reads any word here as the name of a
+    # program, runs "false" and writes the index anew at every status.
     "-c",
-    "core.fsmonitor=false",
+    "core.fsmonitor=",
     "-c",
     "protocol.ext.allow=never",
     # Git started in a submodule reads that submodule's own config, so none is started there:
@@ -126,6 +129,7 @@ class HostileRepo(GitRefused):
 # These only read, and run nothing the config names once _GIT_SAFE_FLAGS are set.
 _READS = {
     "cat-file",
+    "check-ignore",
     "config",
     "for-each-ref",
     "init",
@@ -155,7 +159,7 @@ _SIGNS_IN = {
     "worktree",
 }
 # Read commands that never open an object, so there is none for git to go and fetch.
-_NO_OBJECTS = {"config", "init", "ls-files", "remote", "symbolic-ref", "version"}
+_NO_OBJECTS = {"check-ignore", "config", "init", "ls-files", "remote", "symbolic-ref", "version"}
 _NO_OBJECTS_REV_PARSE = {"--abbrev-ref", "--git-path", "--show-toplevel"}
 # Written after the command's name. Without the first, git runs `git status` in each submodule,
 # where the submodule's config names the programs. A submodule on another commit still shows.
@@ -245,6 +249,15 @@ def read_blob(root: str, commit: str, path: str, timeout: int = 30) -> Optional[
     goes to a remote for one it misses. Raises HostileRepo as _run_git does."""
     done = _start_git(root, ["cat-file", "blob", f"{commit}:{path}"], timeout, None, {})
     return done.stdout if done.returncode == 0 else None
+
+
+def run_bytes(
+    root: str, args: list[str], timeout: int, given: Optional[bytes] = None
+) -> subprocess.CompletedProcess:
+    """_run_git with bytes in and out, for file names and contents as they are. It never waits
+    for git's lock and never writes the index anew, so it can run beside the person's own git."""
+    env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0"}
+    return _start_git(root, args, timeout, env, {"input": given or b""})
 
 
 def _start_git(
@@ -589,7 +602,7 @@ def git_commit(root: str, message: str, paths: list[str] = None) -> str:
     # somehow reachable, a commit made by the agent never runs one.
     commit_result = _run_git(root, ["commit", "--no-verify", "-m", message])
     if commit_result.returncode != 0:
-        return (
+        return toolresult.Failure(
             f"git commit failed (exit {commit_result.returncode}): {commit_result.stderr.strip()}"
         )
     note = (
@@ -622,7 +635,9 @@ def git_checkout_branch(root: str, branch: str, base: Optional[str] = None) -> s
     from_name = start or _current_branch(root)
     result = _run_git(root, ["checkout", "-b", branch, *([start] if start else [])])
     if result.returncode != 0:
-        return f"git checkout -b failed (exit {result.returncode}): {result.stderr.strip()}"
+        return toolresult.Failure(
+            f"git checkout -b failed (exit {result.returncode}): {result.stderr.strip()}"
+        )
     # Name the starting point: a model asked for "from main" while on another branch must
     # be able to see that it did not get main.
     sha = _run_git(root, ["rev-parse", "--short", "HEAD"]).stdout.strip()
@@ -871,6 +886,20 @@ def git_push(root: str) -> str:
 
     result = _run_git(root, ["push", "--no-verify", "origin", f"HEAD:{branch}"])
     if result.returncode != 0:
-        return f"git push failed (exit {result.returncode}): {result.stderr.strip()}"
+        return toolresult.Failure(
+            f"git push failed (exit {result.returncode}): {result.stderr.strip()}"
+        )
     output = (result.stdout.strip() + "\n" + result.stderr.strip()).strip()
     return output or f"Pushed '{branch}' to origin."
+
+
+# What the model's git tools run (core/tool_records.py names them): each in the one repository
+# below the root when the root is in none.
+status_below = below(lambda root, **kw: git_status(root))
+diff_below = below(git_diff)
+commit_below = below(git_commit)
+checkout_branch_below = below(git_checkout_branch)
+push_below = below(lambda root, **kw: git_push(root))
+preview_commit_below = below(preview_git_commit)
+preview_checkout_branch_below = below(preview_git_checkout_branch)
+preview_push_below = below(lambda root, **kw: preview_git_push(root))

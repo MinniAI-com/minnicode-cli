@@ -12,6 +12,7 @@ from minni_code.cli.commands import SessionState
 from minni_code.core import interrupt
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
+from minni_code.engine import session_life
 from minni_code.safety import AutoApprove
 
 SLEEP = f'"{sys.executable}" -c "import time; time.sleep(30)"'
@@ -36,12 +37,12 @@ def state(tmp_path):
 
 
 def test_esc_stops_the_command_and_the_session_goes_on(state, monkeypatch):
-    monkeypatch.setattr(agent_mod, "_can_watch_keys", lambda console: True)
+    monkeypatch.setattr(session_life, "_can_watch_keys", lambda console: True)
     began = time.monotonic()
     keys = iter([None] * 10 + [interrupt.ESC])
     real = interrupt.WATCHER.start
     monkeypatch.setattr(interrupt.WATCHER, "start", lambda: real(read_key=lambda: next(keys, None)))
-    agent_mod._shell_escape(state, SLEEP)
+    session_life._shell_escape(state, SLEEP)
     assert time.monotonic() - began < 15
     assert "stopped" in state.buf.getvalue()
     assert not interrupt.interrupted()  # the next turn does not start already stopped
@@ -53,12 +54,12 @@ def test_ctrl_c_stops_the_command_and_the_session_goes_on(state, monkeypatch):
 
     monkeypatch.setattr(agent_mod.shell, "run_shell", pressed)
     before = list(state.messages)
-    agent_mod._shell_escape(state, "sleep 30")  # does not raise
+    session_life._shell_escape(state, "sleep 30")  # does not raise
     assert "Ctrl+C" in state.buf.getvalue()
     assert state.messages == before
 
 
 def test_a_pipe_is_not_watched(state, monkeypatch):
     monkeypatch.setattr(interrupt.WATCHER, "start", lambda: pytest.fail("no keyboard here"))
-    agent_mod._shell_escape(state, f'"{sys.executable}" -c "print(42)"')
+    session_life._shell_escape(state, f'"{sys.executable}" -c "print(42)"')
     assert "42" in state.buf.getvalue()

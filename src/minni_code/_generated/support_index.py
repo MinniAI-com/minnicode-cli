@@ -22,7 +22,7 @@ ENTRIES = (
         "section": "1. Splitting MINNI.md (`/memory apply`)",
         "heading": '/init agents wrote nothing, or "AGENTS.md here is MinniCode Desktop\'s memory stub"',
         "patterns": ("AGENTS\\.md\\s+here\\s+is\\s+MinniCode\\s+Desktop's\\s+memory\\s+stub",),
-        "cause": '`/init agents` drafts the repo\'s `AGENTS.md` and writes it only after your yes. It wrote nothing when: you chose No, Enter or Esc; the reply had no draft ("No AGENTS.md was proposed"); the draft matched the file ("already says this"); it held something shaped like a key or password; it ran past 300 lines. It does not run in a `-p` run (nobody to say yes), and it leaves MinniCode Desktop\'s memory stub alone. While it runs, the file tools are refused ("nothing is written until the person says yes"), and if `AGENTS.md` changed anyway it is put back. `CLAUDE.md` is read, never changed.',
+        "cause": '`/init agents` drafts the repo\'s `AGENTS.md` and writes it only after your yes. It wrote nothing when: you chose No, Enter or Esc; the reply had no draft ("No AGENTS.md was proposed"); the draft matched the file ("already says this"); it held something shaped like a key or password; it ran past 300 lines. It does not run in a `-p` run (nobody to say yes), and it leaves MinniCode Desktop\'s memory stub alone. While it runs, the file tools are refused ("nothing is written until the person says yes"). `CLAUDE.md` is read, never changed.',
         "fix": 'run `/init agents` again in a terminal session and pick "Yes, write AGENTS.md", or "Write it to AGENTS.minnicode.md instead" to compare first. In Desktop, plain `/init` writes the project\'s notes to `MINNI.md`.',
         "id": "init-agents-wrote-nothing-or-139053",
     },
@@ -689,9 +689,19 @@ ENTRIES = (
         "patterns": (
             "'grep'\\s+would\\s+print\\s+'\\.env':\\s+use\\s+the\\s+search_files\\s+tool,\\s+or\\s+add\\s+\\-\\-exclude='\\.env\\*'",
         ),
-        "cause": "`grep -r` over a project with a `.env`.",
-        "fix": "as the message says; `grep -rl` (names only) and `--include='*.py'` also run.",
+        "cause": "`grep -r` over a project with a `.env`. It also comes when the command's `--exclude='.env*'` does not hold: a later `--include='*'` takes the file back in, an option before it uses it up as its value (`-e --exclude=...`), it stands after `--`, or the command has an option MinniCode does not know.",
+        "fix": "as the message says; `grep -rl` (names only) and `--include='*.py'` also run. Put `--exclude` after any `--include`. For `rg` the message says to leave out the option that shows hidden files.",
         "id": "grep-would-print-env-use-the-04c827",
+    },
+    {
+        "section": "3. Writing memory (`/remember`, `/reflect`)",
+        "heading": "\"'cat' would print '.env', which 'find' hands it: add ! -name '.env*' to the find, …\"",
+        "patterns": (
+            "'cat'\\s+would\\s+print\\s+'\\.env',\\s+which\\s+'find'\\s+hands\\s+it:\\s+add\\s+!\\s+\\-name\\s+'\\.env\\*'\\s+to\\s+the\\s+find,",
+        ),
+        "cause": "one part of the command finds files and another prints them (`find . -type f -exec cat {} +`, `find . | xargs grep x`, a loop, `cat $(...)`), and a `.env` of the project is among them. It is the same rule as for `grep -r`. \"would print '.env' out of the archive\" is a `tar` that goes to the screen. MinniCode also refuses when it cannot tell whether the file is left out, for example with only `-size` or `-newer`.",
+        "fix": "as the message says: leave the file out (`! -name '.env*'` in a `find`, `--exclude='.env*'` in a `grep` or a `tar`), or pick the files by name (`-name '*.py'`). Programs that only count, list, move or check files (`wc -l`, `ls`, `grep -l`) run as they are.",
+        "id": "cat-would-print-env-which-find-4283a4",
     },
     {
         "section": "3. Writing memory (`/remember`, `/reflect`)",
@@ -845,6 +855,84 @@ ENTRIES = (
         "cause": "an imported project has a link where a memory file goes, such as `AGENTS.md` or `.minnimemory`, so MinniCode left its memory alone. The project itself was imported.",
         "fix": "replace the link with a real file, then run `/memory apply`.",
         "id": "memory-not-set-up",
+    },
+    {
+        "section": "4. Restore and undo",
+        "heading": '"… stays as it is: it changed after MinniCode\'s last edit."',
+        "patterns": (
+            "stays\\s+as\\s+it\\s+is:\\s+it\\s+changed\\s+after\\s+MinniCode's\\s+last\\s+edit\\.",
+        ),
+        "cause": "`/undo` found that the file no longer says what MinniCode left in it: you typed in it, or a command or another program wrote it. Putting the old version back would throw that away, so this file is left alone. The other files of the turn went back.",
+        "fix": "nothing, if you want to keep it. `/undo force` puts the old version back after it saved a copy of the file as it is now, and prints where: `undo-copies` in MinniCode's home, readable by you only. MinniCode never deletes those copies.",
+        "id": "stays-as-it-is-it-changed-after-6bc31e",
+    },
+    {
+        "section": "4. Restore and undo",
+        "heading": '"Not undone: … changed after …, so it stays as it is. /instructions undo force …"',
+        "patterns": (
+            "Not\\s+undone:.*?changed\\s+after.*?,\\s+so\\s+it\\s+stays\\s+as\\s+it\\s+is\\.\\s+/instructions\\s+undo\\s+force",
+        ),
+        "cause": "the file of a customization (your identity, a skill, a profile, a role, a hook) says something else than what MinniCode wrote, or a setting was changed again since. The old version would be written over that.",
+        "fix": "nothing, if you want to keep it. `/instructions undo force` puts the old version back after it saved a copy of the file as it is now, and prints where.",
+        "id": "not-undone-changed-after-so-it-78b97c",
+    },
+    {
+        "section": "4. Restore and undo",
+        "heading": '"… changed while Chrome worked, so it was not written over."',
+        "patterns": (
+            "changed\\s+while\\s+Chrome\\s+worked,\\s+so\\s+it\\s+was\\s+not\\s+written\\s+over\\.",
+        ),
+        "cause": "the file a download or a screenshot was going to be saved in was saved by you, or by a program, while Chrome was still at it. Nothing was written.",
+        "fix": "none needed. The model is told to save under a new name.",
+        "id": "changed-while-chrome-worked-so-90e224",
+    },
+    {
+        "section": "4. Restore and undo",
+        "heading": '"… could not be put back: …"',
+        "patterns": ("could\\s+not\\s+be\\s+put\\s+back:",),
+        "cause": "the file could not be written (it is open in another program, the folder is read only, the disk is full). It was left as it is.",
+        "fix": "close the program or free the space, then `/undo force`.",
+        "id": "could-not-be-put-back",
+    },
+    {
+        "section": "4. Restore and undo",
+        "heading": '"The last turn ran 2 commands and 1 MCP call, and MinniCode cannot undo those."',
+        "patterns": (
+            "The\\s+last\\s+turn\\s+ran\\s+2\\s+commands\\s+and\\s+1\\s+MCP\\s+call,\\s+and\\s+MinniCode\\s+cannot\\s+undo\\s+those\\.",
+        ),
+        "cause": "a git step (a commit, a branch, a push) is never taken back, and for a command or an MCP call MinniCode needs git to see which files it changed. The line says what was missing: the folder has no git, git ignores the folder, the project is too large for git to list in 5 seconds, its git config names a program to run, or a program was left running. When the last turn did nothing else, no file is put back, so an earlier turn is never taken for the last one.",
+        "fix": "undo it by hand, or with git. `/undo` once more takes back the turn before. In a folder with no git, `git init` is enough for the commands after it.",
+        "id": "the-last-turn-ran-2-commands-and-d55991",
+    },
+    {
+        "section": "4. Restore and undo",
+        "heading": '"…, so MinniCode cannot see which files a command changes here, and /undo cannot put them back."',
+        "patterns": (
+            ",\\s+so\\s+MinniCode\\s+cannot\\s+see\\s+which\\s+files\\s+a\\s+command\\s+changes\\s+here,\\s+and\\s+/undo\\s+cannot\\s+put\\s+them\\s+back\\.",
+        ),
+        "cause": "as above. MinniCode asks git which files changed around each command and MCP call, and here it cannot. Said once a session. What the file tools change still goes back with `/undo`.",
+        "fix": "`git init` in a folder with no git.",
+        "id": "so-minnicode-cannot-see-which-f4245c",
+    },
+    {
+        "section": "4. Restore and undo",
+        "heading": '"While it ran, also changed: …, and /undo cannot put that back: …"',
+        "patterns": (
+            "While\\s+it\\s+ran,\\s+also\\s+changed:.*?,\\s+and\\s+/undo\\s+cannot\\s+put\\s+that\\s+back:",
+        ),
+        "cause": "a command or an MCP tool changed this file, and MinniCode has no copy of what it held. The line says why: the file is larger than 5 MB, there was more than 50 MB or 2,000 files to keep at once, it is a secrets file (never opened), or it is a link or a folder with its own git.",
+        "fix": "if it was in a commit, `git checkout -- <file>` brings back that version.",
+        "id": "while-it-ran-also-changed-and-14d308",
+    },
+    {
+        "section": "4. Restore and undo",
+        "heading": '"A command changed some of these, so what they said until now is kept for 30 days in …"',
+        "patterns": (
+            "A\\s+command\\s+changed\\s+some\\s+of\\s+these,\\s+so\\s+what\\s+they\\s+said\\s+until\\s+now\\s+is\\s+kept\\s+for\\s+30\\s+days\\s+in",
+        ),
+        "cause": "`/undo` put back files that changed while a command or an MCP tool ran. MinniCode cannot tell the command's writing from yours in those seconds, and a file the command moved in may be the only copy, so it saved what they held first. Only you can read that folder, and it goes after 30 days.",
+        "fix": "none needed. Take what you miss from that folder.",
+        "id": "a-command-changed-some-of-these-1d12a9",
     },
     {
         "section": "4. Restore and undo",
@@ -1659,6 +1747,16 @@ ENTRIES = (
     },
     {
         "section": "10. Network, crashes and updates (after 0.8.0)",
+        "heading": '"(your message and the finished steps are kept: type continue to go on)"',
+        "patterns": (
+            "\\(your\\s+message\\s+and\\s+the\\s+finished\\s+steps\\s+are\\s+kept:\\s+type\\s+continue\\s+to\\s+go\\s+on\\)",
+        ),
+        "cause": "the turn failed part way: the provider stopped answering, a reply was cut off twice, or MinniCode hit an error of its own (the line above it says which). What you asked and every step that finished stay in the conversation.",
+        "fix": 'type `continue`. If the line says "except what the last step returned", the provider refused the request with that result in it, so it was left out; the work itself was done.',
+        "id": "your-message-and-the-finished-9076d0",
+    },
+    {
+        "section": "10. Network, crashes and updates (after 0.8.0)",
         "heading": 'A reply stops part-way and the turn starts over ("provider busy, retrying")',
         "patterns": ("provider\\s+busy,\\s+retrying",),
         "cause": "",
@@ -2403,6 +2501,36 @@ ENTRIES = (
     },
     {
         "section": "12. MCP servers (`/mcp`)",
+        "heading": '"MCP server … speaks only MCP revision …, and MinniCode speaks … and older"',
+        "patterns": (
+            "MCP\\s+server.*?speaks\\s+only\\s+MCP\\s+revision.*?,\\s+and\\s+MinniCode\\s+speaks.*?and\\s+older",
+        ),
+        "cause": 'the server dropped the way MinniCode opens a connection. MCP changed it in revision 2026-07-28, and this server no longer answers the old way. "a newer MCP revision" means that it did not say which one it speaks.',
+        "fix": "use an older release of that server, or one that speaks both. For a server started with `npx`, put the older version after the package name in `args` (`package@1.2.3`).",
+        "id": "mcp-server-speaks-only-mcp-c56342",
+    },
+    {
+        "section": "12. MCP servers (`/mcp`)",
+        "heading": '"MCP server … did not answer tools/call within 120 s, so MinniCode told it to stop. It may still have done it"',
+        "patterns": (
+            "MCP\\s+server.*?did\\s+not\\s+answer\\s+tools/call\\s+within\\s+120\\s+s,\\s+so\\s+MinniCode\\s+told\\s+it\\s+to\\s+stop\\.\\s+It\\s+may\\s+still\\s+have\\s+done\\s+it",
+        ),
+        "cause": "the call took longer than MinniCode waits. The server was told to stop, and some finish anyway.",
+        "fix": "look in the app the server works on before you ask for the same thing again. Ask for less at once if it is slow every time.",
+        "id": "mcp-server-did-not-answer-tools-e84d6e",
+    },
+    {
+        "section": "12. MCP servers (`/mcp`)",
+        "heading": '"[The whole result is in … for the rest of this conversation. Read on with read_file …]"',
+        "patterns": (
+            "\\[The\\s+whole\\s+result\\s+is\\s+in.*?for\\s+the\\s+rest\\s+of\\s+this\\s+conversation\\.\\s+Read\\s+on\\s+with\\s+read_file.*?\\]",
+        ),
+        "cause": "an MCP server's answer was longer than the 8,000 characters the model gets at once. The whole answer is in a file only you can open, in your system's temp folder, and the model reads on there. `/clear` and leaving MinniCode remove it. \"The rest was not kept\" means that no such file could be made.",
+        "fix": "nothing. If the rest was not kept, ask for less at once.",
+        "id": "the-whole-result-is-in-for-the-50ce5f",
+    },
+    {
+        "section": "12. MCP servers (`/mcp`)",
         "heading": '"MCP server …: the server exited (code N)"',
         "patterns": ("MCP\\s+server.*?:\\s+the\\s+server\\s+exited\\s+\\(code.*?\\)",),
         "cause": "the server crashed; its log has why.",
@@ -2812,13 +2940,72 @@ ENTRIES = (
     },
     {
         "section": "16. A turn that goes on, nudges and summaries (after 0.13.2)",
-        "heading": '"The last N rounds of tool calls all failed, after a nudge to change approach, so this is stopping instead of spending more requests."',
+        "heading": '"Stopped: the last N steps all failed. The last error: ..."',
         "patterns": (
-            "The\\s+last.*?rounds\\s+of\\s+tool\\s+calls\\s+all\\s+failed,\\s+after\\s+a\\s+nudge\\s+to\\s+change\\s+approach,\\s+so\\s+this\\s+is\\s+stopping\\s+instead\\s+of\\s+spending\\s+more\\s+requests\\.",
+            "Stopped:\\s+the\\s+last.*?steps\\s+all\\s+failed\\.\\s+The\\s+last\\s+error:",
         ),
         "cause": "every tool call in three rounds in a row failed (a missing file, a refused command, a malformed call), MinniCode told the model to change approach, and three more rounds failed. It stops early so a stuck model does not spend a free key's daily requests.",
         "fix": "read the last error in the transcript, then send a message with the missing detail (the right path, the command that works) or a smaller step. The conversation is kept.",
-        "id": "the-last-n-rounds-of-tool-calls-421ed2",
+        "id": "stopped-the-last-n-steps-all-072a1a",
+    },
+    {
+        "section": "16. A turn that goes on, nudges and summaries (after 0.13.2)",
+        "heading": '"Stopped: the model asked N times in a row for the same step, ..."',
+        "patterns": (
+            "Stopped:\\s+the\\s+model\\s+asked.*?times\\s+in\\s+a\\s+row\\s+for\\s+the\\s+same\\s+step,",
+        ),
+        "cause": "the model sent the same call three times, MinniCode told it to stop and say what blocks it, and it sent the call once more. The line names the step and what came back. In a `minnicode -p --json` run nobody can say yes, so a step the run was not started with permission for is never run, however often the model asks. After three tries MinniCode switches that tool off for the rest of the run and asks the model to finish without it.",
+        "fix": "in a one-shot run, add the flag the line names (`--allow-shell` for commands, `--yes` for edits). Otherwise send a message with what the model is missing. The conversation is kept. With `--json` the same line is in the result as `stopped`.",
+        "id": "stopped-the-model-asked-n-times-af7198",
+    },
+    {
+        "section": "16. A turn that goes on, nudges and summaries (after 0.13.2)",
+        "heading": '"... already exists and was not read in this session, so it was not replaced."',
+        "patterns": (
+            "already\\s+exists\\s+and\\s+was\\s+not\\s+read\\s+in\\s+this\\s+session,\\s+so\\s+it\\s+was\\s+not\\s+replaced\\.",
+        ),
+        "cause": "the model tried to replace a whole file that it has neither read nor written in this session. MinniCode refuses that in every mode and does not ask you, because a model that has not seen a file cannot know what it would throw away. An attached file reaches the model as its path only, so attaching a file is not reading it. Nothing was changed.",
+        "fix": "none needed. The model is told to read the file first or to edit a part of it. For a picture or another file it cannot read, it is told to save under a new name. New files, empty files and edits of a part are not affected. After `/clear` it has to read a file again.",
+        "id": "already-exists-and-was-not-read-28c857",
+    },
+    {
+        "section": "16. A turn that goes on, nudges and summaries (after 0.13.2)",
+        "heading": '"... changed since you last read or wrote it, so it was not written over."',
+        "patterns": (
+            "changed\\s+since\\s+you\\s+last\\s+read\\s+or\\s+wrote\\s+it,\\s+so\\s+it\\s+was\\s+not\\s+written\\s+over\\.",
+        ),
+        "cause": "a file is no longer what the model last read or wrote: you edited it, or a command or another program did. The model was about to write the whole file, or lines it picked by number, from what it saw before. MinniCode refuses that in every mode and does not ask you. Nothing was changed.",
+        "fix": "none needed. The model is told to read the file again and make its change to what it says now.",
+        "id": "changed-since-you-last-read-or-3b0634",
+    },
+    {
+        "section": "16. A turn that goes on, nudges and summaries (after 0.13.2)",
+        "heading": '"Nothing new was saved."',
+        "patterns": ("Nothing\\s+new\\s+was\\s+saved\\.",),
+        "cause": 'you asked MinniCode to remember something, or the model said it had, and no save worked in that turn. MinniCode asked the model once more first ("(nothing was saved yet -- asking the model to save it)"). The line comes from what the tools did, so it holds whatever the reply says.',
+        "fix": "type `/remember` and the text (`/remember user <text>` for every project). `/memory` lists what is saved.",
+        "id": "nothing-new-was-saved",
+    },
+    {
+        "section": "16. A turn that goes on, nudges and summaries (after 0.13.2)",
+        "heading": '"MinniCode\'s own note for you: ...", or "New sessions do not see that note by themselves."',
+        "patterns": (
+            "MinniCode's\\s+own\\s+note\\s+for\\s+you:",
+            "New\\s+sessions\\s+do\\s+not\\s+see\\s+that\\s+note\\s+by\\s+themselves\\.",
+        ),
+        "cause": "the model saved a note and MinniCode did not read your message as a request to remember something, or the request stood inside a longer or pasted text. Such a note holds the model's words, so later sessions only see that there is one. A search finds it.",
+        "fix": 'ask for it in a short message, for example "remember that I prefer tabs", or type `/remember` and the text. Later sessions then see your own sentence. `/memory` shows for every note whose words it holds.',
+        "id": "minnicode-s-own-note-for-you-or-077d20",
+    },
+    {
+        "section": "16. A turn that goes on, nudges and summaries (after 0.13.2)",
+        "heading": '"Nothing was changed: /remember only counts when a person types it in MinniCode, and this came from a script or a pipe."',
+        "patterns": (
+            "Nothing\\s+was\\s+changed:\\s+/remember\\s+only\\s+counts\\s+when\\s+a\\s+person\\s+types\\s+it\\s+in\\s+MinniCode,\\s+and\\s+this\\s+came\\s+from\\s+a\\s+script\\s+or\\s+a\\s+pipe\\.",
+        ),
+        "cause": 'expected. A program sent the command, or `minnicode` was started with its input from a pipe or a file. Commands that save something for later sessions, or give rights, count only from a person at a terminal: `/remember`, `/forget`, `/instructions`, `/settings`, `/trust`, `/auto`, `/init`, `/reflect`, `/report`, and the forms of `/mcp`, `/plugins` and `/memory` that change something. "Nothing was changed. This message came from a script or a pipe" is the same for a change the message asked the model for.',
+        "fix": "start `minnicode` in a terminal and type it there. Some windows look like a pipe to a program, such as some Git Bash windows on Windows: use Windows Terminal or PowerShell there. A script can still run a task with `minnicode -p`.",
+        "id": "nothing-was-changed-remember-4e0632",
     },
     {
         "section": "16. A turn that goes on, nudges and summaries (after 0.13.2)",
@@ -2899,13 +3086,23 @@ ENTRIES = (
     },
     {
         "section": "16. A turn that goes on, nudges and summaries (after 0.13.2)",
-        "heading": '"(turn cancelled; conversation rolled back to before it)"',
+        "heading": '"(cancelled: your message and the finished steps are kept. Type continue to go on, or say what to do instead)"',
         "patterns": (
-            "\\(turn\\s+cancelled;\\s+conversation\\s+rolled\\s+back\\s+to\\s+before\\s+it\\)",
+            "\\(cancelled:\\s+your\\s+message\\s+and\\s+the\\s+finished\\s+steps\\s+are\\s+kept\\.\\s+Type\\s+continue\\s+to\\s+go\\s+on,\\s+or\\s+say\\s+what\\s+to\\s+do\\s+instead\\)",
         ),
-        "cause": 'you pressed Ctrl+C (Cancel in MinniCode Desktop). Files the turn already changed stay changed; the conversation forgets the turn, the messages you sent while it worked included. When the turn had already summarized earlier steps to save context, that summary stays (it holds the earlier turns too), followed by "(That request stopped before it finished; nothing after the summary is kept.)".',
-        "fix": "none. Use Stop (Esc) instead to keep the turn's work in the conversation.",
-        "id": "turn-cancelled-conversation-cba392",
+        "cause": "you pressed Cancel in MinniCode Desktop. MinniCode stopped, and the steps it had finished are still in the conversation. Files it had changed stay changed.",
+        "fix": "none needed. `/undo` puts the files back.",
+        "id": "cancelled-your-message-and-the-2ab8aa",
+    },
+    {
+        "section": "16. A turn that goes on, nudges and summaries (after 0.13.2)",
+        "heading": '"(stopped with Ctrl+C: your message and the finished steps are kept. …)"',
+        "patterns": (
+            "\\(stopped\\s+with\\s+Ctrl\\+C:\\s+your\\s+message\\s+and\\s+the\\s+finished\\s+steps\\s+are\\s+kept\\..*?\\)",
+        ),
+        "cause": "you pressed Ctrl+C while MinniCode worked. It stops at once, as with Esc: the step that was running is marked as stopped, and what you asked and every finished step stay in the conversation.",
+        "fix": "type `continue` to go on from there, or say what to do instead. Ctrl+C at the prompt still leaves MinniCode.",
+        "id": "stopped-with-ctrl-c-your-message-d73d40",
     },
     {
         "section": "19. Attachments: files and images (after 0.13.2)",

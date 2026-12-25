@@ -1240,8 +1240,10 @@ def run_action(page: "_Page", root: str, action: str, **a) -> str:
         if not a.get("path"):
             raise ToolError("chrome screenshot needs a path for the .png, in the project.")
         full = fs._resolve_write(root, a["path"])
+        there = fs.digest(root, a["path"])
         _guard(page)  # again just before the picture: a timer may have moved it meanwhile
         shot = page.call("Page.captureScreenshot", {"format": "png"})
+        _still_as_it_was(root, a["path"], there)
         atomic.write_bytes(full, base64.b64decode(shot.get("data") or ""))
         return f"Saved a screenshot of {_where(page)} to {a['path']}. {SCREENSHOT_NOTE}"
     if action == "javascript":
@@ -1310,6 +1312,18 @@ def _inside(root: str, full: str) -> bool:
     return not rel.startswith("..") and not os.path.isabs(rel)
 
 
+def _still_as_it_was(root: str, path: str, there: Optional[str]) -> None:
+    """Just before a file is written: a download can take a minute, and the person may have saved
+    the file meanwhile."""
+    from minni_code.tools import fs
+
+    if fs.digest(root, path) != there:
+        raise ToolError(
+            f"{path} changed while Chrome worked, so it was not written over. Save under a name "
+            "that is not in use."
+        )
+
+
 def _download(page: "_Page", root: str, url, path) -> str:
     from minni_code.core import atomic
     from minni_code.tools import fs
@@ -1322,6 +1336,7 @@ def _download(page: "_Page", root: str, url, path) -> str:
     full = fs._resolve_write(root, path)
     if not _inside(root, full):
         raise ToolError("A download goes inside the project only.")
+    there = fs.digest(root, path)
     frame = (page.call("Page.getFrameTree").get("frameTree") or {}).get("frame") or {}
     loaded = (
         page.call(
@@ -1354,6 +1369,7 @@ def _download(page: "_Page", root: str, url, path) -> str:
             page.call("IO.close", {"handle": loaded["stream"]})
         except ToolError:
             pass
+    _still_as_it_was(root, path, there)
     atomic.write_bytes(full, data)
     _guard(page)
     return f"Downloaded {len(data):,} bytes to {path}."

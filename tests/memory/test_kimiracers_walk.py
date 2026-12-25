@@ -10,7 +10,7 @@ conversation."""
 
 import pathlib
 
-from minni_code.engine import agent
+from minni_code.engine import nudges
 from minni_code.memory import loader as memory_loader
 from tests.cases import each_case
 
@@ -62,4 +62,4 @@ def test_the_reminder_names_run_tests_only_when_the_tool_is_offered():
     assert "run_tests" in memory_loader.REMINDERS
     assert "run_tests" not in memory_loader.REMINDERS_NO_TESTS
     assert "run_shell" in memory_loader.REMINDERS_NO_TESTS
-    assert all(agent.is_nudge(text) for text in memory_loader.ALL_REMINDERS)
+    assert all(nudges.is_nudge(text) for text in memory_loader.ALL_REMINDERS)

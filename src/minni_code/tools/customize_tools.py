@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+from typing import Optional
 
 from minni_code.tools.fs import ToolError
 
@@ -31,11 +32,11 @@ def _cfg(root: str):
     return bound(root)
 
 
-def _write(path: str, text: str, what: str) -> None:
+def _write(path: str, text: str, what: str, key: Optional[tuple] = None) -> None:
     from minni_code.core import atomic
     from minni_code.custom import changes
 
-    changes.remember(path, what)
+    changes.remember(path, what, key)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     atomic.write_text(path, text, private=_in_home(path))
 
@@ -74,14 +75,16 @@ def _json_file(path: str) -> dict:
 
 def _set_key(cfg, path: str, key: str, value, what: str) -> None:
     from minni_code.core import filelock
+    from minni_code.custom.changes import MISSING
 
     with filelock.locked(path):
         data = _json_file(path)
+        old = data.get(key, MISSING)
         if value is None:
             data.pop(key, None)
         else:
             data[key] = value
-        _write(path, json.dumps(data, indent=2) + "\n", what)
+        _write(path, json.dumps(data, indent=2) + "\n", what, (key, old, data.get(key, MISSING)))
 
 
 def _setting(cfg, name: str, value, scope: str, action: str) -> str:
@@ -216,7 +219,7 @@ def _profile(cfg, name: str, value: str, action: str) -> str:
     _write(path, text.strip() + "\n", f"profile {name}")
     found = profiles.load(path)
     if found.problem:
-        changes.undo()
+        changes.take_back()
         raise ToolError(f"Not saved: {found.problem}.")
     return f"Saved the profile {name} in {path}; it applies from the next session or /clear."
 
@@ -270,7 +273,7 @@ def _hook(cfg, value, action: str) -> str:
     changes.mark_narrowing()  # a before_tool hook can refuse calls: undoing it loosens
     found, problems = hooks.load()
     if problems:
-        changes.undo()
+        changes.take_back()
         raise ToolError("Not saved: " + "; ".join(problems))
     return f"Added the hook ({hook.get('on')}: {hook.get('run')}) to {path}."
 
@@ -322,6 +325,8 @@ def customize(
         done = _apply(cfg, kind, action, name, value, scope)
     except ValueError as e:
         raise ToolError(f"Not saved: {str(e).rstrip('.')}.") from None
+    finally:
+        changes.settle()
     return done + " /instructions shows what is in force; customize action undo reverts this."
 
 

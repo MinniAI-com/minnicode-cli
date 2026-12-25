@@ -13,7 +13,7 @@ from rich.console import Console
 
 from minni_code.cli.commands import SessionState, _session_diff, handle_command
 from minni_code.core.config import Config
-from minni_code.engine import agent
+from minni_code.engine import session_life
 from minni_code.engine.history import FileHistory
 from minni_code.memory import memorydir
 from minni_code.safety import AutoApprove
@@ -54,7 +54,7 @@ def test_review_prompt_uses_the_session_diff_with_new_files(tmp_path):
     state = _state(cfg, history=history)
 
     diff = _session_diff(state, None)
-    prompt = agent.review_prompt(cfg, diff=diff)
+    prompt = session_life.review_prompt(cfg, diff=diff)
 
     assert prompt is not None
     assert "+def play():" in prompt

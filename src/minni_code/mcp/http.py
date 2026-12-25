@@ -68,6 +68,15 @@ class _Unauthorized(Exception):
     pass
 
 
+def _rpc_error(resp: "httpx.Response") -> dict:
+    """The code and data of the JSON-RPC error a refused request's body (already read) holds."""
+    try:
+        error = json.loads(resp.content)["error"]
+        return {"code": error.get("code"), "data": error.get("data")}
+    except Exception:  # noqa: BLE001 - any other body: the status line says it
+        return {}
+
+
 class HttpTransport:
     proc = None  # nothing runs on this machine
 
@@ -121,7 +130,8 @@ class HttpTransport:
             if not answered:
                 raise McpError("the server ended its answer without one")
         except McpError as e:
-            self.connection.receive({"jsonrpc": "2.0", "id": rid, "error": {"message": str(e)}})
+            error = {"message": str(e), "code": e.code, "data": e.data}
+            self.connection.receive({"jsonrpc": "2.0", "id": rid, "error": error})
         except Exception as e:  # a reader thread never dies silently
             self.connection.receive(
                 {"jsonrpc": "2.0", "id": rid, "error": {"message": f"unexpected error: {e}"}}
@@ -207,7 +217,8 @@ class HttpTransport:
         if status == 401 and self._auth is not None:
             raise _Unauthorized()
         if status >= 400:
-            raise McpError(self._status_text(resp))
+            text = self._status_text(resp)  # reads the body
+            raise McpError(text, **_rpc_error(resp))
         if "id" not in message or "method" not in message:
             return True  # 202 for a notification or an answer
         ctype = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()

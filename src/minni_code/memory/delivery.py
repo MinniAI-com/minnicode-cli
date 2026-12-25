@@ -356,8 +356,8 @@ def attach(picked: list) -> str:
 def turn_ended(root: str, loaded, kept: bool) -> list:
     """The turn that delivered the pending memories is over. `kept`: its message is still in
     the conversation (done, stopped with Esc, interrupted). Then they are recorded as delivered,
-    once each. Rolled back (Ctrl+C, an error), the model never saw them: they are given back and
-    nothing is counted. The labels recorded."""
+    once each. Taken out with the turn (it failed before any step finished), the model never saw
+    them: they are given back and nothing is counted. The labels recorded."""
     if not isinstance(loaded, set):
         return []
     pending = sorted(k[len(PENDING) :] for k in loaded if k.startswith(PENDING))

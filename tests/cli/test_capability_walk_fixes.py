@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from rich.console import Console
 
 from minni_code.cli import commands, event_fields
-from minni_code.engine import agent, sessions, transcript
+from minni_code.engine import agent, session_life, sessions, transcript
 from minni_code.memory import loader
 from minni_code.safety import AutoApprove
 
@@ -59,11 +59,11 @@ def test_no_test_command_names_trust_when_one_is_waiting():
 
 
 def test_the_title_is_never_minnicodes_own_instruction():
-    init = agent.INIT_INSTRUCTION.format(memory_file="MINNI.md")
+    init = session_life.INIT_INSTRUCTION.format(memory_file="MINNI.md")
     assert transcript.user_title(init) == ""
-    assert transcript.user_title(agent.GO_INSTRUCTION) == ""
-    assert transcript.user_title(agent.REVIEW_INSTRUCTION + "git status:\n") == ""
-    assert transcript.user_title(agent.PLAN_INSTRUCTION + "add an average function") == (
+    assert transcript.user_title(session_life.GO_INSTRUCTION) == ""
+    assert transcript.user_title(session_life.REVIEW_INSTRUCTION + "git status:\n") == ""
+    assert transcript.user_title(session_life.PLAN_INSTRUCTION + "add an average function") == (
         "add an average function"
     )
 
@@ -75,7 +75,9 @@ def test_a_session_keeps_its_first_title_through_compaction(tmp_path, monkeypatc
     first = [{"role": "user", "content": "fix the login bug"}]
     sessions.save(sid, cfg, first, {}, tmp_path)
     # /compact dropped the first message; /init's instruction is now the oldest user turn.
-    later = [{"role": "user", "content": agent.INIT_INSTRUCTION.format(memory_file="MINNI.md")}]
+    later = [
+        {"role": "user", "content": session_life.INIT_INSTRUCTION.format(memory_file="MINNI.md")}
+    ]
     sessions.save(sid, cfg, later, {}, tmp_path)
     assert sessions.load(sid, tmp_path)["title"] == "fix the login bug"
     # A new process resuming it reads the title back from the file.

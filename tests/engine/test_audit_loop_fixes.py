@@ -13,7 +13,7 @@ from minni_code.cli.commands import SessionState, handle_command
 from minni_code.core import config as config_module
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
-from minni_code.engine import compaction
+from minni_code.engine import compact_timing, compaction, session_life
 from minni_code.llm.client import MinniClient
 from minni_code.safety import AutoApprove
 
@@ -208,9 +208,9 @@ def test_run_session_resume_evicts_stale_tool_results_once(monkeypatch, tmp_path
                 },
             )
 
-    monkeypatch.setattr(agent_mod, "DirectClient", lambda *a, **k: _Finisher())
+    monkeypatch.setattr(session_life, "DirectClient", lambda *a, **k: _Finisher())
 
-    code = agent_mod.run_session(cfg, one_shot="go", resume=resume, save_sessions=False)
+    code = session_life.run_session(cfg, one_shot="go", resume=resume, save_sessions=False)
 
     assert code == 0
     # resume["messages"] holds the same dict objects run_session mutated in place.
@@ -262,7 +262,7 @@ def test_below_compact_at_tokens_with_known_context_does_not_compact(tmp_path):
     state = _compact_state(tmp_path, _messages(60), compact_at_tokens=60_000)
     state.stats["context_tokens"] = 1_000  # known, well below the threshold
 
-    agent_mod._maybe_compact(state)
+    compact_timing._maybe_compact(state)
 
     assert state.client.calls == 0
     assert len(state.messages) == 60
@@ -275,8 +275,8 @@ def test_zero_context_uses_the_estimated_size_not_the_message_count(tmp_path):
     state.stats["context_tokens"] = 0  # the last call reported no usage at all
     before = len(state.messages)
 
-    assert agent_mod._compaction_due(state) is None
-    agent_mod._maybe_compact(state)
+    assert compact_timing._compaction_due(state) is None
+    compact_timing._maybe_compact(state)
 
     assert state.client.calls == 0
     assert len(state.messages) == before
@@ -354,7 +354,7 @@ def test_every_reminder_pair_stays_where_it_was(tmp_path, monkeypatch):
     messages = [{"role": "system", "content": "s"}]
     stats = {}
     # The listed folders exist: a round where every call fails now counts toward the
-    # failure streak (agent.FAILURE_STOP_AFTER), which is not what this test is about.
+    # failure streak (nudges.FAILURE_STOP_AFTER), which is not what this test is about.
     for i in range(1, 30):
         (tmp_path / f"d{i}").mkdir()
 
@@ -500,7 +500,7 @@ def test_on_claude_reminders_are_appended_and_none_is_dropped(tmp_path, monkeypa
     cfg = _cfg(tmp_path, reminder_every=12)
     cfg.provider = "claude"
     # The listed folders exist: a round where every call fails now counts toward the
-    # failure streak (agent.FAILURE_STOP_AFTER), which is not what this test is about.
+    # failure streak (nudges.FAILURE_STOP_AFTER), which is not what this test is about.
     for i in range(1, 30):
         (tmp_path / f"d{i}").mkdir()
     messages = [{"role": "system", "content": "s"}]

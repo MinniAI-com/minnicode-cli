@@ -230,7 +230,7 @@ def test_github_task_words():
 def test_no_question_without_a_person_at_a_terminal():
     from types import SimpleNamespace
 
-    from minni_code.engine.agent import _can_ask_here
+    from minni_code.engine.session_life import _can_ask_here
 
     assert _can_ask_here(SimpleNamespace(mode="plain")) is False
     assert _can_ask_here(None) is False

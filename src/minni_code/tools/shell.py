@@ -10,8 +10,8 @@ import sys
 import time
 from typing import Optional
 
-from minni_code.core import interrupt
-from minni_code.tools import ran, wildcards
+from minni_code.core import interrupt, toolresult
+from minni_code.tools import handed_on, left_out, ran, wildcards
 from minni_code.tools.fs import (
     FLEET_STATE,
     NOISE_DIRS,
@@ -816,8 +816,7 @@ def _reads_below(
     does not read folders. Listing names (ls -R, du, a plain find) is not reading."""
     words = [a for a in args if not a.startswith("-")]
     if program in _GREPS:
-        recursive = _has_flag(args, "rR", "--recursive", "--dereference-recursive")
-        return words if recursive else None
+        return words if left_out.recursive(args) else None
     if program in _SEARCHERS:
         return words
     if program in _COPIERS:
@@ -892,30 +891,10 @@ def _windows_reads_below(program: str, args: list[str], followed: bool) -> Optio
 
 
 def _env_file_below(folder: str, args: list[str]) -> Optional[str]:
-    """A .env in `folder` that a recursive grep with these words would print, or None. Looks at
-    a bounded number of folders: a courtesy for ordinary projects, not a wall."""
-    globs = {"--include": [], "--exclude": []}
-    for i, a in enumerate(args):
-        name, eq, value = a.partition("=")
-        if name in globs:
-            globs[name].append(value if eq else (args[i + 1] if i + 1 < len(args) else ""))
-    looked = 0
-    for here, dirs, files in os.walk(folder):
-        dirs[:] = [d for d in dirs if d not in (".git", "node_modules", ".venv", "venv")]
-        for name in files:
-            if not (name.lower().startswith(".env") and is_secret_path(name)):
-                continue
-            if globs["--include"] and not any(
-                fnmatch.fnmatchcase(name, g) for g in globs["--include"]
-            ):
-                continue
-            if any(fnmatch.fnmatchcase(name, g) for g in globs["--exclude"]):
-                continue
-            return os.path.relpath(os.path.join(here, name), folder)
-        looked += 1
-        if looked >= 2000:
-            break
-    return None
+    """A .env in `folder` that a recursive grep with these words would print, or None. A courtesy
+    for ordinary projects, not a wall."""
+    found = handed_on.env_files(folder)
+    return next((f for f in found if left_out.grep_prints(os.path.basename(f), args)), None)
 
 
 def _is_there(cwd: str, word: str) -> bool:
@@ -924,9 +903,10 @@ def _is_there(cwd: str, word: str) -> bool:
     return os.path.exists(os.path.join(cwd, os.path.expanduser(word)))
 
 
-def _git_outside_index(args: list[str]) -> Optional[tuple[str, list[str]]]:
-    """(the folder, the words of a recursive grep) for a git command that reads files git does
-    not track: `git grep --no-index` or --untracked, `git diff --no-index`. Else None."""
+def _git_outside_index(args: list[str]) -> Optional[tuple[str, str, list[str]]]:
+    """("git" or "diff" for left_out.names_only, the folder, the words of a recursive grep) for a
+    git command that reads files git does not track: `git grep --no-index` or --untracked,
+    `git diff --no-index`. Else None."""
     folder = "."
     for i, a in enumerate(args):
         if a == "-C" and i + 1 < len(args):
@@ -939,7 +919,9 @@ def _git_outside_index(args: list[str]) -> Optional[tuple[str, list[str]]]:
         )
         if not outside:
             return None
-        return folder, (["-r"] if a == "grep" else ["-r", "x"]) + rest
+        if a == "grep":
+            return "git", folder, ["-r", *rest]
+        return "diff", folder, ["-r", "x", *rest]
     return None
 
 
@@ -957,13 +939,13 @@ def _recursive_reason(root: str, text: str, nesting: int = 0) -> Optional[str]:
         if not words:
             continue
         program, args = _program_name(words[0]), words[1:]
-        here = cwd
+        here, options_of = cwd, program
         if program == "git":
             # `git grep --no-index` is a plain recursive grep (and `git diff --no-index` prints
             # two folders): the files git does not know are read too.
             found = _git_outside_index(args)
             if found:
-                folder, args = found
+                options_of, folder, args = found
                 program, here = "grep", os.path.join(cwd, os.path.expanduser(folder))
         if program in _CD_COMMANDS and not re.search(r"[\\/]", words[0]):
             target = next((w for w in args if not w.startswith("-") and w.lower() != "/d"), "~")
@@ -1003,20 +985,49 @@ def _recursive_reason(root: str, text: str, nesting: int = 0) -> Optional[str]:
                     f"'{program}' would read everything under '{place}', {held} credential "
                     "place among it"
                 )
-        prints = program in _GREPS or (
-            program == "rg" and _has_flag(args, "u.", "--hidden", "--unrestricted")
-        )
-        if prints and not _has_flag(
-            args, "lLcq", "--files-with-matches", "--files-without-match", "--count", "--quiet"
-        ):
+        prints = program in _GREPS or (program == "rg" and left_out.shows_hidden(args))
+        ordered = not left_out.files_first(text)
+        if prints and not (ordered and left_out.names_only(options_of, args)):
             for _place, path in folders:
-                found = _env_file_below(path, args)
+                found = _env_file_below(path, args if program in _GREPS and ordered else [])
                 if found:
-                    return (
-                        f"'{program}' would print '{found}': use the search_files tool, or add "
-                        "--exclude='.env*'"
-                    )
+                    way = _way_through("rg" if program == "rg" else "grep", found, text)
+                    return f"'{program}' would print '{found}': use the search_files tool, or {way}"
     return None
+
+
+_FIND_BRANCHES = re.compile(r"\s(?:-o|-or|-prune|,)\s")
+
+
+def _way_through(finder: str, env: str, command: str) -> str:
+    """How a command that would print `env` does run, by the program that finds the files. The
+    pattern has the name's own letters: find and grep tell .ENV from .env."""
+    pattern = f"'{os.path.basename(env)[:4]}*'"
+    if finder in ("find", "gfind"):
+        # Where left_out does not take a `! -name` out, its name is judged as a file asked for.
+        if os.name == "nt" or _FIND_BRANCHES.search(command):
+            return "pick the files by name (-name '*.py')"
+        return f"add ! -name {pattern} to the {finder}, before any -exec"
+    return {
+        "grep": f"add --exclude={pattern}",
+        "tar": f"add --exclude={pattern} before the folder",
+        "git": "name the files you want (git ls-files '*.py')",
+        "ls": "leave out its -a",
+    }.get(finder, "leave out the option that shows hidden files")
+
+
+def _handed_on_reason(root: str, command: str) -> Optional[str]:
+    """A .env that one part of the command finds and another prints: `find . -exec cat {} +`."""
+    found = handed_on.printed(root, command)
+    if not found:
+        return None
+    from_it = (
+        " out of the archive" if found.finder == "tar" else f", which '{found.finder}' hands it"
+    )
+    return (
+        f"'{found.program}' would print '{found.env}'{from_it}: "
+        f"{_way_through(found.finder, found.env, command)}, or use the search_files tool"
+    )
 
 
 def _cd_target(segment: str) -> Optional[str]:
@@ -1181,14 +1192,18 @@ def only_reads(command: str) -> bool:
 
 def command_escape_reason(root: str, command: str) -> Optional[str]:
     """Why `command` must not run, or None if it may: judged as written and as the shell will
-    read it (flatten), and refused if either is refused."""
+    read it (flatten), and refused if either is refused. What a search is told to skip is taken
+    out first (left_out.py)."""
     from minni_code.tools import fs
 
     flat = flatten(command)
+    searched = left_out.find_tests(command or "")
+    named = left_out.excludes(searched)
     with fs.reading(only_reads(command or "") and only_reads(flat or "")):
-        reason = _escape_reason(root, command or "")
+        reason = _escape_reason(root, named, searched)
         if reason is None and flat != (command or ""):
-            reason = _escape_reason(root, flat)
+            reason = _escape_reason(root, flatten(named), flatten(searched))
+    reason = reason or _handed_on_reason(root, command or "")
     if reason is None and wildcards.ON:
         taken = wildcards.taken_in(root, _expand_env(command or ""))
         if taken:
@@ -1199,7 +1214,8 @@ def command_escape_reason(root: str, command: str) -> Optional[str]:
     return reason
 
 
-def _escape_reason(root: str, command: str) -> Optional[str]:
+def _escape_reason(root: str, command: str, searched: str) -> Optional[str]:
+    """`searched`: the command with its --exclude words, which say what a recursive grep prints."""
     text = command or ""
     from minni_code.safety import admin
 
@@ -1253,7 +1269,7 @@ def _escape_reason(root: str, command: str) -> Optional[str]:
         return ".minnicode.json sets what runs without asking; only the user changes it"
 
     expanded = _expand_env(_fill_in(text))
-    reason = _recursive_reason(root, expanded)
+    reason = _recursive_reason(root, _expand_env(_fill_in(searched)))
     if reason:
         return reason
     expanded = _LEFT_OUT.sub("", expanded)
@@ -1537,7 +1553,7 @@ def run_shell(
 
     code, output, how = _run_process(command, workdir, timeout)
     if how == "timeout":
-        return (
+        return toolresult.Failure(
             f"[timed out after {timeout}s -- pass a larger 'timeout' (max {MAX_TIMEOUT}) "
             "if the command legitimately needs longer]"
         )
@@ -1589,7 +1605,7 @@ def run_powershell_line(root: str, line: str, timeout: int = MAX_TIMEOUT) -> str
     # PowerShell 7 colours a table's header even into a pipe; shown as text that is "[32;1m".
     output = _ANSI.sub("", output)
     if how == "timeout":
-        return f"[timed out after {timeout}s]"
+        return toolresult.Failure(f"[timed out after {timeout}s]")
     if how == "interrupted":
         return f"{INTERRUPTED_NOTE}\n{_truncate_output(output).strip()}".strip()
     return f"exit code: {code}\n{_truncate_output(output).strip()}"
@@ -1781,7 +1797,7 @@ def run_elevated(command: str, cwd: str, timeout: int) -> str:
             )
         except subprocess.TimeoutExpired:
             ran.ended(ran.TIMED_OUT)
-            return (
+            return toolresult.Failure(
                 f"[timed out after {timeout}s: the admin command may still be running; "
                 "MinniCode cannot stop a process that runs as administrator]"
             )
@@ -1808,8 +1824,8 @@ def _is_pytest_command(command: str) -> bool:
     return lowered.startswith("pytest") or " -m pytest" in lowered or lowered.endswith("pytest")
 
 
-# A one-shot run (`minnicode -p`, set by agent.start_session): what it starts in the background
-# ends with it.
+# A one-shot run (`minnicode -p`, set by session_life.start_session): what it starts in the
+# background ends with it.
 ONE_SHOT = False
 # How long a background launch is watched for an early exit (a crash on start).
 LAUNCH_GRACE_S = 2.0
@@ -2025,7 +2041,7 @@ def _launch(command: str, workdir: str, window: bool = False) -> str:
         how = {"args": command, "shell": True, "stdout": log, "stderr": subprocess.STDOUT}
         how["stdin"] = subprocess.DEVNULL
     try:
-        proc = subprocess.Popen(cwd=workdir, env=_background_env(), **how, **popen_kwargs)
+        proc = subprocess.Popen(cwd=workdir, env=_background_env(window), **how, **popen_kwargs)
     except OSError as e:
         log.close()
         _remove_log(log_path)
@@ -2298,11 +2314,15 @@ def _remove_held_logs() -> None:
             time.sleep(0.02)
 
 
-def _background_env() -> dict:
+def _background_env(window: bool = False) -> dict:
     """child_env, and Python prints at once: written to a file its output is held in a buffer,
     so the game's lines reached read_output only when it ended (or never, if it hung)."""
     env = child_env()
     env.setdefault("PYTHONUNBUFFERED", "1")
+    if window:
+        from minni_code.safety import typed_here
+
+        env[typed_here.IN_A_WINDOW] = "1"
     return env
 
 

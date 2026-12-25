@@ -176,7 +176,7 @@ def test_shift_tab_cycles_the_mode_and_the_message_is_echoed(tmp_path):
 def test_approval_mode_names_what_runs_unasked():
     from types import SimpleNamespace
 
-    from minni_code.engine.agent import _approval_mode
+    from minni_code.engine.session_life import _approval_mode
 
     assert _approval_mode(SimpleNamespace(full_auto=True, auto_mode=False, files=False)) == "all"
     assert _approval_mode(SimpleNamespace(full_auto=False, auto_mode=True, files=True)) == "auto"

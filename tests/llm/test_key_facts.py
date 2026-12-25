@@ -179,12 +179,12 @@ def test_a_session_reads_the_key_on_its_own_endpoint(monkeypatch):
 def test_a_sessions_count_uses_openrouters_day():
     from types import SimpleNamespace
 
-    from minni_code.engine import agent
+    from minni_code.engine import session_life
 
     cfg = SimpleNamespace(openrouter_api_key=KEY, daily_request_limit=50)
-    assert agent.openrouter_counter(cfg).limit == 50
+    assert session_life.openrouter_counter(cfg).limit == 50
     key_facts.save(user_home_dir(), KEY, key_facts.Facts(False, 1000))
-    assert agent.openrouter_counter(cfg).limit == 1000
+    assert session_life.openrouter_counter(cfg).limit == 1000
 
 
 def test_saving_a_key_keeps_its_facts(monkeypatch):

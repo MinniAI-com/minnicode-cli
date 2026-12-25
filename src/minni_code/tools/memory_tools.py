@@ -60,7 +60,7 @@ def recall_memory(root: str, name: str) -> str:
     except ToolError:
         return text
     # Code weighs an old or outside-tainted memory, so a model that skims frontmatter need not.
-    return text + memorydir.recall_note(meta)
+    return memorydir.whose_words(meta) + text + memorydir.recall_note(meta)
 
 
 def save_memory(
@@ -100,24 +100,24 @@ def save_memory_from(
 
 
 def save_refusal(
-    root: str, name="", scope: str = "project", description="", content="", **_rest
+    root: str, name="", scope: str = "project", description="", content="", asked="", **_rest
 ) -> Optional[str]:
     """Why the model's save_memory with these arguments will be refused as not its to make
     (memorydir.model_save_refusal: a memory the person saved, a name saved only in the other
     tier, or a changed name that is taken), or as one the next start would put away at once
     (memorydir.files_gone_refusal), or None. For the turn loop, which answers such a call before
     any approval is asked, and for the preview; write_memory makes the same checks when it
-    runs."""
+    runs. `asked`: the person's own words this turn (save_check.request_in)."""
     from datetime import datetime, timezone
 
     from minni_code.memory import memory_sources
 
     level = memory_sources.level()
     try:
-        refusal = memorydir.model_save_refusal(root, name, scope, level)
+        refusal = memorydir.model_save_refusal(root, name, scope, level, asked)
     except ToolError:  # a bad name or scope: write_memory says which
         return None
-    if refusal:
+    if refusal or asked:
         return refusal
     meta = memorydir.origin_fields(
         memorydir.Origin(by="model"), level, {}, datetime.now(timezone.utc)

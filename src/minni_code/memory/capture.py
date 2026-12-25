@@ -28,7 +28,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Optional
 
-from minni_code.core import crashreport
+from minni_code.core import crashreport, tool_records
 from minni_code.tools import fs, runners
 
 CHECK = "check"
@@ -41,8 +41,8 @@ LOG_MAX = 1000  # engine/capture_fields.LOG_MAX: a full log may have lost its fi
 WHAT_MAX = 300  # engine/capture_fields.WHAT_MAX: a line this long was cut
 CUT = " [...]"  # engine/capture_fields.CUT: the log kept the program's name alone
 PERSON_RAN = "!"
-COMMAND_TOOLS = ("run_shell", "run_tests", PERSON_RAN)
-EDIT_TOOLS = ("write_file", "edit_file", "multi_edit", "replace_lines")
+COMMAND_TOOLS = (*tool_records.RUNS_COMMANDS, PERSON_RAN)
+EDIT_TOOLS = tuple(tool_records.EDITS_TEXT)
 PROVIDERS = ("nvidia", "openrouter", "local")
 
 MAX_PER_SESSION = 3

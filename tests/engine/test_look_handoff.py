@@ -10,7 +10,7 @@ import pytest
 from rich.console import Console
 
 from minni_code.core.config import Config
-from minni_code.engine import agent, attachments, look_handoff
+from minni_code.engine import agent, attachments, look_handoff, nudges
 from minni_code.llm import plan
 from minni_code.llm.client import BackendError
 from minni_code.llm.direct import DirectClient
@@ -168,10 +168,10 @@ def test_the_look_nudges_reach_a_blind_model_that_has_a_vision_model(tmp_path, m
     monkeypatch.setattr(shell, "background_processes", lambda: [])
     stats = {"files_changed_this_turn": True}
     reply = {"content": "Done. I did not look at the screen."}
-    assert agent._can_look(_cfg(tmp_path))
+    assert nudges._can_look(_cfg(tmp_path))
     assert agent._look_at_a_frame_due(_cfg(tmp_path), stats, reply)
     local = Config(provider="local", model="qwen", root=str(tmp_path))
-    assert not agent._can_look(local)
+    assert not nudges._can_look(local)
     assert not agent._look_at_a_frame_due(local, stats, reply)
     monkeypatch.setattr(shell, "background_processes", lambda: [{"pid": 9}])
     monkeypatch.setattr(look, "has_window", lambda pid: True)

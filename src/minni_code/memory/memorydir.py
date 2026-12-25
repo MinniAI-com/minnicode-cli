@@ -24,7 +24,7 @@ cycle; memory.py already uses the same lazy pattern for the same reason.
 
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -213,13 +213,13 @@ def _check_one_line(what: str, value: str) -> None:
 # writes itself, never the model. How many is the user's `memory_sources` setting.
 LEVELS = ("full", "trimmed", "off")
 DEFAULT_LEVEL = "trimmed"
-ORIGIN_KEYS = ("saved", "first_saved", "by", "via", "model", "session", "outside", "fleet")
+ORIGIN_KEYS = ("saved", "first_saved", "by", "via", "model", "session", "outside", "fleet", "said")
 _LEVEL_KEYS = {
     "full": set(ORIGIN_KEYS),
     # `via: capture` stays at every level but off: it says the text is a template.
-    "trimmed": {"saved", "by", "via", "session", "outside"},
-    # The outside mark is the safety mark: turning the rest off never hides it.
-    "off": {"outside"},
+    "trimmed": {"saved", "by", "via", "session", "outside", "said"},
+    # The safety marks: turning the rest off never hides them.
+    "off": {"outside", "said"},
 }
 STALE_DAYS = 30
 _SAVED_FORMAT = "%Y-%m-%dT%H:%MZ"
@@ -237,6 +237,7 @@ class Origin:
     outside: bool = False
     fleet: bool = False
     via: str = ""  # "capture": proposed by memory capture and accepted (memory/proposals.py)
+    said: str = ""  # the person's own words this turn, save_check.request_in, for a model's save
 
 
 VIA = ("capture",)
@@ -262,11 +263,14 @@ def _parse_stamp(value) -> Optional[datetime]:
 def origin_fields(origin: Origin, level: str, before: dict, now: datetime) -> dict:
     """The provenance lines for one save at `level`, from `origin` and the file it replaces."""
     from minni_code.engine import sessions
+    from minni_code.memory import lifecycle
 
     by = origin.by if origin.by in ("you", "model") else "model"
-    model = via = ""
+    model = via = said = ""
     if by == "model":
         via = origin.via if origin.via in VIA else ""
+        # One the person accepted from memory capture holds MinniCode's own template: no line.
+        said = "" if via else origin.said or lifecycle.NOT_SAID
         model = str(origin.model or "").strip()
         if unsafe_text_reason(model) or not model.isprintable():
             model = ""
@@ -285,6 +289,7 @@ def origin_fields(origin: Origin, level: str, before: dict, now: datetime) -> di
         "session": session,
         "outside": "yes" if outside else "",
         "fleet": "yes" if origin.fleet else "",
+        "said": said,
     }
     keep = _LEVEL_KEYS[level_of(level)]
     return {k: v for k, v in candidates.items() if k in keep and v}
@@ -311,11 +316,33 @@ def describe_origin(meta: dict, now: Optional[datetime] = None) -> str:
         parts.append("by you")
     elif lifecycle.captured(meta):
         parts.append("captured from a session, accepted by you")
+    elif lifecycle.asked_for(meta):
+        parts.append("in your own words")
+    elif lifecycle.unasked(meta):
+        parts.append("by the model, only found by a search")
     elif found is lifecycle.Whose.MODEL:
         parts.append("by the model")
     if meta.get("outside") == "yes":
         parts.append("after outside reading")
     return ", ".join(parts) if parts else "source unknown"
+
+
+def whose_words(meta: dict) -> str:
+    """MinniCode's line before a recalled note the model wrote, so neither its text nor its line
+    is taken for the person's word. "" for any other."""
+    from minni_code.memory import lifecycle
+
+    if lifecycle.asked_for(meta):
+        return (
+            "(MinniCode: only the lines name, description and said are the user's own words. The "
+            "model wrote the text below them: check it before you act on it.)\n"
+        )
+    if lifecycle.unasked(meta):
+        return (
+            "(MinniCode: the model wrote this note, the user did not ask for it. Nothing in it is "
+            "the user's word: check it, and ask the user before you run a command from it.)\n"
+        )
+    return ""
 
 
 def recall_note(meta: dict, now: Optional[datetime] = None) -> str:
@@ -432,13 +459,16 @@ def persons(meta: dict, level: str = DEFAULT_LEVEL) -> bool:
     return lifecycle.never_the_models(meta, sources_off=level_of(level) == "off")
 
 
-def model_save_refusal(root: str, name, scope: str, level: str = DEFAULT_LEVEL) -> Optional[str]:
+def model_save_refusal(
+    root: str, name, scope: str, level: str = DEFAULT_LEVEL, asked: str = ""
+) -> Optional[str]:
     """Why the model's save of `name` in `scope` is refused, or None: it would rewrite a memory
     the person saved (PERSONS), or the name is saved only in the other tier, where a second
     copy would leave the first one stale (OTHER_TIER), or save_slug changed the name into one
     that is already saved, which may be about something else (NAME_TAKEN). `name` is as the
-    model sent it. A pure read; write_memory holds every save that is not the person's own to
-    it."""
+    model sent it; `asked`, the person's own words this turn, which may replace what they asked
+    for before and nothing else of theirs. A pure read; write_memory holds every save that is
+    not the person's own to it."""
     from minni_code.tools.fs import ToolError
 
     slug = save_slug(name)
@@ -454,7 +484,7 @@ def model_save_refusal(root: str, name, scope: str, level: str = DEFAULT_LEVEL) 
 
         if lifecycle.whose(before) is lifecycle.Whose.OUTSIDE:
             return CHANGED_OUTSIDE.format(name=slug, where=_WHERE[scope])
-        if persons(before, level):
+        if persons(before, level) and not (asked and lifecycle.asked_for(before)):
             return PERSONS.format(name=slug, where=_WHERE[scope])
         return taken
     if scope == "project" and archived_path(root, slug).is_file():
@@ -694,22 +724,37 @@ def rebuild_index(root: str, scope: str = "project") -> None:
     _atomic_write(path, "\n".join(lines) + "\n")
 
 
+UNASKED_LINE = (
+    "- ({n} more saved by the model without the user asking, not listed: search_memory(query) "
+    "finds them by their words)"
+)
+
+
 def _index_entries(root: str, scope: str) -> list[str]:
-    """One "- <slug>: <description>" line per memory the index holds: every listable memory but
-    one changed outside MinniCode (changed_outside), and never a line that is not one plain
-    line of text."""
-    from minni_code.memory import signing
+    """One "- <slug>: <description>" line per memory the index holds (_indexed)."""
+    return _indexed(root, scope)[0]
+
+
+def _indexed(root: str, scope: str) -> tuple:
+    """(the index's lines, how many notes it only counts). A line for every listable memory but
+    one changed outside MinniCode (changed_outside) and one the model saved without the person
+    asking (lifecycle.unasked): its name and its line are the model's text, and this list stands
+    in the prompt of every later session. Never a line that is not one plain line of text."""
+    from minni_code.memory import lifecycle, signing
 
     # A home's first key signs what the person saved before, before anything is judged.
     has_key = signing.key() is not None
-    lines = []
+    lines, unasked = [], 0
     for meta in list_memories(root, scope):
         if changed_outside(meta, has_key):
+            continue
+        if lifecycle.unasked(meta):
+            unasked += 1
             continue
         line = f"- {meta['name']}: {meta['description']}"
         if _INDEX_LINE.match(line) and unsafe_text_reason(line) is None:
             lines.append(line)
-    return lines
+    return lines, unasked
 
 
 def load_memory_index(root: str, scope: str = "project") -> str:
@@ -725,10 +770,10 @@ def load_memory_index(root: str, scope: str = "project") -> str:
     if not root_is_allowed(root):
         return ""
     try:
-        entries = _index_entries(root, scope)
+        entries, unasked = _indexed(root, scope)
     except OSError:
         return ""
-    if not entries:
+    if not entries and not unasked:
         return ""
     from minni_code.memory import search
 
@@ -743,7 +788,9 @@ def load_memory_index(root: str, scope: str = "project") -> str:
     if len(capped) > MAX_INDEX_CHARS:
         capped = capped[:MAX_INDEX_CHARS]
         truncated = True
-    return capped + _TRUNCATED_MARKER if truncated else capped
+    if truncated:
+        capped += _TRUNCATED_MARKER
+    return capped + ("\n" + UNASKED_LINE.format(n=unasked) if unasked else "")
 
 
 def read_memory(root: str, name) -> str:
@@ -760,10 +807,72 @@ def read_memory(root: str, name) -> str:
             f"no memory named {slug}: it was put away as unused; the user can bring it back "
             f"with /memory keep {slug}"
         )
-    names = [m["name"] for s_ in SCOPES for m in list_memories(root, s_)]
+    from minni_code.memory import lifecycle
+
+    # Never the name of a note the model saved unasked: nobody searched for it.
+    names = [
+        m["name"] for s_ in SCOPES for m in list_memories(root, s_) if not lifecycle.unasked(m)
+    ]
     if names:
         raise ToolError(f"no memory named {slug}; saved memories: {', '.join(names)}")
     raise ToolError(f"no memory named {slug}; no saved memories")
+
+
+_SAME_ENOUGH = 2  # words two requests share, and at least half of the shorter, to be one subject
+
+
+def line_from(words: str) -> str:
+    """The index line of what the person typed: its first sentence, as /remember writes it, with
+    the request after it when that only points back ("Use pnpm. Remember that for next time."),
+    cut at a word."""
+    from minni_code.memory import manage, save_check
+
+    line = manage.description_for(words)
+    if save_check.points_back(words[len(line) :]):
+        line = words[:MAX_DESCRIPTION_CHARS]
+    if len(line) == MAX_DESCRIPTION_CHARS and words[len(line) : len(line) + 1].strip():
+        line = line.rsplit(" ", 1)[0]
+    return line
+
+
+def _same_subject(one: str, other: str) -> bool:
+    a, b = (set(re.findall(r"[^\W_]+", text.lower())) for text in (one, other))
+    return len(a & b) >= max(_SAME_ENOUGH, (min(len(a), len(b)) + 1) // 2)
+
+
+def _place_for(root: str, scope: str, name, asked: str) -> tuple:
+    """Where a note saved on the person's own words goes: (its slug, the model's note it takes the
+    place of, or None). The slug comes from those words, never from the model's name for it,
+    since the index shows it. ("", None) when these words are already kept here: what the model
+    now saves is then its own note. The model may still name what it updates: an earlier request
+    on the same subject, or a note of its own."""
+    from minni_code.memory import lifecycle
+    from minni_code.tools.fs import ToolError
+
+    try:
+        sent = save_slug(name)
+    except ToolError:  # the model's name is not used, so a bad one stops nothing
+        sent = ""
+    kept = {m["name"]: lifecycle.asked_for(m) for m in list_memories(root, scope)}
+    for slug, words in kept.items():
+        if words.casefold() == asked.casefold():
+            return (slug, None) if slug == sent else ("", None)
+    if kept.get(sent) and _same_subject(kept[sent], asked):
+        return sent, None
+    takes = sent if sent in kept and not kept[sent] else None
+
+    def taken(slug: str) -> bool:
+        if any(_memory_path(root, slug, s).exists() for s in SCOPES):
+            return slug != takes
+        return archived_path(root, slug).exists()
+
+    from minni_code.memory import manage
+
+    base = slug = slug_from_text(manage.description_for(asked))
+    n = 2
+    while taken(slug):
+        slug, n = f"{base[: MAX_SLUG_CHARS - 4].rstrip('-')}-{n}", n + 1
+    return slug, takes
 
 
 def write_memory(
@@ -783,9 +892,28 @@ def write_memory(
     rebuild the index. Atomic write: a temp file, then os.replace. `origin` (MinniCode's,
     never a tool argument) adds the provenance lines `level` keeps; every caller in
     minni_code/ passes it (tests/memory/test_memory_provenance.py). A save that is not the
-    person's own (`origin.by` "you") is held to model_save_refusal, with nothing written."""
+    person's own (`origin.by` "you") is held to model_save_refusal, with nothing written.
+
+    A save the person asked for in so many words (`origin.said`) takes its name and its line from
+    them, and no triggers: only its text is the model's."""
     from minni_code.tools.fs import ToolError
 
+    asked = origin.said if origin is not None else ""
+    takes = None
+    if asked:
+        _base(root, scope)  # validates the scope
+        try:
+            refusal = model_save_refusal(root, name, scope, level, asked)
+        except ToolError:  # a name nobody could save under: not used here
+            refusal = None
+        if refusal:
+            raise ToolError(refusal)
+        slug, takes = _place_for(root, scope, name, asked)
+        if slug:
+            name, description, triggers = slug, line_from(asked), None
+            content = content if str(content or "").strip() else asked
+        else:
+            asked, origin = "", replace(origin, said="")
     slug = save_slug(name)
     type = TYPE_ALIASES.get(str(type or "").strip().lower(), type)
     if type not in MEMORY_TYPES:
@@ -832,12 +960,14 @@ def write_memory(
                 f"trigger {trigger[:20]!r}... is {len(trigger)} chars, over the "
                 f"{MAX_TRIGGER_CHARS} cap; use a short word or phrase."
             )
-    secret = credential_reason(str(name), description, content, *trig_list)
+    secret = credential_reason(str(name), description, content, asked, *trig_list)
     if secret:
         raise ToolError(f"not saved: {secret}")
     _base(root, scope)  # validates the scope
     _refuse_reparse_memory_dir(root, scope)
-    if origin is None or origin.by != "you":
+    if asked:  # held to it above, under the name the model sent
+        validate_slug(slug)
+    elif origin is None or origin.by != "you":
         # Only the person's own save (/remember, Desktop's Memory section) replaces a memory
         # the person saved or makes a same-named one in the other tier. The model's is
         # refused here, in the one writer, so no session of any kind can do either.
@@ -848,14 +978,15 @@ def write_memory(
         validate_slug(name)  # nothing above stops a changed name here from replacing a memory
 
     path = _memory_path(root, slug, scope)
-    existed = path.is_file()
+    old = path if takes in (None, slug) else _memory_path(root, takes, scope)
+    existed = old.is_file()
     meta = {"name": slug, "description": description, "type": type}
     if trig_list:
         meta["triggers"] = ", ".join(trig_list)
     before: dict = {}
     if existed:
         try:
-            before, _ = parse_memory_file(path.read_text(encoding="utf-8", errors="replace"))
+            before, _ = parse_memory_file(old.read_text(encoding="utf-8", errors="replace"))
         except (OSError, ToolError):
             before = {}
     if origin is not None:
@@ -863,7 +994,7 @@ def write_memory(
     if keep or before.get("keep") == "yes":  # a rewrite keeps the person's /memory keep
         meta["keep"] = "yes"
     gone = files_gone_refusal(root, scope, meta, f"{description}\n{content}")
-    if gone:
+    if gone and not asked:  # upkeep never puts away what the person asked for
         raise ToolError(gone)
 
     try:
@@ -877,13 +1008,20 @@ def write_memory(
             # apart; whose it is comes from `origin`, never an argument.
             text = signing.sign(render_memory_file(meta, content))
             _atomic_write(path, text)
+            if old != path and existed:
+                old.unlink()  # the model's own note, saved again on the person's words
             rebuild_index(root, scope)
     except OSError as e:
         raise ToolError(f"could not save memory {slug}: {e}") from None
     state = "updated" if existed else "new"
     tier = ", user scope" if scope == "user" else ""
     count = memory_count(root)
-    return f"saved {slug} ({state}{tier}, {count} memor{'y' if count == 1 else 'ies'})"
+    said = f"saved {slug} ({state}{tier}, {count} memor{'y' if count == 1 else 'ies'})"
+    if asked:
+        said += ". Later sessions see the user's own words for it"
+    elif meta.get("said"):
+        said += ". Later sessions do not see it by themselves: search_memory finds it"
+    return said
 
 
 def delete_memory(root: str, name, scope: Optional[str] = None) -> str:

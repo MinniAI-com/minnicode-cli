@@ -9,7 +9,7 @@ import pytest
 from minni_code.cli import settings
 from minni_code.cli.input import set_active_reader
 from minni_code.core import config as config_module
-from minni_code.engine import agent as agent_mod
+from minni_code.engine import session_life
 from minni_code.safety import AutoApprove
 from minni_code.safety import child_rules as rules
 from minni_code.tools import EXECUTORS, fix_tools
@@ -255,11 +255,11 @@ def test_a_settings_change_refreshes_the_environment_after_the_turn(tmp_path, mo
     refreshed = []
     monkeypatch.setattr(commands, "_refresh_environment", lambda state: refreshed.append(1))
     monkeypatch.setattr(
-        agent_mod, "run_turn", lambda *a, **k: setattr(cfg, "_helper_env_stale", True)
+        session_life, "run_turn", lambda *a, **k: setattr(cfg, "_helper_env_stale", True)
     )
-    monkeypatch.setattr(agent_mod, "_save_session", lambda *a, **k: None)
-    monkeypatch.setattr(agent_mod, "_maybe_compact", lambda *a, **k: None)
-    monkeypatch.setattr(agent_mod, "_can_watch_keys", lambda *a: False)
+    monkeypatch.setattr(session_life, "_save_session", lambda *a, **k: None)
+    monkeypatch.setattr(session_life, "_maybe_compact", lambda *a, **k: None)
+    monkeypatch.setattr(session_life, "_can_watch_keys", lambda *a: False)
     state = SessionState(
         console=_console(),
         cfg=cfg,
@@ -269,7 +269,7 @@ def test_a_settings_change_refreshes_the_environment_after_the_turn(tmp_path, mo
         session_usage={"input_tokens": 0, "output_tokens": 0},
     )
     state.history = FileHistory()
-    assert agent_mod.handle_input(state, "make the runs longer") == "turn"
+    assert session_life.handle_input(state, "make the runs longer") == "turn"
     assert refreshed == [1] and cfg._helper_env_stale is False
 
 

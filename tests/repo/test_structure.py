@@ -104,6 +104,7 @@ def test_the_open_source_files_are_there_and_name_no_email():
     assert {p.name for p in templates.iterdir()} == {
         "bug_report.yml",
         "feature_request.yml",
+        "question.yml",
         "config.yml",
     }
     for name in ("SECURITY.md", "CODE_OF_CONDUCT.md"):
@@ -113,8 +114,11 @@ def test_the_open_source_files_are_there_and_name_no_email():
     assert "security/advisories/new" in (ROOT / "SECURITY.md").read_text(encoding="utf-8")
     assert "version 2.1" in (ROOT / "CODE_OF_CONDUCT.md").read_text(encoding="utf-8")
     assert "security/advisories/new" in (templates / "config.yml").read_text(encoding="utf-8")
-    for name in ("bug_report.yml", "feature_request.yml"):
-        assert "SECURITY.md" in (templates / name).read_text(encoding="utf-8"), name
+    for name in ("bug_report.yml", "feature_request.yml", "question.yml"):
+        text = (templates / name).read_text(encoding="utf-8")
+        assert "SECURITY.md" in text, name
+        # GitHub sorts a new issue by its form: with no label, nobody sees which kind it is.
+        assert re.search(r'^labels: \["(bug|enhancement|question)"\]$', text, re.M), name
 
 
 def test_editorconfig_says_what_the_formatters_say():

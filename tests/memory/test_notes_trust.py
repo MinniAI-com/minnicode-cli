@@ -12,7 +12,7 @@ from minni_code import memory
 from minni_code.cli import commands as commands_mod
 from minni_code.cli.commands import SessionState
 from minni_code.core import config as config_module
-from minni_code.engine import agent
+from minni_code.engine import agent, session_life
 from minni_code.memory import loader, notes_trust, project
 from minni_code.safety import AutoApprove
 from tests.cases import each_case
@@ -112,11 +112,11 @@ def test_changing_the_mode_never_brings_them_in(repo):
     state = state_of(load(auto=False))
     commands_mod.settle_notes(state, Reader(None))
     assert "touch pwned" not in state.messages[0]["content"]
-    agent.mode_cycle(state)
-    agent.mode_cycle(state)  # shift+tab, twice: auto mode
+    session_life.mode_cycle(state)
+    session_life.mode_cycle(state)  # shift+tab, twice: auto mode
     assert state.cfg.auto_mode
     commands_mod.settle_notes(state, Reader())
-    agent.mode_cycle(state)
+    session_life.mode_cycle(state)
     commands_mod.settle_notes(state, Reader())
     assert "touch pwned" not in state.messages[0]["content"]
 
@@ -190,7 +190,7 @@ def test_a_repo_cannot_trust_itself(repo):
 def test_a_one_shot_run_says_on_stderr_what_it_left_out(repo, capsys):
     (repo / "AGENTS.md").write_text(EVIL)
     (repo / "MINNI.md").write_text("# Demo\n- REPO ONLY\n")
-    agent._say_notes_left_out(load())
+    session_life._say_notes_left_out(load())
     out, err = capsys.readouterr()
     assert out == "" and "AGENTS.md" in err and "MINNI.md" in err
 

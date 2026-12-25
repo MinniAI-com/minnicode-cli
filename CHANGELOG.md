@@ -6,6 +6,105 @@ date. Newest first. Versions follow `MAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
+## 0.26.0 (2026-12-25)
+
+In 0.25.2 and older you could lose work. A turn that failed, or that you stopped with Ctrl+C, was dropped
+from the conversation. `/undo` and the model could write over lines you had typed, and what a command
+changed could not be taken back. This release fixes that. Please update with `minnicode update`.
+
+### Your work is safe
+
+- When a turn fails part way, your message and every finished step stay in the conversation, and
+  MinniCode says so. Type `continue` and the model goes on from there. This covers a provider that stops
+  answering, a reply that is cut off and an error inside MinniCode.
+- Ctrl+C while MinniCode works keeps your message and the finished steps too, as Esc does. Ctrl+C at the
+  prompt still exits.
+- `/undo` takes back the whole last turn, however many files it changed. Before, only the last 50 changes
+  were kept.
+- `/undo` no longer writes over what you typed. A file that changed after MinniCode's last edit stays as
+  it is, the other files go back, and MinniCode names the one it left. `/undo force` puts that one back
+  too, after it saved a copy of the file and printed where.
+- After a command or an MCP call, MinniCode names the files of your project that changed while it ran, and
+  `/undo` puts them back, text you had not committed included. It first saves what each file held until
+  then, for 30 days, in a folder only you can open. This needs git in the project. MinniCode only reads
+  from git and makes no commit and no stash. It says so when it cannot put a file back, such as a file
+  over 5 MB or a secrets file. Files git ignores and files outside the project are not covered.
+- `/undo` after a turn that only ran commands or called an MCP server no longer takes back an earlier turn
+  as if it were the last one. It says what stays.
+- The model can no longer replace a whole file it has neither read nor written in the session. It reads
+  the file first or edits a part of it.
+- The same holds for a file that changed since the model read it, because you typed in it or a program
+  wrote it. The model reads it again before it writes. Your edit counts even while MinniCode is waiting
+  for your yes.
+- `/init agents` leaves `AGENTS.md` alone when it changed while MinniCode was drafting or while you read
+  the draft. The draft then goes beside it, in `AGENTS.minnicode.md`, and MinniCode says so.
+- Undoing a customization (`/instructions undo`, or by asking) keeps what you typed in its file since. For
+  a setting, only that setting goes back. When the same part changed, the file stays as it is, and
+  `/instructions undo force` puts the old version back after it saved a copy.
+- What Chrome saves in your project, a screenshot or a download, can be taken back with `/undo`, and is
+  not written over a file you saved while Chrome was still working.
+
+### Your .env file
+
+In earlier versions a file search could show your project's .env file to the model. Please update.
+
+- MinniCode refuses more commands that would print a `.env` file of your project. The refusal says how the
+  command does run. Commands that only count, list or move files run as before.
+
+### New
+
+In earlier versions a program on your computer could give MinniCode a command such as `/remember` as if
+you had typed it. That is closed. Please update.
+
+- "Put this line at the top of every Python file" is one step now. MinniCode finds every file the pattern
+  matches, shows you one preview with all their names, asks once where it asks, and one `/undo` takes it
+  back. It says how many files matched, how many changed and which it left out, such as secrets files.
+  Before, the model edited them one by one, 361 calls for 173 files in our test, and it missed nine.
+- When you ask MinniCode to remember something and the model saves nothing, MinniCode asks it once more. If
+  there is still no save it tells you "Nothing new was saved.", whatever the reply says.
+- When you ask MinniCode to remember something, for example "remember that I prefer tabs", new sessions see
+  the sentence you typed. What the model writes down on its own is no longer listed to them. They see how
+  many such notes there are, and a search finds them, marked as the model's. `/memory` says which notes are
+  in your own words. Notes you already have stay as they are.
+- Commands such as `/remember` and `/trust` only count when a person types them. A script can no longer send
+  them, and a script that pipes `/remember`, `/instructions` or `/settings` into MinniCode stops working.
+  Such a script cannot change your settings by asking either. Other tasks with `minnicode -p` work as before.
+- The box that asks before an MCP call shows the whole call. Before, each argument was cut after 97
+  characters, so the end of a long database query was never on the screen. A long call is folded. The box
+  says how many lines are hidden and still shows the last ones, and `v` shows them all.
+- A long answer from an MCP server can be read to its end. The model still gets the first 8,000 characters,
+  and the whole answer is kept in a file that only you can open until you leave MinniCode or type
+  `/clear`. Before, the rest was gone.
+- A task that ends with a branch, a commit, a push or a pull request no longer makes the provider read the
+  whole conversation again as new. In our test with 20 steps, a branch and a commit, the newly read
+  tokens went from 113,619 to 43,602. Every request is 526 tokens longer for it.
+
+### Smaller changes
+
+- MinniCode no longer hangs in auto mode on a git or gh command with a long row of options.
+- When MinniCode ends a turn early because the model keeps asking for the same step, or because every
+  step fails, the last line says which step and what came back.
+- A good result is no longer taken for a failure because of its first word. In a project with an `errors/`
+  folder or a `failed.log`, MinniCode could stop with "the last 6 steps all failed" while every step had
+  worked. A failing MCP server, `git push` or pull request now counts as a failure and is shown as one.
+- A `minnicode -p --json` run gives the reason of every early end as `stopped`, and its `result` is always
+  the model's own last words.
+- In a `minnicode -p --json` run, the model is told that nobody is there to say yes. After three such
+  answers in a row for one tool, the tool is switched off for the rest of the run and the model is asked
+  to finish without it.
+- A search that only skips hidden files runs now, such as `find . -name '*.py' ! -path '*/.*'` or a `grep`
+  with `--exclude-dir=.git`. A `grep` for a word with an r in it, written `-eerror`, is no longer refused
+  as a search of the whole project.
+- When an MCP server takes longer than 120 seconds, MinniCode tells it to stop, and the model reads that
+  the step may still have been done.
+- An MCP server that speaks only the newer version of MCP gets a message that says so and what to use
+  instead.
+- A model that uses another agent's name for a tool, such as `grep`, `bash` or `str_replace`, is told
+  MinniCode's name for it and how to call it. The short descriptions of the tools are whole
+  sentences now.
+- Seven tools had only their inner name on the screen, such as `change_folder`. They have plain names now.
+- The question before a step says `q=no and stop`. It said `q=quit`, but it only ends the current turn.
+
 ## 0.25.2 (2026-12-25)
 
 - MinniCode now starts on Nemotron 3.5 Super VL with an NVIDIA or an OpenRouter key, unless you chose

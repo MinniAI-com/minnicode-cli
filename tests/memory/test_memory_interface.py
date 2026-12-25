@@ -14,7 +14,7 @@ from minni_code import memory
 from minni_code.cli.commands import SessionState, handle_command
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
-from minni_code.engine import compaction
+from minni_code.engine import compact_timing, compaction, session_life
 from minni_code.memory import loader
 from minni_code.safety import AutoApprove
 from minni_code.tools import EXECUTORS
@@ -131,7 +131,7 @@ def test_system_prompt_stable_across_model_change_git_change_and_compaction(repo
         state.messages.append({"role": "user", "content": f"q{i}"})
         state.messages.append({"role": "assistant", "content": f"a{i}", "tool_calls": None})
     state.stats["context_tokens"] = 500
-    agent_mod._maybe_compact(state)
+    compact_timing._maybe_compact(state)
     assert state.client.calls == 1
     assert state.messages[0]["content"] == system
     # Compaction keeps the opening ENVIRONMENT turn verbatim and summarizes after it.
@@ -142,7 +142,7 @@ def test_system_prompt_stable_across_model_change_git_change_and_compaction(repo
 def test_environment_turn_is_not_a_reply_in_json_mode(tmp_path):
     messages = [{"role": "system", "content": "s"}]
     memory.ensure_environment(messages, _cfg(tmp_path))
-    assert agent_mod._last_assistant_text(messages) == ""
+    assert session_life._last_assistant_text(messages) == ""
 
 
 # --- OnDemandMemory delivery (section 4) --------------------------------------------

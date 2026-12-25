@@ -7,6 +7,7 @@ import json
 
 from rich.console import Console
 
+from minni_code.core import toolresult
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
 from minni_code.engine import compaction
@@ -112,7 +113,7 @@ def test_multi_edit_is_stubbed_per_edit_and_keeps_its_shape():
 def test_a_failed_declined_or_unanswered_write_keeps_its_arguments():
     messages = [
         _assistant(_call("c1", "write_file", {"path": "a.py", "content": BIG})),
-        _tool("c1", "Tool error: 'a.py' is refused: protected path."),
+        toolresult.message("c1", toolresult.Failure("Tool error: 'a.py' is refused: protected.")),
         _assistant(_call("c2", "edit_file", {"path": "b.py", "old_text": BIG, "new_text": BIG})),
         _tool("c2", "User declined to run this action. Do not repeat the identical tool call."),
         _assistant(_call("c3", "write_file", {"path": "c.py", "content": BIG})),

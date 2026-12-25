@@ -11,7 +11,7 @@ import pytest
 from rich.console import Console
 
 from minni_code.core.config import Config
-from minni_code.engine import agent, attachments
+from minni_code.engine import agent, attachments, nudges
 from minni_code.tools import look, shell
 from minni_code.tools.schemas import DANGER_CLASS
 from tests.cases import each_case
@@ -75,7 +75,7 @@ def test_a_captured_window_reaches_the_model_as_an_image(tmp_path, monkeypatch):
     assert sent["role"] == "user" and sent["content"].startswith(look.LOOK_PREFIX)
     found = attachments.IMAGE_MARKER.search(sent["content"])
     assert found and "KimiRacers.png" in sent["content"]
-    assert agent.is_nudge(sent["content"])  # MinniCode's words, not the person's
+    assert nudges.is_nudge(sent["content"])  # MinniCode's words, not the person's
     parts = attachments.openai_messages(messages)[-1]["content"]
     assert any(p.get("type") == "image_url" for p in parts if isinstance(p, dict))
     assert agent._deliver_looks(_console(), messages, since=1) == 0  # sent once

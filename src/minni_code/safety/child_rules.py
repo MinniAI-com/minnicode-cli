@@ -24,12 +24,13 @@ import tempfile
 from typing import Optional
 
 from minni_code import extensions, safety
+from minni_code.core import tool_records
 
 ENV = "MINNI_FLEET_CHILD"
 # MinniCode's help is the developer's: a child works one task, the developer's event
 # log and fleet records are not its business, and nobody in a child answers "Read my errors" or
 # presses a proposal's Apply.
-HELP_TOOLS = frozenset({"minnicode_help", "minnicode_state", "minnicode_propose"})
+HELP_TOOLS = tool_records.names(lambda tool: tool.child == tool_records.HELP)
 HELP_NOTE = "not available to a fleet child: MinniCode's help is for the developer's own session"
 # The app's own browser is never offered to a child, and refused by name too.
 BROWSER_TOOLS = (
@@ -44,30 +45,14 @@ BROWSER_TOOLS = (
     "browser_console_messages",
     "browser_wait_for",
 )
-REFUSED_TOOLS = frozenset(
-    {
-        "git_push",
-        "git_commit",
-        "git_checkout_branch",
-        "pr_create",
-        "delegate_task",
-        "mcp_add",
-        "mcp_start",
-        "github_token",
-        "chrome",  # the terminal's Chrome (tools/chrome.py): never a child's
-        "switch_model",  # a child's model is its plan's, not its own pick
-        "list_models",
-        "change_folder",  # a child's folder is its worktree
-        "save_instruction",  # the developer's own standing instructions, never a child's
-        "customize",  # the developer's own settings and customization, never a child's
-        "manage_memory",  # the person's own memory, changed only on their yes; nobody is here
-        *BROWSER_TOOLS,
-        *HELP_TOOLS,
-    }
+REFUSED_TOOLS = (
+    tool_records.names(lambda tool: tool.child in (tool_records.REFUSED, tool_records.HELP))
+    | {"mcp_start"}
+    | frozenset(BROWSER_TOOLS)
 )
 REFUSED_COMMANDS = frozenset({"/fleet", "/spawn", "/approve", "/worktree", "/mcp", "/cd"})
 # Offered and run only for a child whose agent names a server, for those servers and tools.
-MCP_TOOLS = frozenset({"mcp_tools", "mcp_call"})
+MCP_TOOLS = tool_records.names(lambda tool: tool.child == tool_records.BY_GRANT)
 NO_MCP_NOTE = "not available to this fleet agent: its role names no MCP server"
 # The git subcommands a child may run through run_shell: they read, or stage in its worktree.
 READ_ONLY_GIT = frozenset(

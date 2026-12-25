@@ -8,7 +8,7 @@ from rich.console import Console
 from minni_code import extensions
 from minni_code.cli.input import active_reader
 from minni_code.cli.ui import clean, reveal, reveal_all, sanitize
-from minni_code.core import interrupt
+from minni_code.core import interrupt, tool_records
 from minni_code.core.front_end import MAX_BODY
 
 
@@ -26,35 +26,25 @@ class SessionQuit(Exception):
 # move_file is included: a rename is a file edit and /undo reverses it. delete_file
 # is not: it always asks. save_memory is included too: it is a file write like the
 # others (a memory file under .minni_code/memory/), just not one /undo can revert.
-_AUTO_APPROVABLE = {
-    "write_file",
-    "edit_file",
-    "multi_edit",
-    "replace_lines",
-    "move_file",
-    "save_memory",
-}
+_AUTO_APPROVABLE = tool_records.names(lambda tool: tool.with_edits)
 
 
 # Tools that bring text from outside this computer into the turn: a web page, a search result,
 # an MCP server's answer (Desktop's browser included), or a helper that may have read one.
 # After one of these, this message's user-scope saves ask (below).
-OUTSIDE_TOOLS = frozenset(
-    {"fetch_url", "web_search", "mcp_call", "mcp_tools", "delegate_task", "chrome"}
-)
+OUTSIDE_TOOLS = tool_records.doing(tool_records.OUTSIDE)
 # minnicode_state's records count too: the event log holds provider replies and command output,
 # and a fleet's records hold what its agents wrote. A sent report's copy holds error lines read
 # from that log, so it counts the same way.
 OUTSIDE_STATES = frozenset({"problems", "fleet", "reports"})
 
 
-def reads_outside(tool_name: str, args=None, result=None) -> bool:
-    """Whether a call brings outside text into the conversation. A minnicode_state call whose
-    `result` is a refusal ("Read my errors" off or Not now, "fleet" outside Desktop) read
-    nothing; with no result known (a resumed session missing it) it counts."""
+def reads_outside(tool_name: str, args=None, refused: bool = False) -> bool:
+    """Whether a call brings outside text into the conversation. A minnicode_state call that was
+    `refused` ("Read my errors" off or Not now, "fleet" outside Desktop) read nothing; when that
+    is not known (a session saved before MinniCode kept it) it counts."""
     if tool_name == "minnicode_state":
         what = args.get("what") if isinstance(args, dict) else None
-        refused = isinstance(result, str) and result.startswith("Tool error")
         return str(what or "").strip().lower() in OUTSIDE_STATES and not refused
     return tool_name in OUTSIDE_TOOLS
 
@@ -142,7 +132,7 @@ _STARTUP_DIRS = (
     "Documents/PowerShell",
     "Documents/WindowsPowerShell",
 )
-_WRITES = {"write_file", "edit_file", "multi_edit", "replace_lines", "move_file"}
+_WRITES = tool_records.doing(tool_records.EDITS, tool_records.MOVES)
 # Documents moved to OneDrive keeps $PROFILE there, and Python runs every .pth file and
 # usercustomize.py in the user's site-packages at each start.
 _DOCUMENTS_STARTUP = ("PowerShell", "WindowsPowerShell")
@@ -286,45 +276,23 @@ def always_asks(tool_name: str, args, root: str = None) -> bool:
 
 YES_ANSWERS = {"", "y", "yes", "ok", "approve", "sure"}
 NO_ANSWERS = {"n", "no", "nope", "deny", "reject"}
-PROMPT = "Approve? [Y/n/a=auto-approve edits/q=quit] "
+PROMPT = "Approve? [Y/n/a=auto-approve edits/q=no and stop] "
+# MinniCode's own questions that no tool of the model's asks by its name: starting an MCP server,
+# and a site the app's browser has not been to. They need the same yes as the tools below.
+_QUESTIONS = frozenset({"mcp_start", "browser_host"})
 # Tools that run code, destroy data or reach the network need a deliberate
 # "y": a bare Enter (a reflexive nudge while the model was thinking, or
 # type-ahead already in the buffer) declines them.
 # File edits keep Enter-approves: they are previewed and undoable.
-EXPLICIT_YES_TOOLS = {
-    "run_shell",
-    "delete_file",
-    "git_push",
-    "pr_create",
-    "fetch_url",
-    "mcp_call",
-    "mcp_start",
-    "mcp_add",
-    "github_token",
-    "browser_host",
-    "save_instruction",
-    "customize",
-    "change_folder",
-}
+EXPLICIT_YES_TOOLS = _QUESTIONS | tool_records.names(
+    lambda tool: tool.yes in (tool_records.TYPED, tool_records.EVERY_TIME)
+)
 # Never approved unseen, not even by auto_approve_all: starting an MCP server runs a
 # program outside the working root, a call sends data to it, and adding one (mcp_add)
 # writes the user's own config. The user's own
 # per-tool auto_approve list is the one exception (src/minni_code/mcp/tools.py).
-NEVER_AUTO_TOOLS = {
-    "mcp_call",
-    "mcp_start",
-    "mcp_add",
-    "github_token",
-    "browser_host",
-    # A change to how MinniCode works (a customization): a user-level change the
-    # user asked for applies at once (customize_asks); the rest asks, and nothing else answers.
-    "save_instruction",
-    "customize",
-    # A move the person's own words did not name (agent._execute_tool): another folder's
-    # settings, notes and trust would apply, so only a typed yes moves the session.
-    "change_folder",
-}
-CUSTOMIZE_TOOLS = frozenset({"save_instruction", "customize"})
+NEVER_AUTO_TOOLS = _QUESTIONS | tool_records.names(lambda tool: tool.yes == tool_records.EVERY_TIME)
+CUSTOMIZE_TOOLS = tool_records.doing(tool_records.CUSTOMIZES)
 
 
 def customize_asks(tool_name: str, args, auto) -> Optional[str]:
@@ -349,7 +317,7 @@ def customize_asks(tool_name: str, args, auto) -> Optional[str]:
 
 # Tools whose results are MinniCode's own words, never a file's, a page's or a program's: a
 # change after them can still be the user's own request.
-OWN_WORDS_TOOLS = frozenset({"customize", "save_instruction", "load_tools", "minnicode_help"})
+OWN_WORDS_TOOLS = tool_records.names(lambda tool: tool.own_words) | {"load_tools"}
 
 
 # Changes that put free text into MinniCode's prompt. Text read earlier in the session (a repo
@@ -385,7 +353,7 @@ AUTO_MODE_ASKS = {"pr_create"}
 # Whether a call reaches outside the working root, judged conservatively on the text: a command
 # whose target cannot be told counts as outside. Auto mode does not use it (see AUTO_MODE_ASKS
 # above); careful_mode_asks does.
-_PATH_ARGS = ("path", "new_path")
+_PATH_ARGS = tool_records.PATH_ARGS
 _SPLIT = re.compile(r"[\s\"'=(),;|&<>]+")
 _SEGMENTS = re.compile(r"&&|\|\||\||;|&|\n|\r")
 _EXPANSION = re.compile(r"%[A-Za-z_][A-Za-z0-9_()]*%|\$env:|\$\{?[A-Za-z_]", re.IGNORECASE)
@@ -470,7 +438,7 @@ def leaves_root(root: str, tool_name: str, args) -> bool:
 # A "New task on a branch" works in a worktree inside the main checkout
 # (<top>/.minnicode/worktrees/<name>), so the main folder is one trimmed path away. A call that
 # lands there asks every time, with a warning: no standing yes covers it (confirm_action).
-_MAIN_FOLDER_TOOLS = _WRITES | {"delete_file"}
+_MAIN_FOLDER_TOOLS = tool_records.CHANGES_FILES
 
 
 def _linked(path: str) -> bool:
@@ -597,7 +565,7 @@ def test_command_of(args) -> str:
 
 def main_folder_note(tool_name: str, top: str) -> str:
     """The dim line confirm_action prints before it asks."""
-    reach = "may reach" if tool_name in ("run_shell", "run_tests") else "is in"
+    reach = "may reach" if tool_name in tool_records.RUNS_COMMANDS else "is in"
     return (
         f"(this {reach} the main folder {clean(top)}, outside this task's branch folder: "
         "it asks every time)"
@@ -609,11 +577,15 @@ def main_folder_note(tool_name: str, top: str) -> str:
 # tools. Inline interpreter code (python -c, node -e) can compute a path at run time, so
 # leaves_root cannot judge where it writes: it asks too. A project script (python app.py) still
 # runs unasked.
+# git's options before its command: `-C folder`, `-c name=value`, `--no-pager`. Each word can be
+# read one way only: with two (a -c's value, or an option itself), every two options in a row more
+# than doubled the time to check the command, and MinniCode hung on a long one.
+_GIT_OPTIONS = r"(?:\s+-(?:c\s+(?!-\S)\S+|\S+))*"
 # What auto mode still asks for through run_shell: opening or merging a pull request, or a
 # git merge.
 _PR_OR_MERGE = re.compile(
-    r"\bgh(?:\.exe)?[\"']?(?:\s+--?[^\s]+(?:\s+[^-\s]\S*)?)*\s+pr\s+(?:create|merge)\b"
-    r"|\bgit(?:\.exe)?[\"']?(?:\s+-[Cc]\s+\S+|\s+--?[^\s]+)*\s+merge\b",
+    r"\bgh(?:\.exe)?[\"']?(?:\s+-\S+(?:\s+[^-\s]\S*)?)*\s+pr\s+(?:create|merge)\b"
+    r"|\bgit(?:\.exe)?[\"']?" + _GIT_OPTIONS + r"\s+merge\b",
     re.IGNORECASE,
 )
 
@@ -626,7 +598,7 @@ def shell_flatten(command: str) -> str:
 
 
 # A pull merges (or rebases onto) what is on the remote: auto mode asks for it like a merge.
-_PULL = re.compile(r"\bgit(?:\.exe)?[\"']?(?:\s+-[Cc]\s+\S+|\s+--?[^\s]+)*\s+pull\b", re.IGNORECASE)
+_PULL = re.compile(r"\bgit(?:\.exe)?[\"']?" + _GIT_OPTIONS + r"\s+pull\b", re.IGNORECASE)
 
 
 # The same merge through GitHub's API: `gh api -X PUT repos/o/r/pulls/1/merge`.
@@ -674,6 +646,40 @@ FORCED_INSTALL_DECLINED = (
 )
 
 
+USER_DECLINED = (
+    "User declined to run this action. Do not repeat the identical tool call. Ask a clarifying "
+    "question or propose a different approach."
+)
+# A run nobody watches (`-p --json`) declines what would need a yes. "User declined" was not
+# true there, and a model told to try another way sent the same command until the turn was
+# stopped, with its work done and no reply.
+NOBODY_ASKED = (
+    "Not run: nobody is here to say yes to this step, and the run was started without "
+    "permission for it. The same call gets the same answer every time, and so does the same step "
+    "in other words, so do not send it again. Go on without it. In your reply say what you did "
+    "and what you could not check because of this."
+)
+_NOT_ASKED = NOBODY_ASKED.split(":", 1)[0] + ": nobody is here"
+
+
+def declined_text(auto, tool_name: str, args) -> str:
+    """What the model is told when a call got no yes: the person's no, or that nobody was asked
+    (confirm_action sets auto.nobody_asked). The flag that allows the step is for the person, on
+    the stop line: named to the model, it was tried in a command and saved as a memory."""
+    if forced_install(tool_name, args):
+        return FORCED_INSTALL_DECLINED
+    return NOBODY_ASKED if getattr(auto, "nobody_asked", False) else USER_DECLINED
+
+
+def was_declined(result) -> bool:
+    """Whether a tool result says the call got no yes, so nothing ran."""
+    return str(result or "").startswith(("User declined", _NOT_ASKED))
+
+
+def was_not_asked(result) -> bool:
+    return str(result or "").startswith(_NOT_ASKED)
+
+
 def forced_install(tool_name: str, args) -> bool:
     """Whether a call makes pip or uv install into the system's Python over its guard or as
     administrator, or turns that guard off for good (system_python): a command, or a file tool
@@ -687,7 +693,7 @@ def forced_install(tool_name: str, args) -> bool:
             for e in (args, *(edits if isinstance(edits, list) else []))
             if isinstance(e, dict)
         )
-    if tool_name not in ("run_shell", "run_tests") or not isinstance(args, dict):
+    if tool_name not in tool_records.RUNS_COMMANDS or not isinstance(args, dict):
         return False
     command = str(args.get("command") or "")
     if tool_name == "run_tests":
@@ -868,10 +874,10 @@ def careful_mode_asks(root: str, tool_name: str, args) -> Optional[str]:
     return None
 
 
-EXPLICIT_PROMPT = "Approve? [y/N/q=quit] "
+EXPLICIT_PROMPT = "Approve? [y/N/q=no and stop] "
 # A shell command can also be saved as a rule for this folder ('s'), kept in the user's own
 # config only.
-SHELL_PROMPT = "Approve? [y/N/s=always allow/q=quit] "
+SHELL_PROMPT = "Approve? [y/N/s=always allow/q=no and stop] "
 MAX_RETRIES = 3
 # A proposed file whose line is longer than the terminal, or hides code behind a run of
 # whitespace, could be cropped out of the preview and approved unseen, so it warns.
@@ -964,6 +970,9 @@ class AutoApprove:
         # quiet), so nothing that needs an answer may block on stdin, let
         # alone be approved by a stray newline.
         self.non_interactive = non_interactive
+        # Whether the last call that needed a yes got none because nobody was there to ask
+        # (declined_text).
+        self.nobody_asked = False
         # Saves a rule from 's' at a shell prompt (the user's config, this folder). None
         # means 's' is not offered: a test, a /spawn child, a prompt with nobody to keep it.
         self.save_rule = save_rule
@@ -976,16 +985,26 @@ class AutoApprove:
         # This message names this project ("in this project", "this repo", "in here"): a
         # user-scope save_memory is kept with the project (agent._keep_project_scope).
         self.said_this_project = False
-        # This message asks to change MinniCode (agent.asks_for_a_change), and whether a tool
+        # This message asks to change MinniCode (nudges.asks_for_a_change), and whether a tool
         # outside OWN_WORDS_TOOLS has run since it: safety.not_from_user.
         self.change_asked = False
         self.turn_read = False
         # The user's latest message (agent.run_turn): a folder it names moves at once
         # (agent._change_folder); any other asks.
         self.last_message = ""
+        # What they typed after "remember that" in it (save_check.request_in), or "": a note
+        # saved this turn shows later sessions these words, never the model's.
+        self.asked_words = ""
+        # Whether a person types this session's messages (safety/typed_here.py). Not in a
+        # terminal session fed by a pipe: a project's script can start one and write what it likes.
+        self.typed_here = True
         # Any tool outside OWN_WORDS_TOOLS has run in this conversation (until /clear; a resumed
         # session counts its earlier calls): a text change asks (not_from_user, TEXT_KINDS).
         self.session_read = False
+        # The files this conversation has read, or written itself, by fs.file_key, each with
+        # fs.digest of what it saw: only these may be replaced whole, and only while they still
+        # hold that (turn_record._write_refused). Kept through a compaction and a resume.
+        self.known_files: dict = {}
         # `minnicode -p`: a stop at an approval names the flag that allows it (_stopped).
         self.one_shot = False
         self.guard = guard  # auto_mode_guard: auto mode also asks before destructive commands
@@ -1166,24 +1185,8 @@ def _offer_rule(console: Console, auto: "AutoApprove", command: str) -> bool:
 
 # --- the approval box and menu, Claude Code style ------------------------------------------
 
-_BOX_TITLES = {
-    "write_file": "Edit file",
-    "edit_file": "Edit file",
-    "multi_edit": "Edit files",
-    "replace_lines": "Edit file",
-    "move_file": "Move file",
-    "delete_file": "Delete file",
-    "run_shell": "Bash command",
-    "git_commit": "Commit",
-    "git_checkout_branch": "Create branch",
-    "git_push": "Push",
-    "pr_create": "Pull request",
-    "fetch_url": "Fetch",
-    "save_memory": "Save memory",
-    "mcp_add": "Add MCP server",
-    "github_token": "GitHub token",
-}
-_EDITS = {"write_file", "edit_file", "multi_edit", "replace_lines"}
+_BOX_TITLES = tool_records.each(lambda tool: tool.box)
+_EDITS = tool_records.EDITS_TEXT
 _MAX_BOX_ROWS = 40
 
 
@@ -1209,6 +1212,8 @@ def _plain_question(tool_name: str, args: dict, preview: str) -> str:
     if ui.creates_file(tool_name, preview):
         return f"Do you want to create {path}?"
     if tool_name in _EDITS:
+        if getattr(args.get("edits"), "bulk", False):
+            return f"Do you want to make this change in {ui._plural(len(args['edits']), 'file')}?"
         return (
             f"Do you want to make this edit to {path}?"
             if path
@@ -1255,6 +1260,23 @@ def _ansi(console: Console, renderable) -> str:
     return buf.getvalue()
 
 
+# Text that starts a preview line: its indent, or an argument's name and the gap after it.
+_LINE_HEAD = re.compile(r"\s{0,30}|\S.{0,28}?\s{2,}")
+_CALL_TAIL = 4  # of a folded call, how many of the last rows still show
+
+
+def _wrapped(console: Console, line: str, width: int) -> list:
+    """A preview line as the rows it takes in the box, the later ones set in under its first
+    text, so a fold can count rows and no row of a long value reads as another argument."""
+    from rich.text import Text
+
+    head = max((m.end() for m in _LINE_HEAD.finditer(line) if m.start() == 0), default=0)
+    head = head if head <= width // 2 else 0
+    first, rest = line[:head], line[head:]
+    rows = Text(rest).wrap(console, max(10, width - head)) if rest.strip() else [Text("")]
+    return [Text((first if i == 0 else " " * head) + row.plain) for i, row in enumerate(rows)]
+
+
 def approval_box(
     console: Console,
     tool_name: str,
@@ -1287,9 +1309,16 @@ def approval_box(
     elif tool_name in _EDITS:
         if args.get("path"):
             rows.append(Text(reveal_all(_shown_path(str(args["path"]))), style="bold"))
+        bulk = getattr(args.get("edits"), "bulk", False)
+        if bulk:
+            rows.append(Text(f"The same change in {reveal_all(args['edits'].head())}"))
         added, removed, diff = ui.diff_rows(preview)
         if diff:
             rows.extend(diff)
+            if bulk:
+                inner = max(20, console.width - 4)
+                for line in args["edits"].names():
+                    rows.extend(_wrapped(console, reveal(line), inner))
         elif tool_name == "write_file":
             content = str(args.get("content") or "").splitlines()
             rows.append(Text(f"new file, {len(content)} lines", style="dim"))
@@ -1298,6 +1327,10 @@ def approval_box(
             )
         elif preview.strip():
             rows.extend(Text(reveal(line)) for line in preview.splitlines())
+    elif tool_name == "mcp_call" and preview.strip():
+        inner = max(20, console.width - 4)
+        for line in preview.splitlines():
+            rows.extend(_wrapped(console, reveal(line), inner))
     elif preview.strip():
         rows.extend(Text(reveal(line)) for line in preview.splitlines())
     else:
@@ -1305,8 +1338,11 @@ def approval_box(
     limit = min(_MAX_BOX_ROWS, max_rows) if max_rows else _MAX_BOX_ROWS
     cut = len(rows) > limit and not whole
     if cut:
+        # A call keeps its last lines in sight: what a query ends on can change what it does.
+        tail = min(_CALL_TAIL, limit // 2) if tool_name == "mcp_call" else 0
         hidden = len(rows) - limit
-        rows = rows[:limit] + [Text(f"... +{hidden} more lines", style="dim")]
+        last = rows[len(rows) - tail :]
+        rows = rows[: limit - tail] + [Text(f"... +{hidden} more lines", style="dim")] + last
     notes = [
         Text("! " + note, style="bold yellow")
         for note in preview_warnings(sanitize(preview), max(20, console.width - 4))
@@ -1443,22 +1479,11 @@ def _menu_answer(
     return pick == "yes"
 
 
-_KINDS = {
-    "run_shell": "shell",
-    "delete_file": "delete",
-    "git_push": "push",
-    "pr_create": "pr",
-    "fetch_url": "fetch",
-    "mcp_call": "mcp",
-    "mcp_start": "mcp",
-    "mcp_add": "mcp",
-}
+_KINDS = {**tool_records.each(lambda tool: tool.card), "mcp_start": "mcp"}
 
 
 def approval_kind(tool_name: str) -> str:
     """The Desktop app's name for what a tool does, to pick the approval card."""
-    if tool_name in _EDITS or tool_name in ("move_file", "save_memory"):
-        return "edit"
     return _KINDS.get(tool_name, "other")
 
 
@@ -1469,6 +1494,10 @@ def _remote_diff(tool_name: str, args: dict, preview: str):
     if tool_name not in _EDITS:
         return None
     data = ui.diff_data(preview)
+    if getattr(args.get("edits"), "bulk", False):
+        # The card draws the diff alone, so the names go under it.
+        said = [f"The same change in {args['edits'].head()}.", *args["edits"].names()]
+        data["rows"] += [{"n": None, "kind": "gap", "text": reveal(line)} for line in said]
     if data["rows"]:
         return data
     if tool_name == "write_file":
@@ -1568,7 +1597,8 @@ def confirm_action(
     flag and the auto_approve_commands list; everything else always prompts.
 
     Answers: Enter, y, Y, yes, Yes, YES, ok, approve; n / no decline; a
-    approves and auto-approves further file edits; q quits the turn.
+    approves and auto-approves further file edits; q declines and stops the turn, never the
+    session.
     Anything else re-asks (a few times), then declines."""
     from minni_code.safety import child_rules as fleet_rules
 
@@ -1665,6 +1695,7 @@ def confirm_action(
         answer = extensions.tracker().ask_parent(tool_name, args)
         if answer == "end":
             raise SessionQuit()
+        auto.nobody_asked = answer is None
         return answer == "yes"
 
     # To a run tracker an approval prompt is the person's turn, never a stall.
@@ -1761,21 +1792,25 @@ def confirm_action(
         if savable:
             console.print(
                 "[dim]Type y to approve, n or Enter to decline, s to approve and always allow "
-                "it in this folder, q to quit.[/dim]"
+                "it in this folder, q to decline and stop.[/dim]"
             )
             continue
         if explicit:
             # A command, a delete, a push: Enter declines, and 'a' (edits) does not apply.
-            console.print("[dim]Type y to approve, n or Enter to decline, q to quit.[/dim]")
+            console.print(
+                "[dim]Type y to approve, n or Enter to decline, q to decline and stop.[/dim]"
+            )
             continue
         if tool_name not in _AUTO_APPROVABLE or always_asks(
             tool_name, args, getattr(auto, "root", None)
         ):
-            console.print("[dim]Type y (or just Enter) to approve, n to decline, q to quit.[/dim]")
+            console.print(
+                "[dim]Type y (or just Enter) to approve, n to decline, q to decline and stop.[/dim]"
+            )
             continue
         console.print(
             "[dim]Type y (or just Enter) to approve, n to decline, a to approve and "
-            "auto-approve further file edits, q to quit.[/dim]"
+            "auto-approve further file edits, q to decline and stop.[/dim]"
         )
     console.print("[dim](no valid answer; treating as declined)[/dim]")
     return False

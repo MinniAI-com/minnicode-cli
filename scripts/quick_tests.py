@@ -61,9 +61,15 @@ CHECKS = [
 # The turn loop: a change inside it is reached through these, whatever a test calls, so a PR
 # that touches one also gets the full set (FULL_SET_NOTE).
 LOOP_ENTRIES = {"run_turn", "_run_tool_loop", "_drive_tool_loop", "handle_input", "run_session"}
+# The files the turn loop is made of, each after the ones it uses.
+LOOP_FILES = [
+    f"src/minni_code/engine/{name}.py"
+    for name in ("turn_record", "compact_timing", "nudges", "agent", "session_life")
+]
 FULL_SET_NOTE = (
-    "This change is inside the turn loop (src/minni_code/engine/agent.py): tests script it call by "
-    'call, so run the full set once before the PR: pytest -n 4 -m ""'
+    "This change is inside the turn loop (src/minni_code/engine/agent.py and what it is made of): "
+    "tests script it call by call, so run the full set once before the PR: "
+    'pytest -n 4 -m ""'
 )
 
 
@@ -268,13 +274,16 @@ def pick(files: list, point: str = ""):
     if modules:
         names = {m: (touched(point, f) if point else None) for m, f in modules.items()}
         stems = {m.rsplit(".", 1)[-1] for m in modules if "." in m}
+        loop = {module_of(f) for f in LOOP_FILES}
+        if loop & set(modules):  # a change to one of its files is tested through the others too
+            names.update(dict.fromkeys(loop, in_loop(files, point) if point else None))
         hit = set()
         for t in tests:
             name = t.name[len("test_") : -len(".py")]
             if any(name == s or name.startswith(s + "_") for s in stems):
                 hit.add(t.relative_to(ROOT).as_posix())
                 continue
-            seen = imports(t) & set(modules)
+            seen = imports(t) & set(names)
             if not seen:
                 continue
             text = t.read_text(encoding="utf-8", errors="replace")
@@ -293,11 +302,25 @@ def pick(files: list, point: str = ""):
     return sorted(chosen | safety), why
 
 
+def in_loop(files: list, point: str):
+    """Every name a change reaches in the turn loop's files, from the one it is in to the ones that
+    use it, or None for every name (`touched`)."""
+    names = set()
+    for path in LOOP_FILES:
+        if path in files:
+            here = touched(point, path)
+            if here is None:
+                return None
+            names |= here
+        names = with_callers((ROOT / path).read_text(encoding="utf-8"), names)
+    return names
+
+
 def in_the_loop(files: list, point: str) -> bool:
-    """The change touches the turn loop: something one of LOOP_ENTRIES reaches in agent.py."""
-    if "src/minni_code/engine/agent.py" not in files:
+    """The change touches the turn loop: something one of LOOP_ENTRIES reaches in its files."""
+    if not set(files) & set(LOOP_FILES):
         return False
-    names = touched(point, "src/minni_code/engine/agent.py")
+    names = in_loop(files, point)
     return names is None or bool(names & LOOP_ENTRIES)
 
 

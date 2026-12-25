@@ -142,7 +142,7 @@ def test_without_a_store_the_models_memory_is_still_the_models(cfg, monkeypatch)
     _save(cfg, "models-one", MODEL)
     meta = _meta(cfg, "models-one")
     assert lifecycle.whose(meta) is lifecycle.Whose.MODEL and not memorydir.changed_outside(meta)
-    assert "models-one" in memorydir.load_memory_index(cfg.root, "project")
+    assert "1 more saved by the model" in memorydir.load_memory_index(cfg.root, "project")
 
 
 def test_keep_signs_again_only_what_minnicode_signed(cfg):

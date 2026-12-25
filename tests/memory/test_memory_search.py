@@ -12,6 +12,7 @@ import pytest
 
 from minni_code.core import config as config_module
 from minni_code.memory import memorydir, search, usage
+from tests.memory.old_notes import saved_before_0_26
 
 
 @pytest.fixture
@@ -33,6 +34,8 @@ def _save(cfg, name, description, text="", by="model", scope="project", keep=Fal
         origin=memorydir.Origin(by=by),
         keep=keep,
     )
+    if by == "model":  # one saved since is only counted (test_memory_own_words.py)
+        saved_before_0_26(cfg.root, name, scope)
 
 
 def _many(cfg, n, start=0):
@@ -107,7 +110,9 @@ def test_search_finds_by_words_in_any_field_and_counts_as_use(cfg):
     _save(cfg, "deploy-day", "When we deploy", "We deploy on Fridays after the freeze.")
     _save(cfg, "pkg-manager", "Which package manager", "Use pnpm, never npm.", scope="user")
     said = search.search_memory(cfg.root, "which day do we deploy")
-    assert said.splitlines()[0].startswith("- deploy-day: When we deploy")
+    assert said.splitlines()[0] == (
+        "- deploy-day (the model wrote it, not the user): When we deploy"
+    )
     assert "Fridays" in said
     assert usage.read(cfg.root, "project").of("deploy-day").recalls == 1
     said = search.search_memory(cfg.root, "pnpm")

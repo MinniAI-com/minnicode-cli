@@ -7,7 +7,7 @@ import pytest
 from rich.console import Console
 
 from minni_code.cli import ui
-from minni_code.core import eventlog
+from minni_code.core import eventlog, toolresult
 from minni_code.core.config import Config
 from minni_code.engine import agent
 from minni_code.engine.history import FileHistory
@@ -61,7 +61,12 @@ def test_nothing_is_printed_for_a_read_call_until_its_result():
 
 def test_a_failed_read_is_shown_the_long_way():
     console = _console()
-    _read(console, "read_file", {"path": "gone.py"}, "Error: No such file: gone.py")
+    _read(
+        console,
+        "read_file",
+        {"path": "gone.py"},
+        toolresult.Failure("Error: No such file: gone.py"),
+    )
     lines = _all(console)
     assert lines[:2] == ["", f"{ui.BULLET} Read(gone.py)"]
     assert lines[2].startswith(ui.RESULT)

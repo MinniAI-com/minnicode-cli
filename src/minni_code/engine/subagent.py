@@ -10,23 +10,14 @@ import re
 from typing import Optional
 
 from minni_code.cli import ui
-from minni_code.core import interrupt
+from minni_code.core import interrupt, tool_records, toolresult
 from minni_code.llm.client import BackendError
 from minni_code.tools.schemas import TOOL_SCHEMAS
 
-# Every "safe" tool in DANGER_CLASS that only reads. Left out on purpose: run_tests (runs
-# code), update_todos and recall_memory (session state), stop_background (acts on
-# processes), delegate_task (no recursion) and mcp_tools.
-SUB_TOOLS = (
-    "read_file",
-    "file_outline",
-    "list_dir",
-    "search_files",
-    "glob",
-    "repo_map",
-    "git_status",
-    "git_diff",
-)
+# Every "safe" tool that only reads files, as its record says (tool_records.Tool.helper). Left out
+# on purpose: run_tests (runs code), update_todos and recall_memory (session state),
+# stop_background (acts on processes), delegate_task (no recursion) and mcp_tools.
+SUB_TOOLS = tuple(tool.name for tool in tool_records.TOOLS if tool.helper)
 MAX_SUB_STEPS = 15
 MAX_ANSWER_CHARS = 6000
 SYSTEM = (
@@ -62,10 +53,10 @@ def delegate_task(
     console, cfg, client, session_usage: Optional[dict], task: str, context: str = ""
 ) -> str:
     if client is None or session_usage is None:
-        return UNAVAILABLE
+        return toolresult.Failure(UNAVAILABLE)
     prompt = str(task or "").strip()
     if not prompt:
-        return "Tool error: delegate_task needs a task"
+        return toolresult.Failure("Tool error: delegate_task needs a task")
     if context:
         prompt += f"\n\nContext:\n{context}"
     # Its own Claude conversation, so the session's one is resumed afterwards, not restarted.
@@ -113,7 +104,7 @@ def run_loop(
     call only SUB_TOOLS on `cfg.root`; `confined`, only inside `cfg.root` (outside_root). Shared
     by delegate_task and a Desktop task list's prep, which runs several at once on
     worker threads, confined, each with its own client and usage, and no console."""
-    from minni_code.engine import agent  # late: agent imports this module
+    from minni_code.engine import agent, turn_record  # late: agent imports this module
 
     messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
     schemas = _schemas()
@@ -123,8 +114,8 @@ def run_loop(
         try:
             result = _one_turn(client, messages, schemas, cfg)
         except BackendError as e:
-            return f"helper failed: {e}"
-        agent._accumulate_usage(usage, result.get("usage"))
+            return toolresult.Failure(f"helper failed: {e}")
+        turn_record._accumulate_usage(usage, result.get("usage"))
         msg = result.get("message") or {}
         last = msg.get("content") or last
         calls = msg.get("tool_calls") or []

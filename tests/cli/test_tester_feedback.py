@@ -17,7 +17,7 @@ from rich.console import Console
 from minni_code.cli import input as input_mod
 from minni_code.cli import ui, workspace_cli
 from minni_code.core import interrupt
-from minni_code.engine import agent, sessions
+from minni_code.engine import agent, session_life, sessions
 from minni_code.tools import todo
 from tests.cases import each_case
 from tests.waits import DONE_S
@@ -209,7 +209,7 @@ def test_the_input_hint_is_always_enter_prompt():
     ]
     state = SimpleNamespace(messages=offer)
     cfg = SimpleNamespace(root=".", test_command="pytest")
-    assert agent._input_hint(cfg, state) == "Enter Prompt"  # was Try "yes, run the tests"
+    assert session_life._input_hint(cfg, state) == "Enter Prompt"  # was Try "yes, run the tests"
 
 
 def test_the_turns_input_rows_use_the_prompts_colours(turn):

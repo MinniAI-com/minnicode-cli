@@ -8,8 +8,9 @@ from types import SimpleNamespace
 import pytest
 
 from minni_code.cli import commands
-from minni_code.core.config import user_home_dir
-from minni_code.engine import agent, attachments
+from minni_code.core import interrupt
+from minni_code.core.config import Config, user_home_dir
+from minni_code.engine import agent, attachments, session_life
 from tests.cases import each_case
 
 
@@ -129,7 +130,7 @@ def _state(provider, tmp_path):
 def test_an_image_on_a_model_that_cannot_see_says_so(tmp_path):
     state, printed = _state("nvidia", tmp_path)
     state.pending_attachments.append(str(_png(tmp_path)))
-    text = agent.take_attachments(state, "what is it")
+    text = session_life.take_attachments(state, "what is it")
     assert text.endswith(attachments.NO_VISION)
     assert any("cannot see images" in p for p in printed)
     assert state.pending_attachments == []
@@ -138,7 +139,7 @@ def test_an_image_on_a_model_that_cannot_see_says_so(tmp_path):
 def test_an_image_on_claude_has_no_warning(tmp_path):
     state, printed = _state("claude", tmp_path)
     state.pending_attachments.append(str(_png(tmp_path)))
-    text = agent.take_attachments(state, "what is it")
+    text = session_life.take_attachments(state, "what is it")
     assert attachments.NO_VISION not in text and not printed
 
 
@@ -153,3 +154,40 @@ def test_slash_attach_checks_the_path_now_and_keeps_it_for_the_next_message(tmp_
     state.console.print = lambda *a, **k: errors.append(str(a[0]) if a else "")
     commands._attach(state, str(tmp_path / "missing.txt"))
     assert len(state.pending_attachments) == 1 and errors
+
+
+def test_a_picture_pasted_while_a_turn_runs_reaches_the_turn_loop(tmp_path, monkeypatch):
+    """run_session gives the turn loop the way to add a picture to a message typed while it runs
+    (agent.STEER_ATTACH). Set anywhere else, the loop would send "[Image #1]" and no picture."""
+    sent = []
+
+    class Client:
+        def turn_stream(self, messages, **kwargs):
+            label = interrupt.WATCHER.on_paste()
+            sent.append(agent.STEER_ATTACH(f"{label} what is this?"))
+            sent.append(agent.STEER_ATTACH("and nothing pasted"))
+            message = {"role": "assistant", "content": "done", "tool_calls": None}
+            usage = {"input_tokens": 1, "output_tokens": 1}
+            yield "done", {"message": message, "finish_reason": "stop", "usage": usage}
+
+    class Reader:
+        mode = "plain"
+        lines = ["hi"]
+
+        def __init__(self, console, **kwargs):
+            pass
+
+        def read(self, prompt=""):
+            if not self.lines:
+                raise EOFError
+            return self.lines.pop()
+
+    monkeypatch.setattr(agent, "STEER_ATTACH", None)
+    monkeypatch.setattr(interrupt.WATCHER, "on_paste", None)
+    monkeypatch.setattr(attachments, "clipboard_image", lambda: str(_png(tmp_path)))
+    monkeypatch.setattr(session_life, "DirectClient", lambda *a, **k: Client())
+    monkeypatch.setattr(session_life, "InputReader", Reader)
+    cfg = Config(provider="nvidia", model=None, root=str(tmp_path))
+    assert session_life.run_session(cfg, save_sessions=False) == 0
+    assert attachments.IMAGE_MARKER.search(sent[0]) and "what is this?" in sent[0]
+    assert sent[1] == "and nothing pasted"

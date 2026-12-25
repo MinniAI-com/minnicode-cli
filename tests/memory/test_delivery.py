@@ -14,7 +14,7 @@ from rich.console import Console
 from minni_code.cli import commands
 from minni_code.cli.commands import SessionState
 from minni_code.core import config as config_module
-from minni_code.engine import agent, sessions
+from minni_code.engine import agent, session_life, sessions
 from minni_code.llm.client import BackendError
 from minni_code.memory import delivery, loader, memorydir, signing, usage
 from minni_code.safety import AutoApprove
@@ -475,8 +475,8 @@ class _Echo:
 def _run(cfg, monkeypatch, client, prompt, resume=None):
     monkeypatch.setenv("MINNI_NVIDIA_API_KEY", "test-key")
     cfg.provider = "nvidia"
-    monkeypatch.setattr(agent, "DirectClient", lambda *a, **k: client)
-    return agent.run_session(cfg, one_shot=prompt, resume=resume)
+    monkeypatch.setattr(session_life, "DirectClient", lambda *a, **k: client)
+    return session_life.run_session(cfg, one_shot=prompt, resume=resume)
 
 
 def test_a_real_turn_delivers_the_memory_and_leaves_the_system_prompt_alone(
@@ -707,11 +707,19 @@ def test_a_turn_stopped_with_esc_records_the_delivery(cfg):
     assert usage.read(cfg.root).of("deploy-day").delivered == 1
 
 
-def test_a_turn_cancelled_with_ctrl_c_gives_the_delivery_back(cfg):
+def test_a_turn_stopped_with_ctrl_c_records_the_delivery_too(cfg):
     _save(cfg, "deploy-day", "Thursday.", triggers=["deploy day"])
     loaded: set = set()
     messages, _ = _turn(cfg, _Interrupting(KeyboardInterrupt), "what is our deploy day?", loaded)
-    assert messages == [{"role": "system", "content": "s"}]  # rolled back
+    assert any(loader.MEMORY_FENCE in str(m.get("content")) for m in messages)  # kept
+    assert delivery.DONE + "memory/deploy-day" in loaded
+
+
+def test_a_turn_that_failed_at_once_gives_the_delivery_back(cfg):
+    _save(cfg, "deploy-day", "Thursday.", triggers=["deploy day"])
+    loaded: set = set()
+    messages, _ = _turn(cfg, _Interrupting(RuntimeError), "what is our deploy day?", loaded)
+    assert messages == [{"role": "system", "content": "s"}]  # taken out
     assert not any(k.startswith((delivery.DONE, delivery.PENDING)) for k in loaded)
     assert usage.read(cfg.root).of("deploy-day") is None
     messages, out = _turn(cfg, _Echo(), "what is our deploy day?", loaded)

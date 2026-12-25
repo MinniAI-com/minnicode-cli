@@ -11,6 +11,7 @@ for the same provider the session already talks to, and the person is told on sc
 
 from typing import Optional
 
+from minni_code.core import toolresult
 from minni_code.tools import look
 from minni_code.tools.fs import ToolError
 
@@ -70,7 +71,7 @@ def _why(error: Exception) -> str:
 
 
 def _failed(name: str, why: str) -> str:
-    return (
+    return toolresult.Failure(
         f"Tool error: the picture was taken, but {name}, the vision model that describes "
         f"pictures for a model that cannot see them, gave no description: {why}. Nothing was "
         "looked at, so do not say how it looks: call look again later, or report that you "

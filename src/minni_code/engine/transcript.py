@@ -25,22 +25,26 @@ def user_text(content) -> str:
 
 def user_title(content) -> str:
     """The sidebar title of a saved session: its first real user message, cut to 60 characters."""
-    from minni_code.engine import agent
+    from minni_code.engine import agent, nudges, session_life
     from minni_code.memory import loader
 
     if not isinstance(content, str):
         return ""
     if loader.is_environment_turn({"role": "user", "content": content}):
         return ""
-    if agent.is_nudge(content) or SUMMARY.match(content):
+    if nudges.is_nudge(content) or SUMMARY.match(content):
         return ""
     if content.startswith(agent.STEER_PREFIX):
         return ""
     # MinniCode's own instructions behind /init, /review and /go are not what the user typed;
     # /plan's is, after its lead-in.
-    own = (agent.INIT_INSTRUCTION.split("{")[0], agent.REVIEW_INSTRUCTION, agent.GO_INSTRUCTION)
+    own = (
+        session_life.INIT_INSTRUCTION.split("{")[0],
+        session_life.REVIEW_INSTRUCTION,
+        session_life.GO_INSTRUCTION,
+    )
     if content.startswith(own):
         return ""
-    if content.startswith(agent.PLAN_INSTRUCTION):
-        content = content[len(agent.PLAN_INSTRUCTION) :]
+    if content.startswith(session_life.PLAN_INSTRUCTION):
+        content = content[len(session_life.PLAN_INSTRUCTION) :]
     return " ".join(ui.sanitize(user_text(content)).split())[:60]

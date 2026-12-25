@@ -51,7 +51,7 @@ class _FineClient:
         )
 
 
-def test_ctrl_c_mid_turn_rolls_back_and_keeps_session(tmp_path):
+def test_ctrl_c_mid_turn_keeps_the_request_and_the_session(tmp_path):
     console, buf = _console()
     messages = [{"role": "system", "content": "s"}]
     usage = {"input_tokens": 0, "output_tokens": 0}
@@ -60,8 +60,9 @@ def test_ctrl_c_mid_turn_rolls_back_and_keeps_session(tmp_path):
         console, _cfg(tmp_path), _InterruptingClient(), AutoApprove(), messages, usage, "do it"
     )
 
-    assert messages == [{"role": "system", "content": "s"}]
-    assert "cancelled" in buf.getvalue()
+    assert [m["role"] for m in messages] == ["system", "user", "assistant"]
+    assert messages[1]["content"] == "do it"
+    assert "stopped with Ctrl+C" in buf.getvalue()
 
 
 def test_model_gone_error_prints_hint(tmp_path):

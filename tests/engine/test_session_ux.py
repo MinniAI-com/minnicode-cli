@@ -11,7 +11,7 @@ from minni_code.cli.commands import SessionState, handle_command
 from minni_code.core import config as config_module
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
-from minni_code.engine import sessions
+from minni_code.engine import session_life, sessions
 from minni_code.engine.history import FileHistory
 from minni_code.llm.client import BackendError
 from minni_code.safety import AutoApprove, confirm_action
@@ -53,22 +53,20 @@ def test_undo_restores_previous_bytes(tmp_path):
     h = FileHistory()
     h.snapshot(str(tmp_path), "a.txt")
     f.write_bytes(b"new\n")
+    h.settle()
 
-    msg = h.undo(str(tmp_path))
-
-    assert f.read_bytes() == b"old\r\n" and "Restored a.txt" in msg
+    assert h.undo().back == ["a.txt"] and f.read_bytes() == b"old\r\n"
     with pytest.raises(ToolError, match="Nothing to undo"):
-        h.undo(str(tmp_path))
+        h.undo()
 
 
 def test_undo_removes_a_created_file(tmp_path):
     h = FileHistory()
     h.snapshot(str(tmp_path), "new.txt")  # did not exist yet
     (tmp_path / "new.txt").write_text("x")
+    h.settle()
 
-    msg = h.undo(str(tmp_path))
-
-    assert not (tmp_path / "new.txt").exists() and "Undid creation" in msg
+    assert h.undo().back == ["new.txt"] and not (tmp_path / "new.txt").exists()
 
 
 def test_execute_tool_snapshots_before_editing(tmp_path):
@@ -87,7 +85,7 @@ def test_execute_tool_snapshots_before_editing(tmp_path):
 
     assert (tmp_path / "f.py").read_text() == "a = 2\n"
     assert len(history) == 1
-    history.undo(str(tmp_path))
+    history.undo()
     assert (tmp_path / "f.py").read_text() == "a = 1\n"
 
 
@@ -204,6 +202,7 @@ def test_undo_and_diff_commands(repo):
     (repo / "hello.txt").write_text("changed\n")
     state.history.snapshot(str(repo), "hello.txt")  # pretend the agent is about to edit
     (repo / "hello.txt").write_text("changed again\n")
+    state.history.settle()
 
     handle_command("/diff", state)
     assert "+changed again" in buf.getvalue()
@@ -382,10 +381,10 @@ def test_one_shot_returns_zero_and_saves(monkeypatch, tmp_path, capsys):
         made["c"] = _EchoClient()
         return made["c"]
 
-    monkeypatch.setattr(agent_mod, "DirectClient", make_client)
+    monkeypatch.setattr(session_life, "DirectClient", make_client)
     monkeypatch.setattr(sessions, "SESSIONS_DIR", tmp_path / "s")
 
-    code = agent_mod.run_session(_cfg(tmp_path), one_shot="What is 2+2?")
+    code = session_life.run_session(_cfg(tmp_path), one_shot="What is 2+2?")
 
     assert code == 0
     assert "It is four." in capsys.readouterr().out
@@ -394,9 +393,9 @@ def test_one_shot_returns_zero_and_saves(monkeypatch, tmp_path, capsys):
 
 
 def test_one_shot_returns_one_on_failure(monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr(agent_mod, "DirectClient", lambda *a, **k: _FailingClient())
+    monkeypatch.setattr(session_life, "DirectClient", lambda *a, **k: _FailingClient())
 
-    code = agent_mod.run_session(_cfg(tmp_path), one_shot="hi", save_sessions=False)
+    code = session_life.run_session(_cfg(tmp_path), one_shot="hi", save_sessions=False)
 
     assert code == 1
     assert "no backend" in capsys.readouterr().out
@@ -409,7 +408,7 @@ def test_resume_restores_history_with_fresh_system_prompt(monkeypatch, tmp_path,
         made["c"] = _EchoClient()
         return made["c"]
 
-    monkeypatch.setattr(agent_mod, "DirectClient", make_client)
+    monkeypatch.setattr(session_life, "DirectClient", make_client)
     saved = {
         "id": "20260828-090000",
         "turns": 1,
@@ -421,7 +420,7 @@ def test_resume_restores_history_with_fresh_system_prompt(monkeypatch, tmp_path,
         ],
     }
 
-    code = agent_mod.run_session(
+    code = session_life.run_session(
         _cfg(tmp_path), one_shot="again", resume=saved, save_sessions=False
     )
 
@@ -480,9 +479,10 @@ def test_a_saved_sessions_turns_leave_out_minnicodes_own_environment_turn(tmp_pa
 
 
 def _agent_edit(state, root, path, text):
-    """An agent's file change: snapshot, then write, as the file tools do."""
+    """An agent's file change: snapshot, write, settle, as the file tools do."""
     state.history.snapshot(str(root), path)
     (root / path).write_text(text)
+    state.history.settle()
 
 
 def test_undo_puts_back_the_whole_last_turn_and_says_what_was_committed(repo):
@@ -495,24 +495,24 @@ def test_undo_puts_back_the_whole_last_turn_and_says_what_was_committed(repo):
     (repo / "test_core.py").write_text("t1\n")
     subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
     subprocess.run(["git", "commit", "-qm", "v1"], cwd=repo, check=True)
-    state.turn_marks[1] = state.history.position()  # the turn that changes both files
+    state.turn_marks[1] = state.history.begin_turn()  # the turn that changes both files
     _agent_edit(state, repo, "core.py", "v2\n")
     _agent_edit(state, repo, "test_core.py", "t2\n")
     subprocess.run(["git", "commit", "-qam", "v2"], cwd=repo, check=True)
-    state.turn_marks[2] = state.history.position()  # "commit this", then /undo: no changes
+    state.turn_marks[2] = state.history.begin_turn()  # "commit this", then /undo: no changes
     handle_command("/undo", state)
     assert (repo / "core.py").read_text() == "v1\n"
     assert (repo / "test_core.py").read_text() == "t1\n"
     out = " ".join(buf.getvalue().split())
-    assert "Undid the last turn's changes to 2 files: core.py, test_core.py." in out
+    assert "Undid the last changes to 2 files: core.py, test_core.py." in out
     assert "had been committed since, so git now shows them as changed" in out
 
 
 def test_undo_goes_back_one_turn_at_a_time(repo):
     state, buf = _state(repo)
-    state.turn_marks[1] = state.history.position()
+    state.turn_marks[1] = state.history.begin_turn()
     _agent_edit(state, repo, "hello.txt", "one\n")
-    state.turn_marks[2] = state.history.position()
+    state.turn_marks[2] = state.history.begin_turn()
     _agent_edit(state, repo, "hello.txt", "two\n")
     _agent_edit(state, repo, "new.txt", "x\n")
     handle_command("/undo", state)

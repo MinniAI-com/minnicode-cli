@@ -9,7 +9,7 @@ import threading
 import pytest
 from rich.console import Console
 
-from minni_code.cli import ui
+from minni_code.core import toolresult
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
 from minni_code.engine import compaction
@@ -253,4 +253,4 @@ def test_several_writes_in_one_reply_all_run_in_that_round(tmp_path):
         (tmp_path / "pkg" / f"f{n}.py").read_text(encoding="utf-8") == f"x = {n}\n"
         for n in range(3)
     )
-    assert not any(ui.looks_like_tool_failure(m["content"]) for m in messages)
+    assert not any(toolresult.message_failed(m) for m in messages)

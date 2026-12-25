@@ -6,7 +6,7 @@ to cache the prompt."""
 import os
 import types
 
-from minni_code.engine import agent
+from minni_code.engine import agent, nudges
 from minni_code.llm import providers
 from minni_code.tools import fs
 
@@ -58,7 +58,7 @@ def _usage():
 
 def test_the_record_of_a_turn_is_short_and_keeps_the_request_and_the_answer():
     messages = _conversation()
-    record = agent._turn_digest(messages, 4)
+    record = nudges._turn_digest(messages, 4)
     assert len(record) < 3_000
     assert "REQUEST: Fix the lap counter in game.py" in record
     assert "YOU CALLED read_file" in record
@@ -70,8 +70,8 @@ def test_a_long_turn_keeps_its_request_and_its_end():
     messages = _conversation()
     for n in range(200):
         messages.insert(6, {"role": "tool", "tool_call_id": f"t{n}", "content": "y" * 400})
-    record = agent._turn_digest(messages, 4)
-    assert len(record) <= agent.FOLLOW_UP_DIGEST_CHARS + 60
+    record = nudges._turn_digest(messages, 4)
+    assert len(record) <= nudges.FOLLOW_UP_DIGEST_CHARS + 60
     assert record.startswith("REQUEST: Fix the lap counter")
     assert record.rstrip().endswith("Done: the lap counter is fixed.")
 

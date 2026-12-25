@@ -1,6 +1,7 @@
 name: Feature request
 description: Something MinniCode should do, or do differently.
 title: "(feature) "
+labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
@@ -22,15 +23,6 @@ body:
       description: What MinniCode would do. What you would type or click, and what you would see.
     validations:
       required: true
-  - type: dropdown
-    id: front_end
-    attributes:
-      label: Where
-      multiple: true
-      options:
-        - The terminal
-        - MinniCode Desktop
-        - All of them
   - type: textarea
     id: today
     attributes:

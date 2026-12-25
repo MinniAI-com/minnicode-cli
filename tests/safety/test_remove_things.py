@@ -96,7 +96,7 @@ def test_an_app_change_is_never_offered_as_an_always_allow_rule():
     console, buf = _console(["n"])
     confirm_action(console, "run_shell", {"command": "choco install git"}, "", auto)
     out = buf.getvalue()
-    assert "always allow" not in out and "[y/N/q=quit]" in out
+    assert "always allow" not in out and "[y/N/q=no and stop]" in out
     console, buf = _console(["n"])
     confirm_action(console, "run_shell", {"command": "npm test"}, "", auto)
     assert "always allow" in buf.getvalue()  # ordinary commands still offer it

@@ -21,8 +21,13 @@ DECLINED = "declined"
 _LAST: ContextVar[Optional[str]] = ContextVar("minnicode_ran", default=None)
 
 
+# The call left MinniCode for a server (mcp/tools.py), so it may have changed anything there.
+_SENT: ContextVar[bool] = ContextVar("minnicode_sent", default=False)
+
+
 def clear() -> None:
     _LAST.set(None)
+    _SENT.set(False)
 
 
 def exited(code) -> None:
@@ -36,6 +41,14 @@ def exited(code) -> None:
 def ended(how: str) -> None:
     """It did not end by itself: TIMED_OUT, STOPPED, or DECLINED (nothing ran)."""
     _LAST.set(how)
+
+
+def went_out() -> None:
+    _SENT.set(True)
+
+
+def sent() -> bool:
+    return _SENT.get()
 
 
 def last() -> Optional[str]:

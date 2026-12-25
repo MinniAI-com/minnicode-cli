@@ -63,7 +63,8 @@ code, makes the changes, runs your tests and uses git.
 - **It gets on with the work.** In auto mode, the choice Enter picks the first time you start in a
   folder, it edits files, runs commands and pushes without asking. It stops before pull requests,
   merges and a few risky steps. Turn it off with `/auto off` and it asks before each edit and
-  command. `/undo` puts back the files it edited in its last turn.
+  command. `/undo` puts back the files it edited in its last turn, and leaves alone what you typed
+  since.
 - **It plans bigger jobs.** `/plan <task>` writes a plan for you to read, and `/go` carries it out.
 - **It keeps memory small.** Our memory layer is built in: a short core loads every turn, and the
   rest only when a task needs it. For Claude Code and Codex, that is
@@ -218,10 +219,17 @@ No. They are two different projects. MinniCode has two n's and is made by Minni 
 | [Skills](docs/SKILLS.md) | writing your own steps and using them by name |
 | [Changelog](CHANGELOG.md) | what changed in each release, also [on our website](https://minniai.com/minnicode/changelog) |
 
+## Get help
+
+- **Something is not working:** run `minnicode diagnose`, or find the message in
+  [Support](docs/SUPPORT.md).
+- **A bug, an idea or a question:** [open an issue](https://github.com/MinniAI-com/minnicode-cli/issues/new/choose).
+- **A security problem:** report it privately, see [SECURITY.md](SECURITY.md).
+
 ## Contributing
 
-Small fixes are welcome. How to run MinniCode from source, test it and find your way around the code:
-[`CONTRIBUTING.md`](CONTRIBUTING.md).
+Bug reports and small fixes are welcome. [`CONTRIBUTING.md`](CONTRIBUTING.md) says how to run MinniCode
+from source, test it, find your way around the code, and what happens to your pull request.
 
 ## License
 

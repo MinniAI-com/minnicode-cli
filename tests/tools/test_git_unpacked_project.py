@@ -3,6 +3,7 @@ submodule in it with another. Opening it, and every question MinniCode asks git 
 has approved anything, starts no program that either names. Each program here only writes a file."""
 
 import ast
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -101,6 +102,11 @@ def _hook_in_the_config(repo, program):
     _edit(repo)
 
 
+def _file_monitor(repo, program):
+    _git(repo, "config", "core.fsmonitor", program)
+    _edit(repo)
+
+
 def _ssh_for_a_remote(repo, program):
     _git(repo, "remote", "add", "origin", "ssh://example.invalid/x.git")
     _git(repo, "config", "core.sshCommand", program)
@@ -165,6 +171,7 @@ ROUTES = [
     _textconv_in_a_submodule,
     _filter_with_an_equals_sign,
     _hook_in_the_config,
+    _file_monitor,
     _ssh_for_a_remote,
     _signature_program,
     _signing_key_program,
@@ -216,6 +223,44 @@ def test_nothing_of_an_unpacked_projects_runs(tmp_path, monkeypatch):
         tmp_path=tmp_path,
         monkeypatch=monkeypatch,
     )
+
+
+def _case_reading_leaves_the_index(tmp_path, names):
+    """With the project's own file monitor set, and with none: no program and no daemon of git's
+    starts, and the index is byte for byte what it was. git 2.34 (Ubuntu 22.04) ran the word
+    "false" as a program and wrote the index anew."""
+    from minni_code.cli import commands
+
+    repo = _repository(tmp_path / "project")
+    # Last written long before the index: any git writes the index anew for a file as new as it is.
+    os.utime(repo / "f.txt", (1_700_000_000, 1_700_000_000))
+    _git(repo, "update-index", "--refresh")
+    program, marker = _program(tmp_path)
+    if names:
+        _git(repo, "config", "core.fsmonitor", program if names == "a program" else names)
+    marker.unlink(missing_ok=True)
+    _edit(repo)
+    index = (repo / ".git" / "index").read_bytes()
+    root = str(repo)
+    reads = [
+        lambda: git._run_git(root, ["status", "--porcelain"]).stdout,
+        lambda: git._run_git(root, ["diff"]).stdout,
+        lambda: git._run_git(root, ["ls-files", "-m"]).stdout,
+        lambda: git.run_bytes(root, ["status", "--porcelain"], 30).stdout.decode(),
+        lambda: git.git_status(root),
+        lambda: git.git_diff(root),
+        lambda: str(commands._dirty(root, ["f.txt"])),  # what /undo asks
+    ]
+    for read in reads:
+        said = read()
+        assert "f.txt" in said or said == "None", said  # /undo: "git cannot say" is as good
+        assert not marker.exists()
+        assert (repo / ".git" / "index").read_bytes() == index
+    assert not (repo / ".git" / "fsmonitor--daemon").exists()
+
+
+def test_reading_a_project_leaves_its_index_alone(tmp_path):
+    each_case(_case_reading_leaves_the_index, "names", ["", "a program", "true"], tmp_path=tmp_path)
 
 
 def test_the_first_message_starts_nothing(tmp_path, monkeypatch):
@@ -278,7 +323,7 @@ def test_the_git_that_gh_starts_gets_the_same_settings(monkeypatch):
         env[f"GIT_CONFIG_KEY_{n}"]: env[f"GIT_CONFIG_VALUE_{n}"]
         for n in range(int(env["GIT_CONFIG_COUNT"]))
     }
-    assert pairs["alias.mine"] == "status" and pairs["core.fsmonitor"] == "false"
+    assert pairs["alias.mine"] == "status" and pairs["core.fsmonitor"] == ""
     assert pairs["core.hooksPath"] == git._hooks_off()
 
 

@@ -108,7 +108,9 @@ The account does not keep your memory, conversations or settings yet, and nothin
   page (localhost or a file of your project) runs without asking. To let it use a site that needs a
   sign-in, sign in yourself once in the Minni AI window: it stays signed in there, and your
   everyday Chrome is never touched. It never types a password or card number.
-- **Changed your mind?** `/undo` takes back the last change; `/diff` shows what changed.
+- **Changed your mind?** `/undo` takes back the files MinniCode changed in its last turn, by a command
+  or an MCP tool too in a project with git, and leaves alone a file you have typed in since; `/diff`
+  shows what changed.
 - **Stop it.** Esc stops what it is doing and keeps the work done so far.
 - **Steer it.** Type while it works and press Enter: it reads your message at its next step,
   without stopping.
@@ -410,6 +412,13 @@ session keeps your local model as its last resort, so it also answers with no ne
 - **Model, review and usage.** `/settings` picks the model from the live catalog; `/review`
   reviews your uncommitted changes; `/status` shows the folder, branch, model and usage; `/cost`
   shows tokens used.
+- **Only you, at the keyboard.** Commands such as `/remember`, `/instructions`, `/settings`, `/trust`, `/auto`
+  and `/mcp add` count only when a person types them in MinniCode. A script that sends them through a pipe
+  is told that nothing was changed, and a message from a script or `minnicode -p` cannot change your
+  settings, your standing instructions, your allowed commands or a project's notes either. What the model
+  saves in such a run is its own note. Reading commands, `/exit` and ordinary tasks work as before. The
+  limit: a program that already runs on your computer as you can do what you can do, so a program that
+  pretends to be a terminal is not stopped by this.
 - **Scripts.** `minnicode -p "fix the failing test" --yes` runs one task and exits; add `--json`
   for a machine-readable result.
 - **Your own shell.** `!<command>` runs a command yourself, no model, and hands the output to the
@@ -462,7 +471,7 @@ Flags (all optional):
 | `--continue` | Resume the most recent saved session for this working root. |
 | `--resume <id>` | Resume a specific saved session (`/sessions` lists them). |
 | `--no-save` | Do not write this session to MinniCode's home. |
-| `--json` | One-shot only: print a single JSON object (`ok`, `result`, `usage`, `changed_files`, `session_id`, `provider`, `model`, `calls`, `tool_calls`, `context_tokens`) and nothing else. `provider`/`model` are what the run actually used; `calls` is model round trips, `tool_calls` is tool executions, `context_tokens` is the last call's input size. |
+| `--json` | One-shot only: print a single JSON object (`ok`, `stopped`, `result`, `usage`, `changed_files`, `session_id`, `provider`, `model`, `calls`, `tool_calls`, `context_tokens`) and nothing else. `stopped` says in plain words why MinniCode ended the run early, and is `null` when the model finished; `provider`/`model` are what the run actually used; `calls` is model round trips, `tool_calls` is tool executions, `context_tokens` is the last call's input size. |
 | `--provider`, `--model` | Override the config (see Config file below). |
 | `--nvidia-api-key`, `--openrouter-api-key` | Use this key for this run (one-shot runs need one if none is saved). |
 
@@ -485,7 +494,9 @@ shows its first 40 lines (fewer in a small window) and says how many more there 
 all first**, or type `v`, to see every line before you answer. There is a warning when a line runs
 past the terminal or hides code behind a run of whitespace, and every preview is stripped of terminal
 control characters before it is printed. In `-p --json` mode nothing is ever approved: a tool that
-would need an answer is declined instead of blocking on a stdin nobody is watching.
+would need an answer is declined instead of blocking on a stdin nobody is watching. The model is
+told that nobody was there to ask. After three such answers in a row for one tool, that tool is
+switched off for the rest of the run, so the model finishes with the others.
 
 **When the model disappears.** Free catalogs retire ids without notice. If the configured model
 answers 404, MinniCode switches once per session to the next free model of the same provider
@@ -568,7 +579,7 @@ approval prompt, and hands the output to the model as context for your next ques
 | `/reflect` | one reusable note about the task just finished, saved if offered |
 | `/status` | root, memory file, test command, branch, git status, provider/model, approvals, session usage, undo depth, current todos |
 | `/diff [path]` | unstaged git diff |
-| `/undo` | put back the files the agent changed in its last turn (no git needed); repeat to go further back |
+| `/undo` | put back every file the agent changed in its last turn (no git needed); repeat to go further back. A file that changed since, by you or by a program, stays as it is and is named; `/undo force` puts that one back too, after keeping a copy of it in MinniCode's home and printing where. In a project with git this covers what a command or an MCP tool changed: a line after each one names the files, text you had not committed included. Whatever such a file held until `/undo` is kept for 30 days, in a folder it names. Not covered, and said: a folder with no git, files git ignores or outside the folder, files over 5 MB, secrets files, git's own steps, and a program left running |
 | `/test` | run the project's configured `test_command` (see Config file) |
 | `/plan <task>` | ask for a numbered plan only, tools disabled; `/go` then executes it |
 | `/clear` | forget the conversation, keep the session open |
@@ -616,7 +627,8 @@ layers:
    from the interface, never typed by hand) and the OnDemandMemory list. Identical every session.
 2. **User memory** (MinniCode's home, `MINNI.md`, optional): your own preferences across projects.
 3. **Saved memories** (MinniCode's home, `projects/<slug>/memory/`, optional, only when at least
-   one exists): the model's own durable facts from earlier sessions. See Saved memories below.
+   one exists): one line for each memory you saved or asked for, in your words. See Saved memories
+   below.
 4. **Project memory** (`MINNI.md` for this project in MinniCode's home, `projects/<slug>/notes/`):
    the template below, written by `/init` and extended by `/remember`. The terminal never writes it
    into the project, and the split's `.minnicode/` folder sits beside it in the home. After a split
@@ -674,21 +686,41 @@ cached prefix.
 Two scopes, one shape: `project` memories live under `projects\<slug>\memory\` and load in that
 project only; `user` memories live under `memory\` in the home and load in every project. The
 model picks the scope with `save_memory(scope="user")`; you do it with `/remember user <text>`.
+When you ask the model to remember something and it ends its turn with nothing saved, MinniCode
+asks it once more, and says "Nothing new was saved." when there is still nothing. That line comes
+from what the save tools did, never from the model's reply.
+
+**New sessions see your words, not the model's.** When you ask MinniCode to remember something, for example
+"remember that I prefer tabs", the note gets its name and its one line from the sentence you typed (its
+first sentence, up to 120 characters).
+That line is what later sessions see. The model still writes the text of the note, and only that. A
+sentence about you ("I prefer tabs", "my name is ...") is kept for every project unless you name this
+one. What the model saves without such a sentence is only counted for later sessions: `search_memory`
+finds it, marked as the model's, and nothing of it stands in a prompt before that, not even its name.
+In a short message (up to three lines, about 300 characters) the request counts wherever a sentence, or a
+part after a comma or "and", starts with it: "fix this, and remember that we use pnpm" keeps "we use pnpm".
+"Use pnpm. Remember that for next time." keeps both sentences. A question does not count, and neither does a
+text you paste, a file or a web page: in a longer message, or one with a heading, a list, a quote or a line
+that ends in a colon above the request, only a first line that starts with the request counts. MinniCode says
+on the screen which of the two a save
+was: `Remembered for you: ...`, or `MinniCode's own note for you: ...`. `/memory` says it for every
+note: "in your own words", or "by the model, only found by a search". Notes saved before 0.26.0 are shown
+as before. `/forget <name>` removes one you do not want there.
+
 Each scope has an `AlwaysOnMemory.md` index and an `OnDemandMemory\` folder of one file per memory.
 
 The MinniMemoryMCP layout applied to MinniCode itself, so the model can save a durable fact in
 one session and recall it in a later one:
 
 ```
-<home>\projects\<slug>\memory\AlwaysOnMemory.md          always loaded: the index, one line per memory
+<home>\projects\<slug>\memory\AlwaysOnMemory.md          the index: what later sessions see, one line each
 <home>\projects\<slug>\memory\OnDemandMemory\<slug>.md   one memory per file, read on demand
 ```
 
 Two tools (`src/minni_code/memory/memorydir.py`, `src/minni_code/tools/memory_tools.py`): `recall_memory(name)`
 reads one memory's file verbatim, runs without approval. `save_memory(name, description, type,
-content, triggers=None)` writes or updates one without a question, and prints one line,
-`Remembered for you: ...` (scope user, every project) or `Remembered for this project: ...`, with
-`/forget <name>` to remove it. MinniCode saves on its own as it works: your preferences and
+content, triggers=None)` writes or updates one without a question, and prints one line for you (scope
+user, every project) or for this project, with `/forget <name>` to remove it. MinniCode saves on its own as it works: your preferences and
 corrections for you, facts it had to find out about the project for the project. Once a
 session, after a turn that did real work in a project with fewer than three saved memories,
 it is asked to save what it found out (one extra model request). One exception:
@@ -709,15 +741,16 @@ memory's file. How many is yours to choose, asked once at your first session and
 
 | Memory sources | Lines on each memory | Cost when a memory is recalled |
 |---|---|---|
-| Trimmed (default) | `saved` (when, UTC), `by` (`you` for /remember, `model` for save_memory), `session`, `outside` | about 30 tokens |
+| Trimmed (default) | `saved` (when, UTC), `by` (`you` for /remember, `model` for save_memory), `session`, `outside`, `said` | about 30 tokens, and your sentence |
 | Full | Trimmed, plus `model` (the one that answered) and `first_saved` | about 55 tokens |
-| Off | only `outside` | none, about 4 on a marked memory |
+| Off | only `outside` and `said` | about 4, and your sentence |
 
 `outside: yes` means the conversation had read a web page, a search, an MCP server or MinniCode's
 records before the save. It stays at every level, and a later save by the model keeps it; only
 your own /remember clears it. When the model recalls a memory that is marked, or was saved more
 than 30 days ago, MinniCode adds one line after it saying to check it, or to treat it as untrusted
-and ask you first. The index in the prompt is unchanged, so nothing is added to every turn.
+and ask you first. `said` is on every memory the model saves: the sentence you typed that asked for it,
+or `-` when there was none. It decides what later sessions see (above), so it stays at every level.
 `/memory` shows each memory's age and source. A memory saved without these lines reads "source unknown"
 and counts as yours (below): it gains the lines the next time you save it.
 
@@ -733,7 +766,7 @@ other exit never counts); or when it is over 30 days old and was not recalled in
 sessions; at most 5 a session, oldest first. Put away means moved to `OnDemandMemory/.archived/`,
 out of the index; nothing is deleted and its text is not changed. One line says so: `Put away 2
 memories this project no longer uses: /memory archived`. Never put away: a memory you saved with
-`/remember`, one marked keep, a memory whose index line is the whole fact, and anything in the user
+`/remember`, one in your own words ("remember that ..."), one marked keep, a memory whose index line is the whole fact, and anything in the user
 tier. `/memory archived` lists them with the reason, `/memory keep <name>` brings one back for good
 (or marks a saved one so it never moves), and `/forget <name>` deletes one. The model cannot save a
 new memory under a put-away name: only you bring it back. /settings > Session > Memory upkeep turns
@@ -791,8 +824,9 @@ program or a hand edit) is never listed as a proposal: it is named as left out, 
 package manager is pnpm now") and shares words with a saved memory, the model gets a short note
 naming that memory and a dim line says `(a saved memory may be out of date: package-manager)`. If
 your message does correct it, the model saves it again under the same name; if not, it ignores the
-note. A memory you saved with `/remember` is never rewritten: the model tells you and suggests you
-edit it. The note carries names only, never a memory's text, names each memory once a session,
+note. A memory you saved with `/remember`, or one in your own words, is never rewritten: the model tells
+you, and you ask it to remember the new fact or edit it. Of a note the model saved on its own
+it is told only that there is one and that a search finds it. The note carries names only, never a memory's text, names each memory once a session,
 costs no request. It is a guess from words, made on purpose to
 stay quiet when unsure: a message about the present moment ("don't push yet", "not now", "wait
 until I say") gets no note; the project folder's own name is not a shared word; a match needs a
@@ -810,7 +844,8 @@ each is a refusal the model reads, never a question to you, with every file left
   counts as yours too, so upkeep never puts it away and the model cannot rewrite it. One exception:
   while Memory sources is Off no save records who made it, so there a memory with no `by` line can
   be updated by the model, and one marked `by: you` is still refused. Your own saves replace
-  any memory.
+  any memory. The same holds for a memory in your own words: only a new "remember that ..." from you
+  replaces it, and only when it is about the same thing.
 - **One name, one tier.** `save_memory` under a name that is saved only in the other tier
   (for this project, or about you) is refused: `not saved: a memory named <name> already
   exists about you, for every project. To update that one, save it with scope "user"; for a
@@ -1068,7 +1103,9 @@ undoes the last customization.
   nothing was read first in that turn, so words in a repo file or a tool's output can only
   propose one. Once it has read files or command output in a session, a change to its
   identity, rules, skills, profiles or roles asks you first. It never changes your keys, which repo text you trust, or the model this way (`/model`
-  asks before a paid one). `/instructions undo` puts the last change back.
+  asks before a paid one). `/instructions undo` puts the last change back. What you typed in the file
+  since stays; when that is the same part, `/instructions undo force` puts the old version back after
+  it saved a copy.
 - **How much discipline.** `"discipline_profile"` in your settings (or a project's
   `.minnicode.json`) picks the token-discipline rules MinniCode reads every turn: `full` (the
   default), `routing` (only the rules on what to load) or `none`. `"tools_off": ["fetch_url"]`
@@ -1239,7 +1276,11 @@ only when you say yes, in every mode, auto mode included. Once the session has r
 MCP answer or MinniCode's records it refuses, and a `-p` run never has it. `/memory review` asks
 the model to look over your saved memories and propose merges, forgets and rewrites through it, one
 at a time, each asking you. `write_file`, `edit_file`, `multi_edit` (several exact-text edits
-across files as one atomic unit: all validated first, nothing written unless every edit applies),
+across files as one atomic unit: all validated first, nothing written unless every edit applies;
+or one change in every file that matches a pattern like `src/**/*.py`: exact text replaced, or a line
+added at the top or the end. You see one preview with every file's name, say yes once, and one `/undo`
+takes it all back. It says how many files matched, how many changed, and which it left out: secrets
+files, links, files that are not text, files with unsaved changes in the editor),
 `replace_lines` (replace a 1-indexed inclusive line range with new text; the fallback when
 `old_text` matching keeps failing), `web_search` (titles, links and snippets from DuckDuckGo, no
 key needed; you see the query first and Enter approves it), `fetch_url` (a web page or raw file as
@@ -1296,8 +1337,8 @@ auto-approves further **file writes/edits/renames and project-scope saved memori
 session, everything else (`run_shell`, `fetch_url`, `git_commit`, `git_checkout_branch`, `git_push`,
 `pr_create`) always asks regardless, enforced in code (`safety.py::_AUTO_APPROVABLE`), not just by
 convention. `q` cancels
-the current turn, and so does Ctrl+C mid-turn (the conversation rolls back to before that turn;
-Ctrl+C at the prompt exits). **Esc** stops a running turn the way it does in Claude Code: the
+the current turn. **Esc**, or Ctrl+C while it works (Ctrl+C at the prompt exits), stops a running
+turn the way it does in Claude Code: the
 model's reply or the running command stops at once (a command is killed with everything it
 started), finished edits and tool results are kept, and you type what to do instead. To change
 course without stopping, type while it works and press Enter: the message shows under the
@@ -1312,7 +1353,9 @@ through the git tools, which additionally run with hooks disabled (`core.hooksPa
 nothing, `--no-verify` on commit) and refuse to change a repo whose local config names a program to
 run. `.minnicode.json` is readable but never writable, because it decides which commands run
 without asking. Secret-looking files (`.env*`, keys, certificates) are refused for reading,
-writing, deleting and staging, and are also refused by name inside shell commands.
+writing, deleting and staging, and are also refused by name inside shell commands. A command that would
+print a project's `.env` without naming it (`grep -r`, a `find` that hands its files to `cat`) is refused
+too, and the refusal says how to leave the file out.
 
 **Auto-approval never spans a shell operator.** `auto_approve_commands` and `test_command` match
 the command itself or that command plus plain words and common options. A `;`, `&&`, `|`, redirect, backtick or newline
@@ -1380,7 +1423,7 @@ really stops. A batch where every single call errored (a weak/free model stuck o
 bad tool call, or repeatedly emitting malformed arguments) stops right there instead of spending
 the rest of that budget on it. Either way the conversation so far is kept; send another message
 to continue. The same call three times in a row gets one nudge to stop and say what is
-blocking it, then the message stops. Without an NVIDIA key, MinniCode also stops at a
+blocking it, then the message stops, and the last line names the step and what came back. Without an NVIDIA key, MinniCode also stops at a
 checkpoint when today's OpenRouter requests are close to the limit (see `daily_request_limit`).
 
 **No network, busy providers and crashes.** With no connection to either provider, MinniCode
@@ -1498,6 +1541,8 @@ prompts for the token once and caches it in Windows Credential Manager). Never p
 - A freshly cloned repo starts checked out on `main`: `git_push` correctly refuses every push
   there until the model runs `git_checkout_branch` first. If the very first push in a fresh
   session gets refused, that's the main/master guardrail working as intended, not a bug.
+- In every mode, the model can replace a whole existing file only after it has read or written that
+  file in the session: otherwise it is told to read it first or to edit a part of it.
 - `write_file` is still a full-file overwrite; `edit_file`/`multi_edit` (targeted search/replace)
   are the preferred tools for changes to existing files and `AlwaysOnMemory.md` tells the model
   that, but a weak/fast model can still reach for `write_file` out of habit.

@@ -12,8 +12,9 @@ from minni_code.cli.commands import SessionState, handle_command
 from minni_code.cli.input import InputReader
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
+from minni_code.engine import session_life
 from minni_code.engine.history import FileHistory
-from minni_code.safety import AutoApprove
+from minni_code.safety import AutoApprove, typed_here
 from minni_code.tools import DANGER_CLASS, EXECUTORS, PREVIEWS, TOOL_SCHEMAS, fs, git, todo
 from minni_code.tools.fs import ToolError
 
@@ -91,9 +92,9 @@ class _ScriptedReader:
 
 def _run_scripted(monkeypatch, tmp_path, lines, client=None):
     client = client or _RecordingClient()
-    monkeypatch.setattr(agent_mod, "DirectClient", lambda *a, **k: client)
-    monkeypatch.setattr(agent_mod, "InputReader", lambda console, **kw: _ScriptedReader(lines))
-    code = agent_mod.run_session(_cfg(tmp_path), save_sessions=False)
+    monkeypatch.setattr(session_life, "DirectClient", lambda *a, **k: client)
+    monkeypatch.setattr(session_life, "InputReader", lambda console, **kw: _ScriptedReader(lines))
+    code = session_life.run_session(_cfg(tmp_path), save_sessions=False)
     return code, client
 
 
@@ -110,12 +111,13 @@ def test_shell_escape_runs_without_model_and_feeds_context(monkeypatch, tmp_path
 
 def test_init_and_review_send_canned_prompts(monkeypatch, repo):
     (repo / "hello.txt").write_text("changed\n")
+    monkeypatch.setattr(typed_here, "person_types", lambda: True)
     code, client = _run_scripted(monkeypatch, repo, ["/init", "/review"])
 
     assert code == 0
     assert client.prompts[0].startswith("Set up the project memory file.")
     assert "MINNI.md" in client.prompts[0]
-    assert client.prompts[1].startswith(agent_mod.REVIEW_INSTRUCTION)
+    assert client.prompts[1].startswith(session_life.REVIEW_INSTRUCTION)
     assert "+changed" in client.prompts[1]
 
 
@@ -129,9 +131,9 @@ def test_context_tokens_are_on_the_status_line_not_after_each_reply(monkeypatch,
     # A footer after every reply repeated the status line.
     _run_scripted(monkeypatch, tmp_path, ["hello"])
     assert "context ~" not in capsys.readouterr().out
-    label = agent_mod._usage_label({"input_tokens": 1500, "output_tokens": 20})
+    label = session_life._usage_label({"input_tokens": 1500, "output_tokens": 20})
     assert label == "Tokens Used: 1.5k in / 20 out"  # no context part
-    assert agent_mod._usage_label({"input_tokens": 0, "output_tokens": 0}) == ""  # nothing ran
+    assert session_life._usage_label({"input_tokens": 0, "output_tokens": 0}) == ""  # nothing ran
 
 
 def test_memory_command(tmp_path):
@@ -147,9 +149,9 @@ def test_memory_command(tmp_path):
 
 
 def test_json_one_shot_prints_only_json(monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr(agent_mod, "DirectClient", lambda *a, **k: _RecordingClient())
+    monkeypatch.setattr(session_life, "DirectClient", lambda *a, **k: _RecordingClient())
 
-    code = agent_mod.run_session(
+    code = session_life.run_session(
         _cfg(tmp_path), one_shot="hi", save_sessions=False, json_output=True
     )
 
@@ -215,9 +217,9 @@ class _EditClient:
 def test_json_output_counts_tool_calls_and_turns(monkeypatch, tmp_path, capsys):
     (tmp_path / "f.py").write_text("x = 1\n")
 
-    monkeypatch.setattr(agent_mod, "DirectClient", lambda *a, **k: _EditClient())
+    monkeypatch.setattr(session_life, "DirectClient", lambda *a, **k: _EditClient())
 
-    code = agent_mod.run_session(
+    code = session_life.run_session(
         _cfg(tmp_path, auto_approve_edits=True),
         one_shot="edit it",
         save_sessions=False,
@@ -249,8 +251,7 @@ def test_move_and_delete_with_undo(tmp_path):
     assert not (tmp_path / "a.txt").exists()
     assert (tmp_path / "sub" / "b.txt").read_text() == "A\n"
     assert len(history) == 2
-    history.undo(str(tmp_path))  # restores a.txt
-    history.undo(str(tmp_path))  # removes sub/b.txt
+    history.undo()  # one call, two steps: restores a.txt and removes sub/b.txt
     assert (tmp_path / "a.txt").read_text() == "A\n"
     assert not (tmp_path / "sub" / "b.txt").exists()
 
@@ -261,7 +262,7 @@ def test_move_and_delete_with_undo(tmp_path):
     )
     assert not (tmp_path / "a.txt").exists()
     assert "Delete a.txt" in buf.getvalue()  # preview shown before the prompt
-    history.undo(str(tmp_path))
+    history.undo()
     assert (tmp_path / "a.txt").read_text() == "A\n"
 
 

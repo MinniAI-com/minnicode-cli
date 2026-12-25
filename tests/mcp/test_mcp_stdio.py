@@ -450,3 +450,65 @@ def test_servers_are_stopped_at_exit_whatever_ends_the_session(tmp_path, monkeyp
     for fn in registered:
         fn()
     assert proc.wait(timeout=5) is not None
+
+
+# --- the time limit, and a server that speaks only the newer revision ---
+
+
+def _notes(path, wanted, seconds=5):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        got = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+        if any(note["method"] == wanted for note in got):
+            break
+        time.sleep(0.05)
+    return got
+
+
+def test_a_call_past_the_time_limit_is_cancelled_and_may_be_done(registry, tmp_path):
+    # Only Esc told the server to stop: it worked on, and a model that read "did not answer"
+    # asked again, so a write could happen twice.
+    log = tmp_path / "notes.jsonl"
+    env = {"FAKE_MCP_MODE": "silent_call", "FAKE_MCP_LOG": str(log)}
+    server = registry({"fake": _fake(env=env)}).start("fake")
+    with pytest.raises(McpError) as e:
+        server.call("echo", {}, timeout=0.3)
+    said = str(e.value)
+    assert "did not answer tools/call within 0.3 s" in said
+    assert "told it to stop" in said and "It may still have done it" in said
+    cancelled = [n for n in _notes(log, "notifications/cancelled") if "cancelled" in n["method"]]
+    assert len(cancelled) == 1 and isinstance(cancelled[0]["params"]["requestId"], int)
+
+
+def test_the_opening_handshake_is_never_cancelled(monkeypatch):
+    from minni_code.mcp.client import Connection
+
+    sent = []
+    with pytest.raises(McpError) as e:
+        Connection(sent.append, "fake").request("initialize", timeout=0.05)
+    time.sleep(0.1)
+    assert [m["method"] for m in sent] == ["initialize"] and "may still" not in str(e.value)
+
+
+def _case_newer_only(mode, speaks, registry):
+    with pytest.raises(McpError) as e:
+        registry({"fake": _fake(mode)}).start("fake")
+    assert str(e.value) == (
+        f"MCP server fake speaks only {speaks}, and MinniCode speaks 2025-11-25 and older. Use "
+        "an older release of that server, or one that speaks both"
+    )
+
+
+def test_a_server_that_speaks_only_a_newer_revision_is_named_as_one(registry):
+    each_case(
+        _case_newer_only,
+        "mode, speaks",
+        [("newer_only", "MCP revision 2026-07-28"), ("no_initialize", "a newer MCP revision")],
+        registry=registry,
+    )
+
+
+def test_another_refusal_of_the_handshake_keeps_its_own_words():
+    assert mcp.newer_only("fake", McpError("no", code=-32603)) is None
+    both = McpError("no", code=-32022, data={"supported": ["2026-07-28", "2025-06-18"]})
+    assert mcp.newer_only("fake", both) is None

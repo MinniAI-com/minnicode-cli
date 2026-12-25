@@ -98,12 +98,19 @@ MODEL_KEYS = frozenset({"provider", "model", "fallback_models"})
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
 
 
+MISSING = object()  # a key the file did not have
+
+
 @dataclass
 class Done:
     path: str
     before: Optional[bytes]  # None: the file did not exist
     what: str
     narrows: bool = False  # the change tightened something, so undoing it loosens: it asks
+    after: Optional[bytes] = None  # what the change left in the file (settle)
+    settled: bool = False
+    # A change of one key of a JSON file: (key, its value before, its value after).
+    key: Optional[tuple] = None
 
 
 _UNDO: list = []
@@ -121,9 +128,9 @@ def _snapshot(path: str) -> Optional[bytes]:
         return None
 
 
-def remember(path: str, what: str) -> None:
-    """Call before writing `path`: what undo puts back."""
-    _UNDO.append(Done(path, _snapshot(path), what))
+def remember(path: str, what: str, key: Optional[tuple] = None) -> None:
+    """Call before writing `path`: what undo puts back. `key` when one key of it changes."""
+    _UNDO.append(Done(path, _snapshot(path), what, key=key))
 
 
 def mark_narrowing() -> None:
@@ -142,25 +149,88 @@ def done_lines() -> list:
     return [f"{d.what} ({d.path})" for d in reversed(_UNDO)]
 
 
-def undo() -> str:
-    """Put the last change's file back. The line to show."""
+def settle() -> None:
+    """The change just made is done: what its file holds now is MinniCode's own."""
+    for done in _UNDO:
+        if not done.settled:
+            done.after, done.settled = _snapshot(done.path), True
+
+
+def take_back() -> None:
+    """Put the last change's file back at once: the change itself turned out not to work."""
+    _restore(_UNDO.pop())
+
+
+def _restore(done: Done) -> None:
     from minni_code.core import atomic
+
+    if done.before is None:
+        try:
+            os.remove(done.path)
+        except FileNotFoundError:
+            pass
+        return
+    from minni_code.tools.customize_tools import _in_home
+
+    # Owner-only again when it is in MinniCode's home, as it was written (a restore with the
+    # default mode would widen the file on macOS and Linux).
+    atomic.write_bytes(done.path, done.before, private=_in_home(done.path))
+
+
+def _restore_key(done: Done) -> bool:
+    """Only the key the change set, in a file that changed since: a setting typed by hand or made
+    in /settings meanwhile stays. False when that key was changed again as well."""
+    from minni_code.core import atomic, filelock
+    from minni_code.tools.customize_tools import _in_home, _json_file
+
+    if done.key is None:
+        return False
+    key, old, new = done.key
+    with filelock.locked(done.path):
+        data = _json_file(done.path)
+        if data.get(key, MISSING) != new:
+            return False
+        if old is MISSING:
+            data.pop(key, None)
+        else:
+            data[key] = old
+        text = json.dumps(data, indent=2) + "\n"
+        atomic.write_text(done.path, text, private=_in_home(done.path))
+    return True
+
+
+CHANGED_SINCE = (
+    "Not undone: {path} changed after {what}, so it stays as it is. /instructions undo force puts "
+    "the old version back and keeps a copy of this one."
+)
+
+
+def undo(force: bool = False) -> str:
+    """Put the last change's file back. The line to show. A file that changed since stays as it
+    is, and so does its step, for `force` (/instructions undo force), which copies it first."""
+    from minni_code.core import copies, toolresult
 
     if not _UNDO:
         return "Nothing to undo: no customization was changed this session."
-    last = _UNDO.pop()
-    if last.before is None:
-        try:
-            os.remove(last.path)
-        except FileNotFoundError:
-            pass
+    last, kept = _UNDO[-1], ""
+    now = _snapshot(last.path)
+    if now == last.before:
+        pass  # it was put back by hand
+    elif last.settled and now == last.after:
+        _restore(last)
+    elif not _restore_key(last):
+        if not force:
+            return toolresult.Failure(CHANGED_SINCE.format(path=last.path, what=last.what))
+        if now is not None:
+            copy = copies.keep(copies.new_folder(), os.path.basename(last.path), now)
+            kept = f" What it said until now is kept in {copy}"
+        _restore(last)
     else:
-        from minni_code.tools.customize_tools import _in_home
-
-        # Owner-only again when it is in MinniCode's home, as it was written (a restore with the
-        # default mode would widen the file on macOS and Linux).
-        atomic.write_bytes(last.path, last.before, private=_in_home(last.path))
-    return f"Undid: {last.what} ({last.path} is as it was)."
+        kept = " What else changed in the file since stays."
+    _UNDO.pop()
+    if kept.startswith(" What else"):
+        return f"Undid: {last.what} (in {last.path}).{kept}"
+    return f"Undid: {last.what} ({last.path} is as it was).{kept}"
 
 
 def user_only(key: str) -> bool:

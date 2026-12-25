@@ -10,6 +10,7 @@ from rich.console import Console
 from minni_code import safety
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
+from minni_code.engine import session_life
 from minni_code.memory import memorydir
 from minni_code.safety import AutoApprove
 
@@ -108,7 +109,7 @@ def test_after_an_mcp_read_every_save_asks_until_clear(tmp_path):
     auto.read_outside = False
     out = _turn(tmp_path, auto, [[_save(5, "user", "a_pref")]], asked)
     assert asked == []
-    assert "Remembered for you: a_pref desc" in out
+    assert "MinniCode's own note for you: a_pref desc" in out
     assert "/forget a-pref removes it" in out  # the saved slug, as /memory lists it
 
 
@@ -117,8 +118,8 @@ def test_a_resumed_session_that_read_the_web_still_asks():
         {"role": "system", "content": "s"},
         {"role": "assistant", "content": "", "tool_calls": [_call(1, "fetch_url", {"url": "x"})]},
     ]
-    assert agent_mod.read_outside(messages) is True
-    assert agent_mod.read_outside(messages[:1]) is False
+    assert session_life.read_outside(messages) is True
+    assert session_life.read_outside(messages[:1]) is False
 
 
 def test_every_outside_tool_is_named():

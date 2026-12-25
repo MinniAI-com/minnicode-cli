@@ -1,6 +1,7 @@
 name: Bug report
 description: Something MinniCode did wrong, or did not do.
 title: "(bug) "
+labels: ["bug"]
 body:
   - type: markdown
     attributes:
@@ -38,17 +39,8 @@ body:
     id: version
     attributes:
       label: Version
-      description: The line `minnicode --version` prints, or the version in Desktop's header.
-      placeholder: MinniCode 0.21.0
-    validations:
-      required: true
-  - type: dropdown
-    id: front_end
-    attributes:
-      label: Where
-      options:
-        - The terminal
-        - MinniCode Desktop
+      description: The line `minnicode --version` prints.
+      placeholder: MinniCode X.Y.Z
     validations:
       required: true
   - type: dropdown

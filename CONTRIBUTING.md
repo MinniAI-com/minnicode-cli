@@ -3,13 +3,39 @@
 Bug reports and small fixes are welcome. Anything bigger starts with an issue, so we can talk it
 through before you write it.
 
-MinniCode is built in Minni AI's own development repository, and the public repository gets a copy
-with each release. A fix we accept is applied in the development repository and appears in the next
-release.
+## Ways to help
 
-For a fix, open a pull request: branch from `main`, start the title with `(fix)`, `(feat)`,
-`(refactor)` or `(docs)`, and paste the checks below in its description. A maintainer reviews it.
-What you contribute comes in under the MIT License, the same as the project.
+- **Report a bug.** Run `minnicode diagnose` first: it may already know the fix. Then
+  [open a bug report](https://github.com/MinniAI-com/minnicode-cli/issues/new/choose).
+- **Fix something small.** A wrong message, an unclear line in the guide, a missing test. Issues labelled
+  [good first issue](https://github.com/MinniAI-com/minnicode-cli/labels/good%20first%20issue) or
+  [help wanted](https://github.com/MinniAI-com/minnicode-cli/labels/help%20wanted) are ready to pick up:
+  say so in the issue before you start.
+- **Suggest a feature or ask a question.** Both have a form in the same place.
+- **Found a security problem?** Never in a public issue: see [SECURITY.md](SECURITY.md).
+
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Make a fix
+
+1. Fork the repository, clone your fork and make a branch from `main`.
+2. Set up the tests ([Testing](#testing) has the two lines for your system).
+3. Make the change, with a test that fails without it.
+4. Run `scripts/quick_tests.py` with the Python in `.venv`. It picks the tests your change can break,
+   then checks the style and the generated files.
+5. Open a pull request. Start its title with `(fix)`, `(feat)`, `(refactor)` or `(docs)`, and paste the
+   check's last lines in the description. A maintainer reviews it.
+
+What you contribute comes in under the MIT License, the same as the project. There is nothing to sign.
+
+## What happens to your pull request
+
+MinniCode is built in Minni AI's own development repository, and the public repository gets a copy
+with each release. So a fix we accept is applied there and appears here in the next release. GitHub
+will show your pull request as closed, not merged, with a link to the release that has your fix.
+
+You keep the credit: the release's commit names you as a co-author, and its line in
+[CHANGELOG.md](CHANGELOG.md) names you too.
 
 ## Where things are
 

@@ -4,7 +4,7 @@ outside text or where nobody is in the chat."""
 
 from __future__ import annotations
 
-from minni_code.engine import agent
+from minni_code.engine import session_life
 from minni_code.memory import memorydir, review
 from minni_code.safety import AutoApprove
 from minni_code.tools import help_tools
@@ -36,7 +36,7 @@ def _case_answer(answer, left, tmp_path, monkeypatch):
         ],
     )
     state = _state(root, client)
-    assert agent.handle_input(state, review.COMMAND) == "turn"
+    assert session_life.handle_input(state, review.COMMAND) == "turn"
     assert state.messages[1]["content"].startswith(review.INSTRUCTION[:40])
     assert _names(root) == left
 
@@ -58,7 +58,7 @@ def _case_refused(field, said, tmp_path):
     setattr(auto, field, True)
     client = _Client("unused")
     state = _state(root, client, auto)
-    assert agent.handle_input(state, review.COMMAND) == "handled"
+    assert session_life.handle_input(state, review.COMMAND) == "handled"
     assert client.n == 0
     assert said in " ".join(state.console.file.getvalue().split())
 

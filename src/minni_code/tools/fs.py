@@ -3,12 +3,13 @@ import contextvars
 import difflib
 import fnmatch
 import functools
+import hashlib
 import os
 import re
 import sys
 from typing import Optional
 
-from minni_code.core import atomic
+from minni_code.core import atomic, tool_records
 
 # An uncapped read/list can overflow a free-tier model's context window --
 # and by the time the provider rejects the resulting request, the tool
@@ -1531,6 +1532,70 @@ def _verify_suffix(
     if tests_line:
         out += f"\n{tests_line}"
     return out
+
+
+def file_key(root: str, path) -> Optional[str]:
+    """One name for a file however a call spells it, or None for a path the tools refuse."""
+    try:
+        return _unsaved_key(_resolve(root, path))
+    except (ToolError, OSError, TypeError, ValueError):
+        return None
+
+
+def digest(root: str, path) -> Optional[str]:
+    """A digest of what is in a file now, or None when it cannot be read. Never the modified
+    time: a file that says the same is the same file, and two writes can carry one time."""
+    found = hashlib.sha256()
+    try:
+        with open(_resolve(root, path), "rb") as f:
+            while chunk := f.read(1 << 20):
+                found.update(chunk)
+        return found.hexdigest()
+    except (ToolError, OSError, TypeError, ValueError):
+        return None
+
+
+def saved_whole(name: str, args: dict) -> Optional[str]:
+    """The path a call writes from the first byte to the last, whatever was there, else None."""
+    if tool_records.replaces(name) == tool_records.WHOLE or (
+        name == "chrome" and args.get("action") in ("screenshot", "download")
+    ):
+        return args.get("path")
+    if name == "customize":
+        from minni_code.custom import changes, skills
+
+        # The rest of what customize writes is in MinniCode's home, which read_file refuses.
+        action, kind, scope, skill = changes.normalize(args) or ("", "", "", "")
+        if (action, kind, scope) == ("set", "skill", "project") and skill:
+            return f"{skills.PROJECT_DIR}/{skill}.md"
+    return None
+
+
+def replaced_file(root: str, name: str, args: dict) -> Optional[str]:
+    """The path of the file a call would replace whole, when it is there and has something in
+    it, else None: a tool that saves a whole file, or lines picked by number (replace_lines) from
+    the first line to the last."""
+    by_number = tool_records.replaces(name) == tool_records.LINES
+    path = args.get("path") if by_number else saved_whole(name, args)
+    if not path:
+        return None
+    try:
+        full = _resolve_write(root, path)
+        _refuse_unsaved(path, full)
+        if not os.path.isfile(full) or os.path.getsize(full) == 0:
+            return None
+        if by_number and (args.get("start_line"), args.get("end_line")) != (
+            1,
+            len(_read_raw(full).splitlines()),
+        ):
+            return None
+        return path
+    except (ToolError, OSError, TypeError, ValueError):
+        return None  # the tool itself says what is wrong with the call
+
+
+def reads_as_text(root: str, path: str) -> bool:
+    return not _not_text(_resolve(root, path))
 
 
 def write_file(root: str, path: str, content: str) -> str:

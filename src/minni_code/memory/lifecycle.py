@@ -72,6 +72,27 @@ def captured(meta: dict) -> bool:
     return whose(meta) is Whose.MODEL and meta.get("via") == "capture"
 
 
+# The line MinniCode writes on every note the model saves (memorydir.origin_fields): the person's
+# own words it was saved on, or NOT_SAID. A note with no such line is from before 0.26.0, or was
+# never the model's.
+SAID = "said"
+NOT_SAID = "-"
+
+
+def asked_for(meta: dict) -> str:
+    """The person's own words ("remember that I prefer tabs") this note was saved on, or "". Its
+    name and description are then theirs too; its text is the model's. Taken only from a file
+    MinniCode signed as it is, so no other program and no tool of the model's can claim them."""
+    said = str(meta.get(SAID) or "")
+    return said if said not in ("", NOT_SAID) and signed(meta) else ""
+
+
+def unasked(meta: dict) -> bool:
+    """The model saved it and the person did not ask for it in so many words: no later prompt
+    quotes it, not even its name. It is counted, and search_memory finds it."""
+    return bool(meta.get(SAID)) and not asked_for(meta)
+
+
 def signed(meta: dict) -> bool:
     """MinniCode signed the file as it is: a rewrite of it (triggers, keep) signs it again, and
     one it did not sign is never signed by a rewrite."""
@@ -82,10 +103,13 @@ def signed(meta: dict) -> bool:
 
 def never_the_models(meta: dict, sources_off: bool = False) -> bool:
     """Whether the model may never rewrite it, and a correction tells the person instead of
-    asking the model: every memory but the model's own. With Memory sources off
+    asking the model: every memory but the model's own, and one that holds the person's own
+    words (asked_for), which only a new request of theirs changes. With Memory sources off
     (`sources_off`) no save records `by`, so there a memory with none cannot be told from the
     model's and only one that says `by: you` counts."""
     found = whose(meta)
+    if asked_for(meta):
+        return True
     if found is Whose.MODEL:
         return False
     return found is not Whose.UNKNOWN or not sources_off
@@ -240,10 +264,11 @@ def judge(
     commands: Optional[dict] = None,
 ) -> Optional[Reason]:
     """Why this project memory should be put away now, or None to leave it. Only the model's
-    own, never one marked `keep: yes`. `commands`: contradict.history, read once a start."""
+    own, never one marked `keep: yes` or saved on the person's own words. `commands`:
+    contradict.history, read once a start."""
     from minni_code.memory import memorydir
 
-    if whose(meta) is not Whose.MODEL or meta.get("keep") == "yes":
+    if whose(meta) is not Whose.MODEL or meta.get("keep") == "yes" or asked_for(meta):
         return None
     text = f"{meta.get('description', '')}\n{content}"
     if files_gone(text, root):

@@ -13,10 +13,21 @@ from typing import Callable, Optional
 
 METHOD_NOT_FOUND = -32601
 POLL_S = 0.1  # how often a wait looks for Esc
+# A server may finish a call it is told to stop, or have finished it with the answer on its way:
+# a model that reads only "did not answer" asks again, and a write happens twice.
+MAY_BE_DONE = (
+    ", so MinniCode told it to stop. It may still have done it: check before you call it again"
+)
 
 
 class McpError(Exception):
-    """An MCP server failed, refused or did not answer. The message is fit to show."""
+    """An MCP server failed, refused or did not answer. The message is fit to show. `code` and
+    `data` are the JSON-RPC error's own, when the server answered with one."""
+
+    def __init__(self, *args, code=None, data=None) -> None:
+        super().__init__(*args)
+        self.code = code
+        self.data = data
 
 
 def encode(message: dict) -> bytes:
@@ -36,6 +47,8 @@ class _Waiter:
         self.done = threading.Event()
         self.result: Optional[dict] = None
         self.error: Optional[str] = None
+        self.code = None
+        self.data = None
 
 
 class Connection:
@@ -57,7 +70,7 @@ class Connection:
     ) -> dict:
         """Send a request and wait for its answer. `poll` is called while waiting; whatever it
         raises (Esc's interrupt.Interrupted) tells the server the request is cancelled and
-        then stops the wait."""
+        then stops the wait. So does the time limit: the server would work on otherwise."""
         waiter = _Waiter()
         with self._lock:
             if self.closed:
@@ -71,14 +84,16 @@ class Connection:
         try:
             self._write(message)
             if not self._wait(waiter, timeout, poll, rid):
-                raise McpError(
-                    f"MCP server {self.name} did not answer {method} within {timeout:g} s"
-                )
+                if method != "initialize":  # the one request the protocol lets nobody cancel
+                    self._cancel_soon(rid)
+                late = f"MCP server {self.name} did not answer {method} within {timeout:g} s"
+                raise McpError(late + (MAY_BE_DONE if method == "tools/call" else ""))
         finally:
             with self._lock:
                 self._pending.pop(rid, None)
         if waiter.error is not None:
-            raise McpError(f"MCP server {self.name}: {waiter.error}")
+            why = f"MCP server {self.name}: {waiter.error}"
+            raise McpError(why, code=waiter.code, data=waiter.data)
         return waiter.result or {}
 
     def _wait(self, waiter: _Waiter, timeout: float, poll, rid: int) -> bool:
@@ -92,11 +107,14 @@ class Connection:
             try:
                 poll()
             except BaseException:
-                # Fire and forget: a hung server must not hold Esc.
-                threading.Thread(target=self._cancel, args=(rid,), daemon=True).start()
+                self._cancel_soon(rid)
                 raise
             waiter.done.wait(min(POLL_S, left))
         return True
+
+    def _cancel_soon(self, rid: int) -> None:
+        """Fire and forget: a hung server must not hold Esc, or the turn."""
+        threading.Thread(target=self._cancel, args=(rid,), daemon=True).start()
 
     def _cancel(self, rid: int) -> None:
         try:
@@ -139,8 +157,9 @@ class Connection:
             return  # an answer nobody waits for any more (it timed out)
         error = message.get("error")
         if error is not None:
-            text = error.get("message") if isinstance(error, dict) else None
-            waiter.error = str(text or error)
+            said = error if isinstance(error, dict) else {}
+            waiter.code, waiter.data = said.get("code"), said.get("data")
+            waiter.error = str(said.get("message") or error)
         else:
             result = message.get("result")
             waiter.result = result if isinstance(result, dict) else {}

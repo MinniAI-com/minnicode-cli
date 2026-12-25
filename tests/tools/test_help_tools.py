@@ -14,9 +14,10 @@ from rich.console import Console
 from minni_code import safety
 from minni_code.cli.input import set_active_reader
 from minni_code.core import config as config_module
-from minni_code.core import eventlog
+from minni_code.core import eventlog, toolresult
 from minni_code.core.config import Config, user_home_dir
 from minni_code.engine import agent as agent_mod
+from minni_code.engine import session_life
 from minni_code.llm import textcalls
 from minni_code.memory import loader
 from minni_code.safety import AutoApprove
@@ -294,9 +295,9 @@ def test_problems_and_fleet_count_as_reading_outside(tmp_path, asked):
     _run_state(tmp_path, auto, "problems")
     assert auto.read_outside is True
     call = {"function": {"name": "minnicode_state", "arguments": '{"what": "fleet"}'}}
-    assert agent_mod.read_outside([{"role": "assistant", "tool_calls": [call]}])
+    assert session_life.read_outside([{"role": "assistant", "tool_calls": [call]}])
     setup = {"function": {"name": "minnicode_state", "arguments": '{"what": "setup"}'}}
-    assert not agent_mod.read_outside([{"role": "assistant", "tool_calls": [setup]}])
+    assert not session_life.read_outside([{"role": "assistant", "tool_calls": [setup]}])
 
 
 def test_a_refused_read_does_not_count_as_reading_outside(tmp_path, asked):
@@ -314,8 +315,8 @@ def _resumed(what, result):
     }
     messages = [{"role": "assistant", "content": "", "tool_calls": [call]}]
     if result is not None:
-        messages.append({"role": "tool", "tool_call_id": "c1", "content": result})
-    return agent_mod.read_outside(messages)
+        messages.append(toolresult.message("c1", toolresult.own_words(result)))
+    return session_life.read_outside(messages)
 
 
 def test_a_resumed_session_counts_only_a_real_read(tmp_path, asked):
@@ -326,7 +327,7 @@ def test_a_resumed_session_counts_only_a_real_read(tmp_path, asked):
     assert _resumed("fleet", None)  # a call whose result is missing counts, to be safe
     fetch = {"id": "w", "function": {"name": "fetch_url", "arguments": "{}"}}
     refused = {"role": "tool", "tool_call_id": "w", "content": "Tool error: blocked"}
-    assert agent_mod.read_outside([{"role": "assistant", "tool_calls": [fetch]}, refused])
+    assert session_life.read_outside([{"role": "assistant", "tool_calls": [fetch]}, refused])
 
 
 def test_the_state_tool_runs_through_the_loop_without_an_approval(tmp_path):
@@ -357,7 +358,7 @@ def test_every_provider_can_call_them(tmp_path):
     for provider in ("claude", "nvidia", "local"):
         tools = agent_mod.session_tool_schemas(_cfg(tmp_path, provider=provider))
         listing = json.dumps(tools)
-        assert "minnicode_help(query)" in listing and "minnicode_state(what)" in listing
+        assert "minnicode_help(query)" in listing and "minnicode_state(what=setup|" in listing
 
 
 def test_the_system_prompt_is_the_same_with_or_without_the_help(tmp_path, monkeypatch):
@@ -415,10 +416,10 @@ def test_a_feedback_message_still_reaches_the_model(tmp_path, monkeypatch):
         seen.append(text)
         return True
 
-    monkeypatch.setattr(agent_mod, "run_turn", fake_turn)
-    monkeypatch.setattr(agent_mod, "_save_session", lambda *a, **k: None)
-    monkeypatch.setattr(agent_mod, "_maybe_compact", lambda *a, **k: None)
-    monkeypatch.setattr(agent_mod, "_can_watch_keys", lambda *a: False)
+    monkeypatch.setattr(session_life, "run_turn", fake_turn)
+    monkeypatch.setattr(session_life, "_save_session", lambda *a, **k: None)
+    monkeypatch.setattr(session_life, "_maybe_compact", lambda *a, **k: None)
+    monkeypatch.setattr(session_life, "_can_watch_keys", lambda *a: False)
     state = SessionState(
         console=_console(),
         cfg=_cfg(tmp_path),
@@ -428,7 +429,7 @@ def test_a_feedback_message_still_reaches_the_model(tmp_path, monkeypatch):
         session_usage={"input_tokens": 0, "output_tokens": 0},
     )
     state.history = FileHistory()
-    assert agent_mod.handle_input(state, "feedback: the plan view is slow") == "turn"
+    assert session_life.handle_input(state, "feedback: the plan view is slow") == "turn"
     assert seen == ["feedback: the plan view is slow"]
     assert (user_home_dir() / help_tools.FEEDBACK_FILE).exists()
 

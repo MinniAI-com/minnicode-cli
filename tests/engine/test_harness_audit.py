@@ -8,7 +8,7 @@ script's call count, removed provider keys dropped from the user config."""
 #  tests/support/test_harness_audit.py, tests/tools/test_harness_audit.py
 
 from minni_code.core.config import Config
-from minni_code.engine import agent
+from minni_code.engine import agent, session_life
 
 
 def _cfg(root, **kw) -> Config:
@@ -45,6 +45,6 @@ def test_review_prompt_without_a_diff_falls_back_to_git_diff(tmp_path, monkeypat
 
     monkeypatch.setattr(git, "git_diff", lambda root, path=None: "(no changes)")
     monkeypatch.setattr(git, "git_status", lambda root: "(clean working tree)")
-    assert agent.review_prompt(_cfg(tmp_path)) is None
+    assert session_life.review_prompt(_cfg(tmp_path)) is None
     monkeypatch.setattr(git, "git_diff", lambda root, path=None: "-old\n+new")
-    assert "+new" in agent.review_prompt(_cfg(tmp_path))
+    assert "+new" in session_life.review_prompt(_cfg(tmp_path))
