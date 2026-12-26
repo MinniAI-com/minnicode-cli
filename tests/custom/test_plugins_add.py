@@ -232,15 +232,14 @@ def test_browse_reads_claude_codes_lists_in_place_and_installs_from_its_folder(d
         json.dumps({"good-list": {"source": {"source": "git"}, "installLocation": str(market)}}),
     )
     before = fx.tree(claude)
-    view = added.browse_view()
-    (lst,) = view["lists"]
-    assert (lst["name"], lst["where"]) == ("good-list", "claude")
-    rows = {p["name"]: p for p in lst["plugins"]}
-    assert rows["helper"]["installable"] and not rows["helper"]["pinned"]
-    assert rows["remote"]["installable"] and rows["remote"]["pinned"]
-    assert not rows["branchy"]["installable"] and "ref" in rows["branchy"]["why"]
-    assert not rows["npm-one"]["installable"] and "not npm" in rows["npm-one"]["why"]
-    assert not rows["escape"]["installable"]
+    (lst,), _notes = added.markets()
+    assert (lst.name, lst.where) == ("good-list", "claude")
+    rows = {e.name: e for e in lst.entries}
+    assert rows["helper"].origin and not rows["helper"].origin.get("commit")
+    assert rows["remote"].origin["commit"] == sha
+    assert not rows["branchy"].origin and "ref" in rows["branchy"].why
+    assert not rows["npm-one"].origin and "not npm" in rows["npm-one"].why
+    assert not rows["escape"].origin
     assert added.from_list("itself", "good-list")["source"] == str(market)
     assert added.from_list("remote", "good-list") == {
         "kind": "git",

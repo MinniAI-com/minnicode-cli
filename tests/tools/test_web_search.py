@@ -108,3 +108,11 @@ def test_web_search_asks_first_but_enter_approves():
     assert "web_search" not in safety.EXPLICIT_YES_TOOLS
     assert "web_search" not in safety._AUTO_APPROVABLE
     assert web.preview_web_search(".", "a  b") == 'Search the web (DuckDuckGo) for: "a b"'
+
+
+def test_a_result_on_a_host_that_only_ends_like_duckduckgos_keeps_its_own_address():
+    link = "https://notduckduckgo.com/l/?uddg=https%3A%2F%2Felsewhere.example"
+    assert web._real_url(link) == link
+    assert web._real_url("https://HTML.duckduckgo.com/l/?uddg=https%3A%2F%2Fa.example") == (
+        "https://a.example"
+    )

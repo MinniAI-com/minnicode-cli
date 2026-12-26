@@ -1,7 +1,7 @@
 """
 A lock on a file other MinniCode processes also write (config.json, the shared request pace).
 
-The terminal and each Desktop session are separate processes, and several can run at once. A
+The terminal and each app session are separate processes, and several can run at once. A
 read-change-write of `config.json` with no lock lets the second writer drop the first one's
 change. `locked(path)` holds an exclusive lock on `<path>.lock` (`msvcrt` on Windows, `fcntl`
 elsewhere) and is re-entrant inside one process. A lock that cannot be taken in `timeout` seconds

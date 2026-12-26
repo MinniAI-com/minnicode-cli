@@ -180,7 +180,7 @@ def test_the_key_is_kept_apart_from_the_memories(cfg):
     assert [p.name for p in files if key.encode() in p.read_bytes()] == ["signing.json"]
 
 
-def test_the_terminal_and_desktop_say_why_a_planted_memory_is_not_delivered(cfg):
+def test_the_terminal_says_why_a_planted_memory_is_not_delivered(cfg):
     _save(cfg)
     _planted(cfg)
     out = io.StringIO()
@@ -193,7 +193,6 @@ def test_the_terminal_and_desktop_say_why_a_planted_memory_is_not_delivered(cfg)
     assert "/remember" in said
     rows = {i["name"]: i for i in manage.listing(cfg.root)["items"] if i.get("kind") == "memory"}
     assert rows["planted"]["delivery_line"].startswith("Not delivered: this file was written")
-    assert "Edit it and save it here" in rows["planted"]["delivery_line"]
     assert rows["deploy-day"]["delivery_line"].startswith("Delivered when you mention")
 
 

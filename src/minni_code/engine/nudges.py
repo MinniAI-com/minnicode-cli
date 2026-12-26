@@ -31,7 +31,7 @@ from minni_code.mcp import tools as mcp_tools
 from minni_code.memory import delivery as memory_delivery
 from minni_code.memory import loader as memory_loader
 from minni_code.memory import save_check
-from minni_code.safety import one_shot_flag, was_declined, was_not_asked
+from minni_code.safety import OUTSIDE_NOT_ASKED, one_shot_flag, was_declined, was_not_asked
 from minni_code.tools import TOOL_SCHEMAS, shell, testing, todo
 
 if TYPE_CHECKING:
@@ -244,7 +244,7 @@ SWITCHED_BACK_NOTE = (
 
 def is_nudge(content: str) -> bool:
     """One of MinniCode's own prompts to the model (a nudge), sent as a user message: not
-    something the person said. Session search, Desktop's history and the capture fields'
+    something the person said. Session search, an app's history and the capture fields'
     turn count (capture_fields.live_turns) all leave these out."""
     from minni_code.tools import look
 
@@ -290,7 +290,7 @@ def _own_prefixes() -> tuple:
 def is_own_message(content: str) -> bool:
     """A user-role message that MinniCode wrote, not the person: a nudge (is_nudge), any of
     this module's nudges and notes, or the editor's errors sent back mid-turn. Wider than
-    is_nudge, which Desktop's history and session search use and which stays as it was. The
+    is_nudge, which an app's history and session search use and which stays as it was. The
     user's must-hold rules sent as a nudge (custom/checks.py) are their own words in their own
     file and are not recognised here; capture_fields says what the count is for."""
     return (
@@ -303,13 +303,13 @@ def is_own_message(content: str) -> bool:
 def _look_due(cfg: Config, stats: Optional[dict], reply: dict) -> bool:
     """True when this message changed files while a program this session started still runs
     with a window, the model can see pictures, and it has not looked since its last edit. Never
-    in a one-shot run or a fleet child, and never while it waits on the person's answer."""
-    from minni_code.safety import child_rules as fleet_rules
+    in a one-shot run or a child agent, and never while it waits on the person's answer."""
+    from minni_code.safety import child_rules
     from minni_code.tools import look as look_tool
 
     if not stats or not stats.get("files_changed_this_turn") or stats.get("looked_since_edit"):
         return False
-    if shell.ONE_SHOT or fleet_rules.is_child() or _asks_the_user(reply.get("content")):
+    if shell.ONE_SHOT or child_rules.is_child() or _asks_the_user(reply.get("content")):
         return False
     if not _can_look(cfg):
         return False
@@ -336,24 +336,24 @@ _LISTS_OPEN_WORK = re.compile(
 
 def _open_work_due(reply: dict) -> bool:
     """True when the reply itself lists work it left open and puts no question to the person.
-    Never in a one-shot run or a fleet child."""
-    from minni_code.safety import child_rules as fleet_rules
+    Never in a one-shot run or a child agent."""
+    from minni_code.safety import child_rules
 
     text = reply.get("content")
-    if not isinstance(text, str) or shell.ONE_SHOT or fleet_rules.is_child():
+    if not isinstance(text, str) or shell.ONE_SHOT or child_rules.is_child():
         return False
     return bool(_LISTS_OPEN_WORK.search(text)) and not _asks_the_user(text)
 
 
 def _unverified_due(stats: Optional[dict], reply: dict) -> bool:
     """True when this message changed files and its reply names nothing it left unverified.
-    Never in a one-shot run or a fleet child, and never while it waits on the person."""
-    from minni_code.safety import child_rules as fleet_rules
+    Never in a one-shot run or a child agent, and never while it waits on the person."""
+    from minni_code.safety import child_rules
 
     if not stats or not stats.get("files_changed_this_turn"):
         return False
     text = reply.get("content")
-    if shell.ONE_SHOT or fleet_rules.is_child() or _asks_the_user(text):
+    if shell.ONE_SHOT or child_rules.is_child() or _asks_the_user(text):
         return False
     return isinstance(text, str) and bool(text.strip()) and not _SAYS_UNVERIFIED.search(text)
 
@@ -377,13 +377,13 @@ def _one_file_test_run(stats: Optional[dict], name: Optional[str], args: Optiona
 def _look_at_a_frame_due(cfg: Config, stats: Optional[dict], reply: dict) -> bool:
     """True when this message changed files, no window of this session is open to look at, and
     the reply itself says the model did not look at what it made. Same exclusions as _look_due."""
-    from minni_code.safety import child_rules as fleet_rules
+    from minni_code.safety import child_rules
     from minni_code.tools import look as look_tool
 
     if not stats or not stats.get("files_changed_this_turn") or stats.get("looked_since_edit"):
         return False
     text = reply.get("content")
-    if shell.ONE_SHOT or fleet_rules.is_child() or _asks_the_user(text):
+    if shell.ONE_SHOT or child_rules.is_child() or _asks_the_user(text):
         return False
     if not isinstance(text, str) or not _NOT_LOOKED.search(text):
         return False
@@ -503,7 +503,7 @@ def _why_repeated(messages: list[dict], st: _LoopState) -> str:
     answer = last.get("content")
     said = f"Stopped: the model asked {times} times in a row for the same step, {step}."
     if was_not_asked(answer):
-        flag = one_shot_flag(str(name or ""), args)
+        flag = one_shot_flag(str(name or ""), args, outside=answer == OUTSIDE_NOT_ASKED)
         how = f" Add {flag} to allow it." if flag else ""
         return f"{said} This run may not do that without your yes, and it cannot ask.{how}"
     if was_declined(answer):
@@ -781,9 +781,9 @@ def _nothing_saved(st: _LoopState, stats: Optional[dict], reply: str) -> bool:
 def _say_not_saved(console: Console, st: _LoopState, stats: Optional[dict], reply: dict) -> None:
     """One line for the person when the turn ends with nothing saved after all, whatever the
     reply says."""
-    from minni_code.safety import child_rules as fleet_rules
+    from minni_code.safety import child_rules
 
-    if st.not_saved_said or fleet_rules.is_child():
+    if st.not_saved_said or child_rules.is_child():
         return
     asked_in_vain = st.save_nudged and save_check.SAVED not in save_check.outcomes(stats)
     if not (asked_in_vain or _nothing_saved(st, stats, str(reply.get("content") or ""))):
@@ -798,11 +798,11 @@ def _todo_nudge(console: Console, messages: list[dict], st: _LoopState, reply: d
     are still open. Returns True when the nudge was added (the loop goes on)."""
     if st.todo_nudged:
         return False
-    from minni_code.safety import child_rules as fleet_rules
+    from minni_code.safety import child_rules
 
-    if shell.ONE_SHOT and not fleet_rules.is_child():
+    if shell.ONE_SHOT and not child_rules.is_child():
         # `minnicode -p`: nobody is there to answer, and the nudge was most of the extra calls
-        # in one-shot runs (measured A/B). A fleet child keeps it: its parent reads the list.
+        # in one-shot runs (measured A/B). A child agent keeps it: its parent reads the list.
         return False
     items = todo.current_todos()
     if not items or items == st.todos_at_start:
@@ -1001,15 +1001,15 @@ def _deliver_memories(
 def _correction_note(console: Console, cfg: Config, text: str, loaded: set) -> tuple:
     """A correction from the person (memory/correction.py) that shares
     words with a saved memory names it, so the model saves it again (or, for one the person
-    saved, tells them). Never in a fleet or /spawn child: their messages are not the person's.
+    saved, tells them). Never in a child agent or a /spawn run: their messages are not the person's.
     (the note, the names it names)."""
     from minni_code.custom import learning as custom_learning
     from minni_code.memory import correction as memory_correction
-    from minni_code.safety import child_rules as fleet_rules
+    from minni_code.safety import child_rules
 
     if not custom_learning.is_correction(text):
         return "", ()
-    if fleet_rules.is_child() or os.environ.get("MINNI_RUN_PARENT"):
+    if child_rules.is_child() or os.environ.get("MINNI_RUN_PARENT"):
         return "", ()
     try:
         extra, names = memory_correction.for_message(cfg.root, text, custom_learning.words, loaded)

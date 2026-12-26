@@ -2,7 +2,7 @@
 read from a scratch profile (tests/conftest.py points external.HOME and APP_DATA at the test
 home, so no test reads the real profile), only the MCP part kept, repo files shown and never
 imported, one row per server set up in several tools, no value ever shown, and nothing read in
-a fleet or run child."""
+a child agent or a run child."""
 
 import io
 import json
@@ -11,12 +11,13 @@ from pathlib import Path
 import pytest
 from rich.console import Console
 
-from minni_code.cli.commands import SessionState, handle_command, mcp_view
+from minni_code.cli.commands import SessionState, handle_command
 from minni_code.core import config as config_module
 from minni_code.core.config import Config
 from minni_code.mcp import external
 from minni_code.mcp import session as mcp_session
 from minni_code.safety import AutoApprove
+from tests import child_env
 from tests.cases import each_case
 
 SECRET = "sk-live-" + "q" * 32
@@ -183,19 +184,6 @@ def test_codex_home_moves_codex_s_file(tmp_path, monkeypatch):
     assert scan.servers == [] and "Python 3.11" in scan.notes[0]
 
 
-def test_codex_is_skipped_with_a_note_on_python_3_10(tmp_path, monkeypatch):
-    monkeypatch.setattr(external, "_has_toml", lambda: False)
-    assert external.scan(str(tmp_path)).notes == []  # no Codex file, nothing to say
-    _write(_home() / ".codex" / "config.toml", CODEX_TOML)
-    scan = external.scan(str(tmp_path))
-    assert scan.servers == []
-    assert scan.notes and "Python 3.11" in scan.notes[0]
-    state, buf = _state(tmp_path)
-    handle_command("/mcp", state)
-    assert "Python 3.11" in buf.getvalue()
-    assert "Python 3.11" in " ".join(mcp_view(state)["notes"])
-
-
 def _case_missing_or_broken(rel, text):
     base = _app() if rel.startswith("APP/") else _home()
     _write(base / rel.removeprefix("APP/"), text)
@@ -239,57 +227,6 @@ def test_comments_and_trailing_commas_are_read_but_strings_are_kept():
         "b": [1, 2],
         "c": "/*kept*/",
     }
-
-
-def test_no_value_reaches_mcp_or_the_list_message(tmp_path):
-    _every_tool()
-    state, buf = _state(tmp_path)
-    handle_command("/mcp", state)
-    out = buf.getvalue()
-    message = json.dumps(mcp_view(state))
-    for shown in (out, message):
-        for value in (SECRET, HEADER_SECRET, "a@b.example", "oauthAccount", "theme"):
-            assert value not in shown
-    assert "Found in other tools" in out
-    for label in ("Claude Code", "Claude Desktop", "Cursor", "VS Code", "Windsurf", "Gemini"):
-        assert label in out
-    assert "Codex" in out
-
-
-def test_the_list_message_names_each_row_s_tools_and_its_ref(tmp_path):
-    _json(_home() / ".cursor" / "mcp.json", {"mcpServers": {"pg": {"command": "pg-mcp"}}})
-    _json(
-        _app() / "Code" / "User" / "mcp.json",
-        {"servers": {"postgres": {"command": "pg-mcp"}}},
-    )
-    state, _ = _state(tmp_path)
-    rows = mcp_view(state)["external"]
-    shown = ("name", "scope", "kind", "target", "tools", "ref")
-    assert [{k: r[k] for k in shown} for r in rows] == [
-        {
-            "name": "pg",
-            "scope": "user",
-            "kind": "stdio",
-            "target": "pg-mcp",
-            "tools": ["Cursor", "VS Code"],
-            "ref": "cursor:pg",
-        }
-    ]
-
-
-def test_a_server_minnicode_has_says_which_other_tools_have_it(tmp_path):
-    _json(_home() / ".cursor" / "mcp.json", {"mcpServers": {"pg": {"command": "pg-mcp"}}})
-    _json(_home() / ".gemini" / "settings.json", {"mcpServers": {"pg": {"command": "pg-mcp"}}})
-    config_module.USER_CONFIG_PATH.write_text(
-        json.dumps({"mcp_servers": {"pg": {"command": "pg-mcp"}}}), encoding="utf-8"
-    )
-    state, buf = _state(tmp_path)
-    handle_command("/mcp", state)
-    assert "(also in Cursor, Gemini CLI)" in buf.getvalue()
-    view = mcp_view(state)
-    assert view["servers"][0]["also_in"] == ["Cursor", "Gemini CLI"]
-    assert view["servers"][0]["also_in_claude"] is False
-    assert view["external"] == []
 
 
 PROJECT_FILES = [
@@ -451,12 +388,11 @@ def test_import_refuses_what_minnicode_cannot_fill():
     )
 
 
-def test_a_fleet_or_run_child_reads_no_other_tool(tmp_path, monkeypatch):
-    from minni_code.safety import child_rules as rules
+def test_a_child_agent_or_run_child_reads_no_other_tool(tmp_path, monkeypatch):
 
     _every_tool()
     _json(tmp_path / ".cursor" / "mcp.json", {"mcpServers": {"team": {"command": "t"}}})
-    monkeypatch.setenv(rules.ENV, "1")
+    monkeypatch.setenv(child_env.CHILD, "1")
     reads = []
     monkeypatch.setattr(external, "_read_text", lambda path: reads.append(path))
     monkeypatch.setattr(config_module, "_read_json", lambda path: reads.append(path) or {})

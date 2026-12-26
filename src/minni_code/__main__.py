@@ -49,7 +49,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  minnicode report            a file for a support request, sent nowhere\n"
             "  minnicode report --send     a report to Minni: shown in full, sent on Send\n"
             "  minnicode new | import | list | remove | workspace | <name>\n"
-            "                              the projects in MinniCode Desktop's workspace"
+            "                              the projects in MinniCode's workspace"
         ),
     )
     parser.add_argument(
@@ -68,7 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--agent",
         metavar="NAME",
-        help="Work as one of your agents (a role: /agent lists them); the same files as Desktop",
+        help="Work as one of your agents (a role: /agent lists them); your own are in its home",
     )
     parser.add_argument(
         "--openrouter-api-key",
@@ -293,7 +293,7 @@ MOVE_NOTE = (
 
 def _windows_install_notes() -> None:
     """At launch on Windows: how the last update after exit went (a uv install), or, in an exe
-    install that has no MinniCode Desktop beside it, that `minnicode update` moves it to uv."""
+    install that has no app beside it, that `minnicode update` moves it to uv."""
     from pathlib import Path
 
     from minni_code.install import selfmanage, winuv
@@ -321,7 +321,7 @@ def main():
 
 # Where a Mac keeps the programs MinniCode starts (gh, claude, uv, node and npx for MCP servers,
 # an editor's command): the per-user folder and Homebrew's two. A terminal's PATH has them; an
-# app started from the Dock or Finder (MinniCode Desktop) gets only /usr/bin:/bin:/usr/sbin:/sbin.
+# app started from the Dock or Finder gets only /usr/bin:/bin:/usr/sbin:/sbin.
 MAC_PATH_DIRS = ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin")
 
 
@@ -344,7 +344,7 @@ def complete_mac_path(environ=None, platform=None, isdir=os.path.isdir) -> list:
 
 
 # macOS starts every process with a soft limit of 256 open files (launchd's default), and a
-# session's shell commands, MCP servers and fleet agents each hold pipes. uv raises it the same
+# session's shell commands, MCP servers and child agents each hold pipes. uv raises it the same
 # way; 10240 is OPEN_MAX, the most setrlimit takes on macOS whatever the hard limit says.
 MAC_OPEN_FILES = 10240
 
@@ -409,8 +409,8 @@ def prepare() -> None:
                 stream.reconfigure(errors="replace")
 
 
-# `serve` is the app's own start command, never the terminal's.
-SERVE_IS_DESKTOPS = "minnicode serve is for MinniCode Desktop. Run `minnicode` for the terminal."
+# `serve` is an app's own start command, never the terminal's.
+SERVE_REFUSED = "minnicode serve is not for the terminal: an app starts it. Run `minnicode`."
 
 
 def _main():
@@ -433,7 +433,7 @@ def _main():
 
         sys.exit(mcp_cli.main(sys.argv[2:]))
     if len(sys.argv) > 1 and sys.argv[1] == "serve":
-        print(SERVE_IS_DESKTOPS, file=sys.stderr)
+        print(SERVE_REFUSED, file=sys.stderr)
         sys.exit(2)
     if len(sys.argv) > 1 and sys.argv[1] in ("update", "uninstall"):
         sys.exit(selfmanage.main(sys.argv[1:]))

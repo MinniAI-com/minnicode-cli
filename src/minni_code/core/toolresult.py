@@ -3,7 +3,7 @@
 A tool's result is text for the model. Its first word says nothing: `errors/log.py` opens a list
 of files, "error: 404" opens a page, and read as failures they ended a turn that was going well
 ("the last 6 steps all failed"). So a tool that did not do its work raises, or returns a Failure,
-and every place that asks (the loop's checks, the screen, compaction, Desktop) reads that.
+and every place that asks (the loop's checks, the screen, compaction, an app) reads that.
 
 A message keeps the answer beside its text (FAILED), so it holds through a save and a resume.
 It is MinniCode's own note: `sent` takes it out of what goes to a model.

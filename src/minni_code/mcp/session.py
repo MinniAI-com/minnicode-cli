@@ -1,8 +1,9 @@
 """The MCP servers of this process's session. One registry per working root, made on first use,
 like the todo list and the /spawn runs: the tool loop has the config, not the session state.
-A /spawn child gets no MCP. A fleet child gets only the user's own
+A /spawn child gets no MCP. A child agent gets only the user's own
 servers its agent names, as Start pinned them: the orchestrator hands the grant down in
-GRANT_ENV, and a server whose settings changed since Start is refused."""
+the child's environment (core/child_agent.told), and a server whose settings changed since Start is
+refused."""
 
 import json
 import os
@@ -10,27 +11,27 @@ import re
 import threading
 from typing import Optional
 
+from minni_code.core import child_agent as children
 from minni_code.mcp.servers import Registry, ServerSpec, spec_key
 
 _registry: Optional[Registry] = None
-# Desktop's Tools tab lists the servers on its own thread, during a turn too: one registry only.
+# An app's Tools tab lists the servers on its own thread, during a turn too: one registry only.
 _lock = threading.Lock()
 
-# A fleet child's grant, set by the program that started it, from the pin, never by a
+# A child agent's grant, set by the program that started it, from the pin, never by a
 # model: {"task": <task id>, "servers": [{"server", "tools" (null for all), "key"}]}.
-GRANT_ENV = "MINNI_FLEET_MCP"
 MAX_GRANTED = 4
 MAX_TOOLS = 32
 _NAME = re.compile(r"[a-z0-9-]{1,32}")
 _KEY = re.compile(r"[0-9a-f]{64}")
 _TOOL = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
-NO_GRANT = "MCP servers are not available to this fleet agent: its role names none"
+NO_GRANT = "MCP servers are not available to this child agent: its role names none"
 NOT_GRANTED = "MCP server {name} is not one your role may use"
 NOT_YOURS = (
-    "MCP server {name} is not one of the developer's own servers, so no fleet agent may use it"
+    "MCP server {name} is not one of the developer's own servers, so no child agent may use it"
 )
-CHANGED = "your settings for {name} changed since Start; edit the fleet to approve them again"
-# A pipeline run's grant: each ticked tool's digest.
+CHANGED = "your settings for {name} changed since Start; edit the plan to approve them again"
+# The grant of a run nobody watches: each ticked tool's digest.
 TOOL_CHANGED = (
     "{name}.{tool} changed since it was approved to run with nobody watching, so it does not run"
 )
@@ -61,9 +62,10 @@ def reset() -> None:
 
 
 def is_spawn_child() -> bool:
-    """A /spawn child or a fleet child. Neither starts the github server at launch or gets
-    Desktop's browser; a fleet child may still have a grant (fleet_child, grant)."""
-    return bool(os.environ.get("MINNI_RUN_PARENT") or os.environ.get("MINNI_FLEET_CHILD"))
+    """A /spawn child or a child agent. Neither starts the github server at launch or gets
+    the browser of the app that started it; a child agent may still have a grant (child_agent,
+    grant)."""
+    return bool(os.environ.get("MINNI_RUN_PARENT") or children.is_child())
 
 
 def is_run_child() -> bool:
@@ -71,8 +73,8 @@ def is_run_child() -> bool:
     return bool(os.environ.get("MINNI_RUN_PARENT"))
 
 
-def fleet_child() -> bool:
-    return bool(os.environ.get("MINNI_FLEET_CHILD")) and not is_run_child()
+def child_agent() -> bool:
+    return children.is_child() and not is_run_child()
 
 
 def _entry(raw) -> Optional[tuple]:
@@ -93,7 +95,7 @@ def _entry(raw) -> Optional[tuple]:
         tools = frozenset(tools)
     digests = raw.get("digests")
     if digests is not None:
-        # A pipeline run's: exactly one digest for each tool it lists, and a list of them.
+        # Of a run nobody watches: exactly one digest for each tool it lists, and a list of them.
         if (
             tools is None
             or not isinstance(digests, dict)
@@ -106,12 +108,12 @@ def _entry(raw) -> Optional[tuple]:
 
 
 def grant() -> Optional[dict]:
-    """This fleet child's grant, or None: outside a fleet child, in a /spawn child, with no
+    """This child agent's grant, or None: outside a child agent, in a /spawn child, with no
     grant, or one that does not hold together (then nothing is granted)."""
-    if not fleet_child():
+    if not child_agent():
         return None
     try:
-        raw = json.loads(os.environ.get(GRANT_ENV) or "null")
+        raw = json.loads(children.told("MCP") or "null")
     except ValueError:
         return None
     if not isinstance(raw, dict) or not isinstance(raw.get("task"), str):
@@ -128,15 +130,15 @@ def grant() -> Optional[dict]:
         if entry is None or entry[0] in servers:
             return None
         if unattended != (entry[1]["digests"] is not None):
-            return None  # a pipeline run's grant names a digest for every tool, a fleet's none
+            return None  # only a run nobody watches names a digest, and then for every tool
         servers[entry[0]] = entry[1]
     return {"task": raw["task"], "servers": servers, "unattended": unattended}
 
 
 def refusal(spec: ServerSpec) -> Optional[str]:
-    """Why this process may not use the server, or None. Only a fleet child is limited here;
+    """Why this process may not use the server, or None. Only a child agent is limited here;
     elsewhere trust (/trust) decides, as before."""
-    if not fleet_child():
+    if not child_agent():
         return None
     granted = grant()
     if granted is None:
@@ -152,9 +154,9 @@ def refusal(spec: ServerSpec) -> Optional[str]:
 
 
 def granted_now(name) -> bool:
-    """A fleet child's server in this session's registry that its grant names, unchanged since
-    Start: Start approved starting it. False outside a fleet child, where starting asks."""
-    if not fleet_child() or grant() is None or not isinstance(name, str):
+    """A child agent's server in this session's registry that its grant names, unchanged since
+    Start: Start approved starting it. False outside a child agent, where starting asks."""
+    if not child_agent() or grant() is None or not isinstance(name, str):
         return False
     with _lock:
         current = _registry
@@ -165,9 +167,9 @@ def granted_now(name) -> bool:
 
 
 def tool_allowed(server: str, tool) -> bool:
-    """Whether this process may see and call the tool: always outside a fleet child; inside,
+    """Whether this process may see and call the tool: always outside a child agent; inside,
     only a tool its grant lists for the server (every tool when the grant lists none)."""
-    if not fleet_child():
+    if not child_agent():
         return True
     granted = grant()
     entry = granted["servers"].get(server) if granted else None
@@ -177,7 +179,7 @@ def tool_allowed(server: str, tool) -> bool:
 
 
 def tool_changed(server: str, tool: dict) -> Optional[str]:
-    """In a pipeline run, why a ticked tool may not run: its description or schema differ from
+    """In a run nobody watches, why a ticked tool may not run: its description or schema differ from
     what was approved (U8, again at the call). None elsewhere and when it is unchanged."""
     granted = grant()
     entry = granted["servers"].get(server) if granted else None
@@ -192,20 +194,20 @@ def tool_changed(server: str, tool: dict) -> Optional[str]:
 
 
 def log_suffix() -> str:
-    """A fleet child's server logs apart from the developer's own:
-    logs/mcp-<server>-<fleet>-<task>.log."""
+    """A child agent's server logs apart from the developer's own:
+    logs/mcp-<server>-<run>-<task>.log."""
     granted = grant()
     if granted is None:
         return ""
-    fleet = re.sub(r"[^A-Za-z0-9-]", "-", os.environ.get("MINNI_FLEET_CHILD", ""))[:60]
+    run = re.sub(r"[^A-Za-z0-9-]", "-", children.run_id())[:60]
     task = re.sub(r"[^A-Za-z0-9-]", "-", granted["task"])[:60]
-    return f"-{fleet}-{task}"
+    return f"-{run}-{task}"
 
 
 def available(root: str) -> list[ServerSpec]:
     """The servers the model may use: configured and trusted; none in a /spawn child; in a
-    fleet child only the user's own servers its grant names, unchanged since Start."""
+    child agent only the user's own servers its grant names, unchanged since Start."""
     if is_run_child():
         return []
-    servers = registry(root).servers() if not fleet_child() or grant() else []
+    servers = registry(root).servers() if not child_agent() or grant() else []
     return [s.spec for s in servers if s.spec.trusted and refusal(s.spec) is None]

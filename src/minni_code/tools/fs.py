@@ -7,7 +7,7 @@ import hashlib
 import os
 import re
 import sys
-from typing import Optional
+from typing import Callable, Optional
 
 from minni_code.core import atomic, tool_records
 
@@ -69,6 +69,32 @@ SECRET_PATTERNS = (
     "pgpass.conf",
     # Names the folder MinniCode reads its config from, so a tool must not be able to repoint it.
     ".minnicode_workspace",
+)
+# Of these, the names that are never anything else. A search over a whole folder that would print
+# one is held to the rule for a .env (handed_on.secret_files). Not the others: an .npmrc, a
+# secrets.py or a test's *.pem is in most projects, and `grep -rn word .` would run in none.
+ONLY_A_SECRET = (
+    "id_rsa",
+    "id_ed25519",
+    "id_ecdsa",
+    "id_dsa",
+    "credentials*.json",
+    ".credentials*.json",
+    ".git-credentials",
+    "serviceaccount*.json",
+    "service-account*.json",
+    "service_account*.json",
+    "client_secret*.json",
+    "oauth_creds*.json",
+    ".netrc",
+    "_netrc",
+    ".pgpass",
+    "pgpass.conf",
+    "*.p12",
+    "*.pfx",
+    "*.ppk",
+    "*.kdbx",
+    "*.tfstate",
 )
 SECRET_EXCEPTIONS = (
     ".env.example",
@@ -184,10 +210,14 @@ RESERVED_FILES = {".minnicode.json"}
 # files beside them are ordinary project files.
 RESERVED_PATHS = {".minnicode/manifest.json", ".minnicode/local-manifest.json"}
 
-# A fleet's record: .minnicode/fleets/<id>/ holds plan.json, state.json, events.log
-# and the room. Only the fleet's own code, in MinniCode Desktop, writes it: a plan
-# changed after Start would decide what a resume runs. Readable; matched on any path's segments.
-FLEET_STATE = (".minnicode", "fleets")
+# What of a project's .minnicode/ is the person's or this program's. A folder of any other name in
+# it is the record of another program that runs this engine: the plan it started, what its agents
+# did. A plan changed after its start would decide what a resume runs, so only that program writes
+# there. Readable; matched on any path's segments.
+MINNICODE_DIR = ".minnicode"
+OPEN_IN_MINNICODE_DIR = frozenset(
+    {"worktrees", "ondemandmemory", "skills", "archive", "manifest.json", "local-manifest.json"}
+)
 
 # Globs from .minnicode.json protected_paths: never written, edited, moved,
 # deleted or staged by any tool (TRACE-style enforcement of "never touch X").
@@ -603,49 +633,81 @@ def _notes_depth(real: str) -> int:
     return 0
 
 
+@functools.lru_cache(maxsize=8)
+def _credential_places(home: str, platform: str) -> tuple[tuple, tuple]:
+    """The credential folders and files under `home`, folded for comparing: (name, place)."""
+
+    def places(names):
+        return tuple(
+            (name, _fold(os.path.normcase(os.path.join(home, os.path.normpath(name))), platform))
+            for name in names
+        )
+
+    return places(_CREDENTIAL_DIRS), places(_CREDENTIAL_FILES)
+
+
 def refused_location(path: str) -> Optional[str]:
     """Why no tool may touch `path` wherever the working root is, or None when it may:
     an OS or program folder, MinniCode's own home, the folder MinniCode is installed in,
     or a credential folder in the user's profile. The REAL path is judged, so a link
     into one of these is caught too. Tools reach the whole machine; this list is what
     remains off limits."""
-    resolved = os.path.realpath(str(path))
-    real = _device_free(os.path.normcase(resolved))
-    if os.name == "nt" and real.startswith("\\\\"):
-        # Still a device or network path once resolved: none of the folders below would match
-        # it (\\?\GLOBALROOT can read .ssh).
-        return "a device or network path"
-    if any(_inside(real, h) for h in _minni_homes_real()) and not any(
-        _inside(real, n) for n in _NOTES
-    ):
-        return "MinniCode's own home (settings, sessions and keys)"
-    temp = _user_temp()
-    in_temp = temp is not None and _inside(real, temp)
+    return location_judge()(path)
+
+
+def location_judge() -> Callable[[str], Optional[str]]:
+    """refused_location for many paths in one go: where the refused folders are is worked out
+    once. Only for one look at the disk, never kept: a home, a setting or Admin mode may change."""
     from minni_code.safety import admin
 
+    homes = _minni_homes_real()
+    temp = _user_temp()
     # Admin mode (admin.py) opens the OS and program folders; everything below stays refused.
     # The user's temp folder is let through only the refused folder it sits in (/var on macOS),
     # never a refused folder that sits inside it.
-    for bad in () if admin.on() else _refused_roots():
-        if _inside(real, bad) and not (in_temp and _inside(temp, bad)):
-            if _READING.get() and any(_inside(real, p) for p in _program_roots()):
-                continue  # a read of where programs are installed
-            return SYSTEM_FOLDER
-    for bad in _install_dirs():
-        if _inside(real, bad):
-            return "the folder MinniCode is installed in"
-    if real in _install_files():
-        return "the folder MinniCode is installed in"
+    roots = [
+        (_fold(bad), temp is not None and _inside(temp, bad))
+        for bad in (() if admin.on() else _refused_roots())
+    ]
+    installed = [_fold(bad) for bad in _install_dirs()]
     home = os.path.normcase(os.path.realpath(os.path.expanduser("~")))
-    for name in _CREDENTIAL_DIRS:
-        if _inside(real, os.path.normcase(os.path.join(home, os.path.normpath(name)))):
-            return f"your {name} credential folder"
-    for name in _CREDENTIAL_FILES:
-        if _fold(real) == _fold(os.path.normcase(os.path.join(home, os.path.normpath(name)))):
-            return f"your {name} credential file"
-    if _sign_in_file(real, home, os.path.basename(resolved)):
-        return "a tool's own folder in your home, and its name says it holds a sign-in"
-    return None
+    folders, files = _credential_places(home, sys.platform)
+
+    def judge(path: str) -> Optional[str]:
+        resolved = os.path.realpath(str(path))
+        real = _device_free(os.path.normcase(resolved))
+        if os.name == "nt" and real.startswith("\\\\"):
+            # Still a device or network path once resolved: none of the folders below would match
+            # it (\\?\GLOBALROOT can read .ssh).
+            return "a device or network path"
+        if any(_inside(real, h) for h in homes) and not any(_inside(real, n) for n in _NOTES):
+            return "MinniCode's own home (settings, sessions and keys)"
+        folded = _fold(real)
+
+        def inside(folder: str) -> bool:
+            return folded.startswith(folder) and (
+                folded == folder or folded.startswith(folder + os.sep)
+            )
+
+        in_temp = temp is not None and _inside(real, temp)
+        for bad, holds_temp in roots:
+            if inside(bad) and not (in_temp and holds_temp):
+                if _READING.get() and any(_inside(real, p) for p in _program_roots()):
+                    continue  # a read of where programs are installed
+                return SYSTEM_FOLDER
+        if any(inside(bad) for bad in installed) or real in _install_files():
+            return "the folder MinniCode is installed in"
+        for name, place in folders:
+            if inside(place):
+                return f"your {name} credential folder"
+        for name, place in files:
+            if folded == place:
+                return f"your {name} credential file"
+        if _sign_in_file(real, home, os.path.basename(resolved)):
+            return "a tool's own folder in your home, and its name says it holds a sign-in"
+        return None
+
+    return judge
 
 
 # The rule behind the two lists: tools keep their sign-ins in a hidden folder of the
@@ -809,11 +871,27 @@ def is_secret_path(path: str) -> bool:
     return any(fnmatch.fnmatchcase(name, pat) for pat in SECRET_PATTERNS)
 
 
+def only_a_secret(name: str) -> bool:
+    """A file's name that says a secret and nothing else: `.env` and the like, and ONLY_A_SECRET."""
+    low = name.lower()
+    return low.startswith(".env") or any(fnmatch.fnmatchcase(low, p) for p in ONLY_A_SECRET)
+
+
 def may_be_code(path: str) -> bool:
     """A name that only "*.env" makes a secret (prod.env): `self.env` in a command is as likely
     a piece of code, so there it counts when such a file is there (shell._env_file_there)."""
     name = os.path.basename(str(path).replace("\\", "/").rstrip("/")).lower()
     return not any(fnmatch.fnmatchcase(name, pat) for pat in SECRET_PATTERNS if pat != "*.env")
+
+
+def asks_for_a_secret(pattern: str) -> bool:
+    """A name with a wildcard that spells a secrets file's own: `credentials*.json`, `.env*`,
+    `?env`, `id_*`, `*.pem`. `*.json` and `*client*` fit ordinary files too, so what is there
+    decides."""
+    wild = r"\[[^]]*\]|[*?]"
+    fills = [re.sub(wild, by, pattern) for by in ("x", "", ".json")]
+    fills.append(re.sub(wild, "x", re.sub(rf"^(?:{wild})", ".", pattern)))  # cmd's * takes the dot
+    return pattern.startswith((".", "id_")) or any(is_secret_path(f) for f in fills)
 
 
 def _refuse_secret(path: str) -> None:
@@ -839,27 +917,40 @@ def _refuse_reserved(path: str, shown: str = "") -> None:
         )
 
 
-def is_fleet_state_path(path: str) -> bool:
-    """True when `path` is a fleet's record folder (.minnicode/fleets) or anything in it."""
+# For a person whose own folder it is as well: why, and where the file can go.
+RECORD_WRITE = (
+    "MinniCode writes only in its own folders in .minnicode/, because another program may keep its "
+    "plan in the others. Put the file in docs/ or directly in .minnicode/ instead, or move the "
+    "folder yourself."
+)
+
+
+def is_record(name: str, last: bool) -> bool:
+    """`name`, lower case and directly in .minnicode/, is another program's record. `last`: the
+    path ends there, and a name with a dot in it is then a file, not a record's folder."""
+    return name not in OPEN_IN_MINNICODE_DIR and not (last and "." in name)
+
+
+def is_record_path(path: str) -> bool:
+    """True when `path` is another program's record in a .minnicode/ folder, or anything in it."""
     parts = [p.lower() for p in str(path).replace("\\", "/").split("/") if p not in ("", ".")]
-    return any(tuple(parts[i : i + 2]) == FLEET_STATE for i in range(len(parts) - 1))
+    return any(
+        parts[i - 1] == MINNICODE_DIR and is_record(parts[i], i == len(parts) - 1)
+        for i in range(1, len(parts))
+    )
 
 
-def _refuse_fleet_state(path: str, shown: str = "") -> None:
-    if is_fleet_state_path(path):
-        raise ToolError(
-            f"'{shown or path}' is in a fleet's record (.minnicode/fleets/) and is read-only to "
-            "tools: it decides what a fleet runs, and only MinniCode writes it. Tell the user "
-            "what you would change and why; a changed plan needs a new fleet."
-        )
+def _refuse_record(path: str, shown: str = "") -> None:
+    if is_record_path(path):
+        raise ToolError(f"Refused: '{shown or path}'. {RECORD_WRITE}")
 
 
 def refuse_write(path: str) -> None:
     """Every write/edit/move/delete goes through here: secrets, MinniCode's
-    own config, a fleet's record, and the project's protected_paths are all refused."""
+    own config, another program's record, and the project's protected_paths are all refused."""
     _refuse_secret(path)
     _refuse_reserved(path)
-    _refuse_fleet_state(path)
+    _refuse_record(path)
     _refuse_protected(path)
 
 
@@ -873,7 +964,7 @@ def _resolve_write(root: str, path: str, follow: bool = True) -> str:
     follow=False judges a link's own place and name instead of its target's."""
     refuse_write(path)
     full = _resolve(root, path, follow)
-    _refuse_fleet_state(full, path)  # the resolved path: a link, "..", case or another spelling
+    _refuse_record(full, path)  # the resolved path: a link, "..", case or another spelling
     _refuse_reserved(full, path)  # cfg.json linked to .minnicode.json
     try:
         rel = os.path.relpath(full, os.path.realpath(root))
@@ -889,7 +980,7 @@ def _resolve_write(root: str, path: str, follow: bool = True) -> str:
     return full
 
 
-# Files with unsaved edits in the user's editor, from the VS Code extension or Desktop through
+# Files with unsaved edits in the user's editor, from an app with an editor, through
 # `minnicode serve`: the agent's file tools refuse them, so a write never lands under
 # work the user has not saved. Empty in the terminal. Real paths, case-folded as the OS folds.
 _UNSAVED: frozenset = frozenset()
@@ -1375,7 +1466,7 @@ def list_dir(root: str, path: str = ".") -> str:
 def preview_write_file(root: str, path: str, content: str) -> str:
     """Unified diff between the file's current contents and the proposed
     content, for the confirmation prompt. Empty string if the file is new."""
-    # A file the tool refuses is never shown either, or the approval box and Desktop's
+    # A file the tool refuses is never shown either, or the approval box and an app's
     # event would print a .env.
     _refuse_secret(path)
     full = _resolve(root, path)
@@ -1814,7 +1905,7 @@ def preview_edit_file(
     ambiguous without replace_all), so that's visible before the
     approve/deny prompt rather than surfacing as a generic preview-render
     failure. edit_file itself still raises ToolError if run anyway."""
-    # A file the tool refuses is never shown either, or the approval box and Desktop's
+    # A file the tool refuses is never shown either, or the approval box and an app's
     # event would print a .env.
     _refuse_secret(path)
     full = _resolve(root, path)
@@ -1850,7 +1941,7 @@ def edit_file(root: str, path: str, old_text: str, new_text: str, replace_all: b
 
 
 def preview_delete_file(root: str, path: str) -> str:
-    # A file the tool refuses is never shown either, or the approval box and Desktop's
+    # A file the tool refuses is never shown either, or the approval box and an app's
     # event would print a .env.
     _refuse_secret(path)
     full = _resolve(root, path)
@@ -1900,7 +1991,7 @@ def delete_file(root: str, path: str) -> str:
 
 
 def preview_move_file(root: str, path: str, new_path: str) -> str:
-    # A file the tool refuses is never shown either, or the approval box and Desktop's
+    # A file the tool refuses is never shown either, or the approval box and an app's
     # event would print a .env.
     _refuse_secret(path)
     _refuse_secret(new_path)
@@ -2037,7 +2128,7 @@ def _replace_lines_content(
 def preview_replace_lines(
     root: str, path: str, start_line: int, end_line: int, new_text: str
 ) -> str:
-    # A file the tool refuses is never shown either, or the approval box and Desktop's
+    # A file the tool refuses is never shown either, or the approval box and an app's
     # event would print a .env.
     _refuse_secret(path)
     full = _resolve(root, path)

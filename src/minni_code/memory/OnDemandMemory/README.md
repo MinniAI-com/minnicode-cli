@@ -15,7 +15,7 @@ drops it.
 | `memory_writing.md` | save_memory, recall_memory | remember, memory, forget | |
 | `research.md` | web_search, fetch_url | | |
 | `running.md` | run_shell | open it, open when, launch, run it, start it, show me, app, server, game, looks, screen, window, hud, draws, drawn, black, blank, colour, color | background run_shell only |
-| `minnicode.md` | minnicode_help, minnicode_state, minnicode_propose, customize, save_instruction | minnicode, minni, fleet, fleets, playbook, playbooks, safe room, auto mode, openrouter, api key, mcp, customize, customise, customization, customisation, standing instruction, standing instructions, your identity, your tone, your settings, your instructions, discipline profile, tools_off, about yourself, what can you do, change how you, from now on | |
+| `minnicode.md` | minnicode_help, minnicode_state, minnicode_propose, customize, save_instruction | minnicode, minni, auto mode, openrouter, api key, mcp, customize, customise, customization, customisation, standing instruction, standing instructions, your identity, your tone, your settings, your instructions, discipline profile, tools_off, about yourself, what can you do, change how you, from now on | |
 
 Words match the user's message as whole words, ignoring case.
 

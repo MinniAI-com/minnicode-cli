@@ -567,31 +567,3 @@ def list_remove(name: str) -> str:
     _check_under(folder, lists_folder())
     _remove_tree(folder)
     return name
-
-
-def browse_view() -> dict:
-    """The fields of the app's `plugin_lists` message."""
-    lists, notes = markets()
-    return {
-        "lists": [
-            {
-                "name": m.name,
-                "where": m.where,
-                "path": str(m.path),
-                "problem": m.problem,
-                "plugins": [
-                    {
-                        "name": e.name,
-                        "description": e.description,
-                        "version": e.version,
-                        "installable": bool(e.origin),
-                        "why": e.why,
-                        "pinned": bool(e.origin.get("commit")),
-                    }
-                    for e in m.entries
-                ],
-            }
-            for m in lists
-        ],
-        "notes": notes,
-    }

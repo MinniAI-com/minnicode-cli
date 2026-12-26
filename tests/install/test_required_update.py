@@ -4,6 +4,7 @@
 import httpx
 
 from minni_code.install import required_update, selfmanage
+from tests import child_env
 
 __version__ = "0.19.0"  # a release as installed; a checkout's own version may be a dev one
 
@@ -28,7 +29,8 @@ def _launch(monkeypatch, http, code=0, kind="exe", release=True, platform=None):
         "PYTEST_CURRENT_TEST",
         "MINNICODE_NO_NOTICES",
         required_update.JUST_UPDATED_ENV,
-        *required_update.CHILD_ENVS,
+        child_env.CHILD,
+        required_update.RUN_CHILD_ENV,
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(required_update, "__version__", __version__)
@@ -65,7 +67,7 @@ def _launch(monkeypatch, http, code=0, kind="exe", release=True, platform=None):
 def test_a_newer_release_updates_and_starts_the_new_version_here(monkeypatch):
     # The new version starts in the current terminal; the user is not asked to open a new one.
     stopped, said, ran = _launch(monkeypatch, _http(_bumped()), platform="linux", kind="uv")
-    assert len(ran) == 1 and ran[0]["desktop"] == "skip"
+    assert len(ran) == 1 and ran[0]["app"] == "skip"
     assert _launch.started == [("new", "uv", "0.19.1", ["my-project", "--model", "x"])]
     assert stopped == 7  # this launch ends with the new version's exit code
     assert "has to update before it can be used" in "\n".join(said)
@@ -107,7 +109,8 @@ def test_a_dev_build_or_a_checkout_never_checks(monkeypatch):
 def test_children_rigs_and_tests_never_check(monkeypatch):
     for name in (
         "MINNICODE_NO_NOTICES",
-        *required_update.CHILD_ENVS,
+        child_env.CHILD,
+        required_update.RUN_CHILD_ENV,
         "PYTEST_CURRENT_TEST",
         required_update.JUST_UPDATED_ENV,
     ):

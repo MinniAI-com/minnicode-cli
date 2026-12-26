@@ -528,7 +528,7 @@ def _ask_secret(console: Console, prompt: str) -> str:
 
 
 def takes_secret(ask_text) -> bool:
-    """Whether a text driver can hide what is typed (the Desktop app's and the tests' may not)."""
+    """Whether a text driver can hide what is typed (an app's and the tests' may not)."""
     import inspect
 
     try:
@@ -540,7 +540,7 @@ def takes_secret(ask_text) -> bool:
 def pick_drivers(console: Console) -> tuple[Chooser, Texter]:
     reader = active_reader()
     if getattr(reader, "remote", False) is True:
-        return reader.drivers()  # the Desktop app answers (frontend.EventReader)
+        return reader.drivers()  # an app answers (frontend.EventReader)
     if reader is not None and reader.mode == "editor" and console.is_terminal:
         return dialog_choose, dialog_text
     return plain_choose(console), plain_text(console)
@@ -740,7 +740,7 @@ def _set_test_command(state, choose: Chooser, ask_text: Texter) -> None:
 
 
 SAVE_SESSIONS_OFF_WARNING = (
-    "MinniCode Desktop lists and reopens only saved sessions. With this off, new sessions are "
+    "Only a saved session can be listed and opened again. With this off, new sessions are "
     "not written to disk: they do not appear in Recent sessions and cannot be reopened once "
     "they close. This also turns it off for the terminal."
 )
@@ -769,7 +769,7 @@ def _set_save_sessions(state, choose: Chooser, ask_text: Texter) -> None:
     if not value and in_app(state):
         sure = choose(
             "Turn off saving sessions?",
-            SAVE_SESSIONS_OFF_WARNING,
+            extensions.current().says("save sessions off") or SAVE_SESSIONS_OFF_WARNING,
             [("off", "Turn off anyway"), ("keep", "Keep saving sessions")],
             "keep",
         )
@@ -867,7 +867,7 @@ def _set_admin_mode(state, choose: Chooser, ask_text: Texter) -> None:
 
 def _set_helper_errors(state, choose: Chooser, ask_text: Texter) -> None:
     """Read my errors (in-chat help): whether minnicode_state may read MinniCode's
-    event log and the project's fleet records, and feedback is kept. Off until the chat first
+    event log, and feedback is kept. Off until the chat first
     asks; read from the file each time, so an open session follows a change at once."""
     from minni_code.tools import help_tools
 
@@ -896,7 +896,7 @@ def _set_memory_sources(state, choose: Chooser, ask_text: Texter) -> None:
 
     rows = [
         ("trimmed", "trimmed  when, who, which session, outside mark (about 30 tokens a recall)"),
-        ("full", "full     also the model, the first save and fleet agents (about 55)"),
+        ("full", "full     also the model, the first save and child agents (about 55)"),
         ("off", "off      only the mark for a memory saved after outside reading"),
     ]
     value = _pick_value(
@@ -1154,7 +1154,7 @@ def _use_now(state, provider: str) -> None:
 
 
 def in_app(state) -> bool:
-    """True when this Settings runs in Desktop's control agent (serve sets `in_app` on its
+    """True when this Settings runs in an app's control agent (serve sets `in_app` on its
     scratch state), where "this session" is not the session on screen: the app switches that
     one from `switched_to` once Settings closes."""
     return getattr(state, "in_app", False) is True
@@ -1162,7 +1162,7 @@ def in_app(state) -> bool:
 
 def _mark_switch(state, provider: str, model) -> None:
     """Record the provider the user asked to use now, even when the state is already on it:
-    in Desktop the state is the control agent's, and the session on screen may not be."""
+    in an app the state is the control agent's, and the session on screen may not be."""
     try:
         state.switched_to = (provider, model)
     except AttributeError:  # a state that takes no new attributes has no app to tell
@@ -1350,7 +1350,7 @@ def _set_claude(state, choose: Chooser, ask_text: Texter) -> None:
             return
         _switch_to_claude(state)
         if app:
-            # In Desktop, switching only the control agent's state would change nothing on
+            # In an app, switching only the control agent's state would change nothing on
             # screen and leave new sessions on their old start. Picking Claude here makes it the
             # start.
             cfg.start_provider = "claude"
@@ -1551,10 +1551,10 @@ def _new_sessions_only(key: str) -> bool:
 
 
 # Where each setting here lives. Every row is offered by the terminal's /settings and by
-# MinniCode Desktop's Settings ("Model, memory and other settings", run by the control agent).
-# "shared": one setting for both. "project": shared, about one folder; Desktop offers it for
+# An app's Settings ("Model, memory and other settings", run by the control agent).
+# "shared": one setting for both. "project": shared, about one folder; an app offers it for
 # the open session's project only. A row only one app may offer would be
-# "terminal" and is left out of Desktop's (in_app); none is today. Desktop's own settings
+# "terminal" and is left out of an app's (in_app); none is today. An app's own settings
 # (theme, layout, sessions open at once, workspace, account, updates) live in its own code.
 # tests/cli/test_settings_scope.py keeps every row here.
 ROW_SCOPE = {
@@ -1583,7 +1583,7 @@ ROW_SCOPE = {
     "allowed": "project",
     "auto_mode": "project",
 }
-# In Desktop these change only sessions opened afterwards: an open session read them at its
+# In an app these change only sessions opened afterwards: an open session read them at its
 # start. Said on the row there.
 NEW_SESSIONS_ONLY = frozenset({"compact", "reminder", "save_sessions", "memory_upkeep"})
 NEW_SESSIONS_MARK = "  (new sessions)"
@@ -1591,7 +1591,7 @@ NO_PROJECT_NOTE = "Open a session to change this project's settings: they belong
 
 
 def has_project(state) -> bool:
-    """In Desktop, whether Settings was opened over a session's project (serve sets
+    """In an app, whether Settings was opened over a session's project (serve sets
     `project_root`); the terminal always has one, its working root."""
     return not in_app(state) or bool(getattr(state, "project_root", None))
 
@@ -1762,7 +1762,7 @@ def group_rows(state) -> list:
     return [(key, one_line(f"{titles[key]:<17} {summaries[key]}")) for key, _, _ in GROUPS]
 
 
-# MinniCode Desktop draws a row as its name, its value and a line about it. The terminal's
+# An app draws a row as its name, its value and a line about it. The terminal's
 # "Label   value" string would run together there, where runs of spaces collapse ("Admin mode
 # off"), so the app gets these rows and the HINTS. The terminal's rows are unchanged.
 APP_INTRO = "Choose a group to see and change its settings."
@@ -1887,7 +1887,7 @@ def run_settings(state, choose: Optional[Chooser] = None, ask_text: Optional[Tex
                 continue
             if choice == "provider" and not in_app(state):
                 # The terminal's keys, Claude, local model and start live on one screen with
-                # their status. Desktop keeps its rows.
+                # their status. An app keeps its rows.
                 from minni_code.cli import models_screen
 
                 last_group = choice

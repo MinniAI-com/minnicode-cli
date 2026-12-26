@@ -28,28 +28,6 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 MODEL = "stand-in"
 REFUSED_MARK = "bad"  # a key with this in it is refused by the stand-in key check
-STEP_KINDS = ("send", "approve", "open", "pick", "paste", "close", "wait", "remember")
-FRONT_ENDS = ("engine", "terminal", "desktop")
-
-
-def load(name: str | None = None) -> list:
-    """The scenarios, sorted by file name; one when `name` is given."""
-    found = []
-    for path in sorted(HERE.glob("*.json")):
-        data = json.loads(path.read_text(encoding="utf-8"))
-        data.setdefault("name", path.stem)
-        if name is None or data["name"] == name:
-            found.append(data)
-    return found
-
-
-def steps_for(scenario: dict, front_end: str) -> list:
-    """A scenario's steps for one front end: a step with "only" runs there alone. The engine
-    runner drives Desktop's protocol, so it takes Desktop's steps."""
-    as_ = "desktop" if front_end == "engine" else front_end
-    return [s for s in scenario["steps"] if s.get("only") in (None, as_)]
-
-
 # --- the stand-in server ------------------------------------------------------------------
 
 

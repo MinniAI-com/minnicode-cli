@@ -23,6 +23,7 @@ from minni_code.engine.nudges import FAILURE_NUDGE_AFTER, TODO_NUDGE
 from minni_code.memory import loader as memory_loader
 from minni_code.safety import AutoApprove
 from minni_code.tools import todo
+from tests import child_env
 
 
 def _console():
@@ -661,7 +662,7 @@ def test_turn_outcomes(tmp_path, recorded):
     for exc, outcome in (
         (interrupt.Interrupted(), "interrupted"),
         (RuntimeError("bug"), "error"),
-        (KeyboardInterrupt(), "interrupted"),  # as Esc: "cancelled" is Desktop's own
+        (KeyboardInterrupt(), "interrupted"),  # as Esc: "cancelled" is an app's own
     ):
         recorded.clear()
         agent_mod.run_turn(
@@ -704,7 +705,7 @@ def test_a_one_shot_run_gets_no_todo_nudge(tmp_path, monkeypatch):
     from minni_code.tools import shell
 
     monkeypatch.setattr(shell, "ONE_SHOT", True)
-    monkeypatch.delenv("MINNI_FLEET_CHILD", raising=False)
+    monkeypatch.delenv(child_env.CHILD, raising=False)
     client = Scripted([[("update_todos", {"items": _todos("done", "pending")})], "I did it."])
     messages = [{"role": "user", "content": "go"}]
 
@@ -714,11 +715,11 @@ def test_a_one_shot_run_gets_no_todo_nudge(tmp_path, monkeypatch):
     assert not any(TODO_NUDGE.split("\n")[0] in (m.get("content") or "") for m in messages)
 
 
-def test_a_fleet_child_one_shot_keeps_the_todo_nudge(tmp_path, monkeypatch):
+def test_a_child_agent_one_shot_keeps_the_todo_nudge(tmp_path, monkeypatch):
     from minni_code.tools import shell
 
     monkeypatch.setattr(shell, "ONE_SHOT", True)
-    monkeypatch.setenv("MINNI_FLEET_CHILD", "1")
+    monkeypatch.setenv(child_env.CHILD, "1")
     client = Scripted(
         [[("update_todos", {"items": _todos("done", "pending")})], "I did it.", "Done now."]
     )

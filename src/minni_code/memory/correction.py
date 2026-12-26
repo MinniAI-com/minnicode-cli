@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from minni_code import extensions
 from minni_code.memory import lifecycle, loader, memorydir
 
 MAX_NAMED = 3
@@ -56,9 +57,8 @@ FIND_IT = (
 )
 TELL_THEM = (
     "This message may correct the saved memory {name} ({where}), which the person saved. If it "
-    "does, tell them and suggest they edit it (Settings > Memory in MinniCode Desktop, or "
-    "/remember); do not save it yourself: MinniCode refuses a save over it. If it does not, "
-    "ignore this."
+    "does, tell them and suggest they save it again with /remember; do not save it yourself: "
+    "MinniCode refuses a save over it. If it does not, ignore this."
 )
 # A file changed outside MinniCode (memory/lifecycle.py, OUTSIDE): not known to be the person's,
 # and still never the model's to rewrite.
@@ -152,8 +152,12 @@ def matches(root: str, text: str, words: Words) -> list[Match]:
     return [match for _, match in kept]
 
 
+def _tell_them() -> str:
+    return extensions.current().says("correct the person's memory") or TELL_THEM
+
+
 def _fenced(match: Match) -> str:
-    said = TELL_THEM_OUTSIDE if match.outside else TELL_THEM if match.by_person else SAVE_IT
+    said = TELL_THEM_OUTSIDE if match.outside else _tell_them() if match.by_person else SAVE_IT
     said = FIND_IT if match.unlisted else said
     note = said.format(name=match.name, where=_SCOPES[match.scope], scope=match.scope)
     return f"\n\n{loader.MEMORY_FENCE}{match.label} ===\n{note}\n{loader.MEMORY_END}"

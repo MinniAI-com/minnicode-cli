@@ -32,7 +32,7 @@ PLACES = [
 @pytest.fixture
 def root(tmp_path, monkeypatch):
     home = tmp_path / "home"
-    for place in [*PLACES, ".ssh/config", "Desktop/notes.txt", "proj/src/app.py"]:
+    for place in [*PLACES, ".ssh/config", "Documents/notes.txt", "proj/src/app.py"]:
         path = home / place
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("CANARY\n", encoding="utf-8")
@@ -69,7 +69,7 @@ def test_a_command_naming_it_is_refused(root):
 def test_a_search_of_the_home_folder_prints_none_of_them(root):
     out = search.search_files(root, pattern="CANARY", path=os.path.expanduser("~"))
     out = out.replace("\\", "/")
-    assert "Desktop/notes.txt" in out
+    assert "Documents/notes.txt" in out
     for place in PLACES:
         assert place not in out, place
 
@@ -190,20 +190,20 @@ def test_ordinary_commands_still_run(root):
             "grep -rn TODO .",
             "find . -name '*.py' -exec wc -l {} +",
             "find ~ -maxdepth 1 -name '*.txt'",
-            "ls -R ~/Desktop",
+            "ls -R ~/Documents",
             "du -sh ~",
             "cp -R src ~",
-            "cp -r src ~/Desktop/",
-            "rsync -a src/ ~/Desktop/src/",
+            "cp -r src ~/Documents/",
+            "rsync -a src/ ~/Documents/src/",
             "tar xf a.tar -C ~",
             "tar czf out.tgz src",
             "zip -r out.zip src",
-            "ln -s ~/Desktop d",
+            "ln -s ~/Documents d",
             "X=1 Y=2 make test",
             'for f in {1..3}; do echo "$f"; done',
             'echo \'{"a": 1, "b": 2}\' > x.json',
             "awk '{print $1, $2}' data.csv",
-            "NAME=demo; mkdir -p ~/Desktop/$NAME && touch ~/Desktop/$NAME/x",
+            "NAME=demo; mkdir -p ~/Documents/$NAME && touch ~/Documents/$NAME/x",
             "echo $(date) `pwd`",
             "cat data.b64 | base64 -d > out.bin",
             "npm run build && node -e 'console.log({a:1,b:2})'",
@@ -230,10 +230,10 @@ def test_exclude_hides_nothing_else(root):
 def test_long_commands_are_judged_quickly(root):
     import time
 
-    started = time.monotonic()
+    started = time.process_time()  # its own work, not what else the computer does
     for text in ("{a,b}" * 60, "{" * 3000, "A=1 " * 1500, "$(echo " * 800, "`echo a`" * 500):
         shell.command_escape_reason(root, "echo " + text)
-    assert time.monotonic() - started < 10
+    assert time.process_time() - started < 10
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="a case-insensitive home folder")

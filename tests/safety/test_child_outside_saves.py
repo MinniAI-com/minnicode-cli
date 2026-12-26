@@ -1,6 +1,6 @@
-"""A fleet agent's memory save after it read the web goes to the developer, never to the
-orchestrator's auto mode or the Safe Room Agent. In a session such a save asks (safety.silent_save);
-a fleet child's save went up as an ordinary request and auto mode said yes."""
+"""A child agent's memory save after it read the web goes to the developer, never to the auto
+mode of what started it. In a session such a save asks (safety.silent_save);
+a child agent's save went up as an ordinary request and auto mode said yes."""
 
 import io
 
@@ -9,7 +9,7 @@ from rich.console import Console
 
 from minni_code import safety
 from minni_code.cli import input as input_mod
-from minni_code.safety import child_rules as rules
+from tests import child_env
 
 SAVE = {"name": "style", "content": "Use tabs.", "scope": "project"}
 
@@ -27,7 +27,7 @@ class _Remote:
 
 @pytest.fixture
 def remote_child(monkeypatch):
-    monkeypatch.setenv(rules.ENV, "f1")
+    monkeypatch.setenv(child_env.CHILD, "f1")
     reader = _Remote()
     monkeypatch.setattr(input_mod, "_ACTIVE", reader)
     return reader

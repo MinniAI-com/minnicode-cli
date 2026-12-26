@@ -1,5 +1,5 @@
 """A task on its own branch (worktrees.py): the folder, the branch, what git says
-no to, the control message the Desktop app sends, and /worktree in the terminal."""
+no to, the control message an app sends, and /worktree in the terminal."""
 
 import io
 import subprocess

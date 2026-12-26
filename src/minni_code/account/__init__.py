@@ -1,8 +1,8 @@
 """The MinniCode account: Google or an email and a password, checked by minniai.com.
 
-MinniCode Pro and MinniCode Desktop need a minniai.com account; the terminal on the person's own
-key does not. The terminal offers the sign-in at launch (`require`), with a row to go on without
-an account that is remembered (`skipped`). Desktop (`serve`) asks on its first screen, and
+MinniCode Pro needs a minniai.com account, and so may an app that runs this engine; the terminal
+on the person's own key does not. The terminal offers the sign-in at launch (`require`), with a
+row to go on without an account that is remembered (`skipped`). An app asks for itself, and
 `minnicode login` signs in at any time. Model keys stay on the computer. This module is the
 sign-in alone.
 
@@ -28,6 +28,8 @@ import time
 from typing import Callable, NamedTuple, Optional
 from urllib.parse import urlsplit
 
+from minni_code.core import child_agent
+
 HOST = "https://minniai.com"
 PATH = "/api/v1/account"
 # A development checkout may point at a service on this computer (the tests, a local site service).
@@ -42,16 +44,7 @@ SESSION_S = 30 * 24 * 3600
 TIMEOUT_S = 15
 MIN_PASSWORD = 11
 
-NEEDED = (
-    "MinniCode Desktop needs you to sign in. Sign in on its first screen, or run "
-    "`minnicode login` in a terminal."
-)
-# For MinniCode Desktop 0.15.3 and older on a newer engine (which its engine recognises): that
-# app has no sign-in screen of its own.
-NEEDED_OLD_DESKTOP = (
-    "MinniCode Desktop needs you to sign in. Run `minnicode login` in a terminal once, then open "
-    "this folder again here."
-)
+NEEDED = "You are not signed in to MinniCode. Run `minnicode login` in a terminal."
 EXPIRED = "Your MinniCode sign-in ended. Sign in again."
 OFFLINE_TOO_LONG = (
     "Your MinniCode sign-in is over 30 days old and minniai.com did not answer, so it could not "
@@ -66,6 +59,13 @@ class AccountError(Exception):
 
 class SignedOut(AccountError):
     """The service said this sign-in is over."""
+
+
+def needed() -> str:
+    """What is said when nobody is signed in, in the front end's own words."""
+    from minni_code import extensions
+
+    return extensions.current().says("sign in") or NEEDED
 
 
 def _source() -> bool:
@@ -92,9 +92,9 @@ def base_url() -> str:
 
 
 def required() -> bool:
-    """False for a fleet or run child (its parent signed in) and for a development checkout
+    """False for a child agent or a run (its parent signed in) and for a development checkout
     that says so."""
-    if os.environ.get("MINNI_FLEET_CHILD") or os.environ.get("MINNI_RUN_PARENT"):
+    if child_agent.is_child() or os.environ.get("MINNI_RUN_PARENT"):
         return False
     return not (os.environ.get(OFF_ENV) and _source())
 
@@ -142,7 +142,7 @@ SKIP_SETTING = "account_skipped"
 
 def skipped() -> bool:
     """The person chose to use the terminal without an account. Kept in config.json, so later
-    starts do not ask; a sign-in clears it. Desktop never reads it: see required()."""
+    starts do not ask; a sign-in clears it. An app never reads it: see required()."""
     from minni_code.core import config
 
     return config._read_json(config.USER_CONFIG_PATH).get(SKIP_SETTING) is True
@@ -340,10 +340,10 @@ def _renewed(http=None) -> tuple:
     MinniCode had renewed in the meantime)."""
     found = saved()
     if not found:
-        raise SignedOut(NEEDED)
+        raise SignedOut(needed())
     status, data = _post("/refresh", {"refresh_token": found["refresh_token"]}, http)
     if status == 401:
-        # Another MinniCode on this computer (Desktop, a session, a terminal) may have renewed
+        # Another MinniCode on this computer (an app, a session, a terminal) may have renewed
         # in the meantime: its new sign-in is kept, never forgotten for the old token's no.
         now = saved()
         if now and now["refresh_token"] != found["refresh_token"]:
@@ -361,7 +361,7 @@ def _renewed(http=None) -> tuple:
         except AccountError:
             pass  # it ends by itself in 30 days
         if now is None:
-            raise SignedOut(NEEDED)
+            raise SignedOut(needed())
         return now, ""
     return _keep(data), str(data.get("access_token") or "")
 
@@ -386,7 +386,7 @@ def check(http=None, now: Optional[float] = None) -> str:
     could not be renewed."""
     found = saved()
     if not found:
-        raise SignedOut(NEEDED)
+        raise SignedOut(needed())
     age = (time.time() if now is None else now) - float(found.get("renewed_at") or 0)
     # A renewal time in the future (a clock set back, an edited file) is due now: otherwise the
     # age would stay negative and the sign-in would never be renewed.
@@ -409,7 +409,7 @@ def status(http=None) -> dict:
     try:
         return {"required": True, "signed_in": True, "email": check(http), "note": None}
     except SignedOut as e:
-        note = None if str(e) == NEEDED else str(e)
+        note = None if str(e) == needed() else str(e)
         return {"required": True, "signed_in": False, "email": None, "note": note}
     except AccountError as e:
         return {"required": True, "signed_in": False, "email": None, "note": str(e)}
@@ -879,162 +879,6 @@ def ask(
     return ""
 
 
-def _hidden(ask_text, title: str, intro: str) -> Optional[str]:
-    """A password box, hidden by every driver that can hide what is typed."""
-    from minni_code.cli.settings import takes_secret
-
-    if takes_secret(ask_text):
-        return ask_text(title, intro, "", secret=True)
-    return ask_text(title, intro, "")
-
-
-AGAIN = "again"
-
-
-def _code_box(ask_text) -> Optional[str]:
-    """The code box in the app, with a Send the code again button where the driver has one."""
-    import inspect
-
-    title, text = "Code", "The 8-digit code from the email."
-    try:
-        has_button = "button" in inspect.signature(ask_text).parameters
-    except (TypeError, ValueError):
-        has_button = False
-    if has_button:
-        return ask_text(title, text, "", button=(AGAIN, "Send the code again"))
-    return ask_text(title, text, "")
-
-
-def _with_code_in_app(ask_text, say, address: str, http, flow: CodeFlow) -> Optional[str]:
-    """The code screen in the app, for Forgot password and Create an account. Returns the
-    account's email, "" when a dialog was closed, None for the choices again."""
-    try:
-        say(flow.start(address, http))
-    except AccountError as e:
-        say(str(e))
-        return None
-    password, tries, asked = "", 0, 0
-    while tries < MAX_TRIES and asked < 4 * MAX_TRIES:
-        asked += 1
-        code = _code_box(ask_text)
-        if not code:
-            return ""
-        try:
-            if code == AGAIN:
-                say(flow.start(address, http))
-                continue
-            tries += 1
-            if not password:
-                typed = _hidden(
-                    ask_text, "Password", f"New password, at least {MIN_PASSWORD} characters."
-                )
-                if not typed:
-                    return ""
-                if len(typed) < MIN_PASSWORD:
-                    say(f"The password needs at least {MIN_PASSWORD} characters.")
-                    continue
-                if _hidden(ask_text, "Password again", "Type it once more.") != typed:
-                    say("The two passwords are not the same.")
-                    continue
-                password = typed
-            who = flow.finish(address, code, password, http)
-        except EmailTaken as e:
-            say(str(e))
-            return None
-        except CodeError as e:
-            say(str(e))
-            continue
-        except AccountError as e:
-            say(str(e))
-            password = ""
-            continue
-        say(flow.done)
-        return who
-    return None
-
-
-def _ways_in_app(choose, http) -> Optional[dict]:
-    """methods() for the app: no answer says so and offers Try again; None for Not now."""
-    while True:
-        try:
-            return methods(http)
-        except AccountError as e:
-            rows = [("retry", "Try again"), ("quit", "Not now")]
-            if choose("Sign-in did not load", str(e), rows, "retry") != "retry":
-                return None
-
-
-def ask_in_app(choose, ask_text, say, http=None, open_browser=None, stop=None) -> str:
-    """The same questions in MinniCode Desktop, through the app's own dialogs (`choose`,
-    `ask_text` from the control agent; a password is a hidden input, `_hidden`). `say`
-    shows one line. Returns the email, or "" when the person closed a dialog; raises
-    AccountError after five tries that did not work. `stop` is an
-    event the app sets to end the wait for Google (its Cancel button); the choices come back."""
-    address = ""
-    on = _ways_in_app(choose, http)
-    if on is None:
-        return ""
-    google = on["google"]
-    ways = [
-        ("in", "Sign in with email"),
-        ("up", "Create an account with email"),
-        ("forgot", "Forgot password"),
-        ("quit", "Not now"),
-    ]
-    if not on["signup"]:
-        ways.remove(("up", "Create an account with email"))
-    if not on["password"]:
-        ways = [("quit", "Not now")]
-        if not google:
-            raise AccountError(NO_WAY_IN)
-    if google:
-        ways.insert(0, ("google", "Continue with Google"))
-    for _ in range(MAX_TRIES):
-        choice = choose(
-            "Choose how to sign in",
-            "MinniCode needs an account. "
-            + ("A password goes only to minniai.com." if on["password"] else GOOGLE_PASSWORD_NOTE),
-            ways,
-            "google" if google else "in",
-        )
-        if choice == "google" and google:
-            if stop is not None:
-                stop.clear()  # a Cancel from an earlier wait is not one for this wait
-            try:
-                return sign_in_with_google(
-                    say, http, open_browser, stop=stop.is_set if stop is not None else None
-                )
-            except AccountError as e:
-                say(str(e))
-                continue
-        if not on["password"] or (
-            choice not in ("in", "forgot") and not (choice == "up" and on["signup"])
-        ):
-            return ""
-        # After a wrong password the email is already in the box.
-        address = ask_text("Email", "The email of your MinniCode account.", address)
-        if not address:
-            return ""
-        if not _is_email(address):
-            say(NOT_AN_EMAIL)
-            address = ""
-            continue
-        if choice in ("up", "forgot"):
-            who = _with_code_in_app(ask_text, say, address, http, _code_flow(choice))
-            if who is None:
-                continue
-            return who
-        password = _hidden(ask_text, "Password", "")
-        if not password:
-            return ""
-        try:
-            return sign_in(address, password, http)
-        except AccountError as e:
-            say(str(e))
-    # Said on the sign-in page once the dialog closes, not only in the dialog.
-    raise AccountError(TOO_MANY_TRIES)
-
-
 SIGN_IN_FIRST = (
     "MinniCode has no model key and no minniai.com sign-in. Run `minnicode` once to add your own "
     "key, or `minnicode login` for MinniCode Pro, then run this again."
@@ -1058,8 +902,8 @@ def require(
     who chose "Continue without an account" is never asked again, and a one-shot or piped run
     on the person's own key (`own_key`) goes on signed out. A signed-out interactive start shows
     the sign-in screen with that row; a one-shot or piped run with no key either exits 2 with
-    the steps, since it must never wait on a question. Nothing to do for a fleet or run child,
-    or a development checkout with OFF_ENV. Desktop never calls this: it keeps required()."""
+    the steps, since it must never wait on a question. Nothing to do for a child agent or a run,
+    or a development checkout with OFF_ENV. An app never calls this: it keeps required()."""
     import sys
 
     if not required():
@@ -1068,7 +912,7 @@ def require(
     try:
         return check(http)
     except SignedOut as e:
-        note = "" if str(e) == NEEDED else str(e)
+        note = "" if str(e) == needed() else str(e)
     except AccountError as e:
         note = str(e)
     if skipped():

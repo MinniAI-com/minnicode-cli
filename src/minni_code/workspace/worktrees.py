@@ -13,15 +13,16 @@ import re
 from pathlib import Path
 from typing import Optional
 
+from minni_code import extensions
+from minni_code.core import child_agent
 from minni_code.memory.project import WORKTREES_EXCLUDE, update_exclude
 from minni_code.tools.git import _refuse_hostile_config, _run_git
 
 WORKTREES = ".minnicode/worktrees"
 BRANCH_PREFIX = "task/"
 _NAME = re.compile(r"[^a-z0-9]+")
-# A fleet agent's folder (fleet-<id>...) or a /spawn run's (r_<id>) under WORKTREES: the same
-# test as engine/sessions._AGENT_FOLDER (a lower layer cannot import it; a test keeps them equal).
-AGENT_FOLDER = re.compile(r"fleet-|r_[a-z0-9]{8}$")
+# A /spawn run's folder (r_<id>) under WORKTREES.
+AGENT_FOLDER = re.compile(r"r_[a-z0-9]{8}$")
 
 
 class WorktreeError(Exception):
@@ -72,10 +73,10 @@ def create(root: str, name: str) -> tuple[str, str]:
 
 def main_checkout(root) -> Optional[str]:
     """The main checkout when `root` is a "New task on a branch" worktree MinniCode made
-    (<top>/.minnicode/worktrees/<name>), else None. A fleet agent's or a /spawn run's folder
-    (AGENT_FOLDER) is not a branch task. Judged on the real path's shape only,
+    (<top>/.minnicode/worktrees/<name>), else None. A child agent's folder or a /spawn
+    run's (AGENT_FOLDER) is not a branch task. Judged on the real path's shape only,
     with no git run: safety asks it on every tool call."""
-    if not root:
+    if not root or child_agent.is_child():
         return None
     try:
         real = os.path.realpath(str(root))
@@ -91,6 +92,7 @@ def main_checkout(root) -> Optional[str]:
         or os.path.normcase(os.path.basename(parent)) != "worktrees"
         or os.path.normcase(os.path.basename(dot)) != ".minnicode"
         or AGENT_FOLDER.match(name.lower())
+        or extensions.current().agent_folder(name.lower())
     ):
         return None
     return top

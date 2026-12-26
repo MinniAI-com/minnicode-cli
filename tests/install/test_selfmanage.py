@@ -528,8 +528,8 @@ def _routes(seen=None, tags=None, missing=()):
 
 
 @pytest.fixture
-def at_0_9(monkeypatch):
-    monkeypatch.setattr(selfmanage, "__version__", "0.9.0")
+def at_0_26(monkeypatch):
+    monkeypatch.setattr(selfmanage, "__version__", "0.26.0")
     monkeypatch.setattr(selfmanage.sys, "platform", "linux")
 
 
@@ -544,53 +544,85 @@ def test_install_line_pins_a_version_on_both_platforms():
     assert selfmanage.install_line(False) == selfmanage.POSIX_INSTALL_LINE
 
 
-def test_a_rollback_runs_the_pinned_installer_and_says_how_to_return(at_0_9):
+def test_a_rollback_runs_the_pinned_installer_and_says_how_to_return(at_0_26):
     run, out, seen = Runs(), [], []
     code = selfmanage.update(
-        kind="uv", http=_routes(seen), run=run, out=out.append, version="0.8.4"
+        kind="uv", http=_routes(seen), run=run, out=out.append, version="0.24.0"
     )
     assert code == 0
-    assert run.cmds == [["sh", "-c", selfmanage.install_line(False, "0.8.4")]]
-    assert str(seen[0].url) == "https://minniai.com/install/minnicode/v/0.8.4/version"
-    rolled = "Rolling MinniCode back from dev (0.9.0) to minnicode-v0.8.4"
+    assert run.cmds == [["sh", "-c", selfmanage.install_line(False, "0.24.0")]]
+    assert str(seen[0].url) == "https://minniai.com/install/minnicode/v/0.24.0/version"
+    rolled = "Rolling MinniCode back from dev (0.26.0) to minnicode-v0.24.0"
     assert any(rolled in line for line in out)
     assert any("minnicode update" in line for line in out)
 
 
-def _case_test_a_version_that_is_not_digits_and_dots_never_runs_anything(at_0_9, bad):
+def _case_test_a_version_that_is_not_digits_and_dots_never_runs_anything(at_0_26, bad):
     run, out, seen = Runs(), [], []
     code = selfmanage.update(kind="uv", http=_routes(seen), run=run, out=out.append, version=bad)
     assert code == 1 and run.cmds == [] and seen == []
     assert "is not a version" in out[0]
 
 
-def test_a_version_that_is_not_digits_and_dots_never_runs_anything(at_0_9):
+def test_a_version_that_is_not_digits_and_dots_never_runs_anything(at_0_26):
     each_case(
         _case_test_a_version_that_is_not_digits_and_dots_never_runs_anything,
         "bad",
         ["latest", "0.7", "0.7.0; rm -rf ~", "1.2.3.4", ""],
-        at_0_9=at_0_9,
+        at_0_26=at_0_26,
     )
 
 
-def _case_test_a_release_before_0_8_4_is_refused_before_any_download(at_0_9, old):
-    # Each of them updates through a PowerShell line Microsoft Defender blocks.
+def _refused_before_any_download(at_0_26, old):
+    # Each of them can run a program named in a project's git settings (GHSA-6qq3-6j9q-256p).
     run, out, seen = Runs(), [], []
     code = selfmanage.update(kind="uv", http=_routes(seen), run=run, out=out.append, version=old)
     assert code == 1 and run.cmds == [] and seen == []
-    assert "no longer offered" in out[0] and "0.8.4" in out[0] and "Defender" in out[0]
+    assert out[0].startswith(f"MinniCode {old} is no longer offered") and "git settings" in out[0]
+    assert "The oldest you can install is 0.24.0." in out[0]
+    assert out[1] == "For the newest, run: minnicode update"
 
 
-def test_a_release_before_0_8_4_is_refused_before_any_download(at_0_9):
+def test_a_release_before_the_oldest_offered_is_refused_before_any_download(at_0_26):
     each_case(
-        _case_test_a_release_before_0_8_4_is_refused_before_any_download,
+        _refused_before_any_download,
         "old",
-        ["0.8.3", "0.8.0", "0.7.0", "0.5.0"],
-        at_0_9=at_0_9,
+        ["0.23.0", "0.22.0", "0.8.4", "0.5.0"],
+        at_0_26=at_0_26,
     )
 
 
-def test_an_unknown_release_points_at_the_list(at_0_9):
+def _gone(body):
+    return httpx.Client(transport=httpx.MockTransport(lambda _r: httpx.Response(410, **body)))
+
+
+def _the_sites_own_answer(at_0_26, body, said):
+    run, out = Runs(), []
+    code = selfmanage.update(kind="uv", http=_gone(body), run=run, out=out.append, version="0.25.0")
+    assert code == 1 and run.cmds == []
+    assert out == [said, "For the newest, run: minnicode update"]
+
+
+def test_a_release_the_site_stops_offering_later_shows_the_sites_own_sentence(at_0_26):
+    """So a later change of the oldest release needs no new MinniCode, and nobody reads "410"."""
+    site = "MinniCode 0.25.0 is no longer offered; the oldest is 0.26.0."
+    ours = "MinniCode 0.25.0 is no longer offered."
+    each_case(
+        _the_sites_own_answer,
+        "body, said",
+        [
+            ({"json": {"detail": site}}, site),
+            ({"json": {"detail": f"\x1b[31m{site}\n"}}, f"[31m{site}"),  # no colour, no new line
+            ({"json": {"detail": "x" * 999}}, "x" * 300),
+            ({"json": {"detail": ["odd"]}}, ours),
+            ({"json": ["odd"]}, ours),
+            ({"text": "<html>gone</html>"}, ours),
+        ],
+        at_0_26=at_0_26,
+    )
+
+
+def test_an_unknown_release_points_at_the_list(at_0_26):
     run, out = Runs(), []
     code = selfmanage.update(
         kind="uv", http=_routes(missing={"9.9.9"}), run=run, out=out.append, version="9.9.9"
@@ -599,29 +631,29 @@ def test_an_unknown_release_points_at_the_list(at_0_9):
     assert any("minnicode update --list" in line for line in out)
 
 
-def test_the_installed_version_is_not_reinstalled_unless_forced(at_0_9):
+def test_the_installed_version_is_not_reinstalled_unless_forced(at_0_26):
     run, out = Runs(), []
     assert (
-        selfmanage.update(kind="uv", http=_routes(), run=run, out=out.append, version="0.9.0") == 0
+        selfmanage.update(kind="uv", http=_routes(), run=run, out=out.append, version="0.26.0") == 0
     )
     assert run.cmds == [] and "already installed" in out[0]
-    selfmanage.update(kind="uv", http=_routes(), run=run, out=print, version="0.9.0", force=True)
-    assert run.cmds == [["sh", "-c", selfmanage.install_line(False, "0.9.0")]]
+    selfmanage.update(kind="uv", http=_routes(), run=run, out=print, version="0.26.0", force=True)
+    assert run.cmds == [["sh", "-c", selfmanage.install_line(False, "0.26.0")]]
 
 
-def test_a_newer_pinned_version_is_an_update(at_0_9):
+def test_a_newer_pinned_version_is_an_update(at_0_26):
     out = []
-    selfmanage.update(kind="uv", http=_routes(), run=Runs(), out=out.append, version="0.10.0")
-    assert any("Updating MinniCode dev (0.9.0) to minnicode-v0.10.0" in line for line in out)
+    selfmanage.update(kind="uv", http=_routes(), run=Runs(), out=out.append, version="0.27.0")
+    assert any("Updating MinniCode dev (0.26.0) to minnicode-v0.27.0" in line for line in out)
 
 
-def test_list_marks_the_installed_and_the_unrunnable_releases(at_0_9):
+def test_list_marks_the_installed_and_the_unrunnable_releases(at_0_26):
     out = []
-    tags = ["minnicode-v0.10.0", "minnicode-v0.9.0", "minnicode-v0.8.4", "minnicode-v0.8.3", "junk"]
+    tags = [f"minnicode-v{v}" for v in ("0.27.0", "0.26.0", "0.24.0", "0.23.0")] + ["junk"]
     assert selfmanage.list_releases(_routes(tags=tags), out=out.append) == 0
-    assert "  0.9.0  (installed)" in out
-    assert "  0.8.4" in out
-    assert any(line.startswith("  0.8.3  (no longer offered") for line in out)
+    assert "  0.26.0  (installed)" in out
+    assert "  0.24.0" in out
+    assert "  0.23.0  (no longer offered)" in out
     assert not any("junk" in line for line in out)
 
 
@@ -629,10 +661,10 @@ def test_main_dispatches_version_and_list(monkeypatch):
     calls = []
     monkeypatch.setattr(selfmanage, "update", lambda **kw: calls.append(("update", kw)) or 0)
     monkeypatch.setattr(selfmanage, "list_releases", lambda: calls.append(("list", {})) or 0)
-    selfmanage.main(["update", "--version", "0.8.4"])
+    selfmanage.main(["update", "--version", "0.24.0"])
     selfmanage.main(["update", "--list"])
     assert calls == [
-        ("update", {"check_only": False, "force": False, "version": "0.8.4"}),
+        ("update", {"check_only": False, "force": False, "version": "0.24.0"}),
         ("list", {}),
     ]
     with pytest.raises(SystemExit):
@@ -766,11 +798,11 @@ def test_an_exe_update_downloads_checks_swaps_and_never_starts_powershell(tmp_pa
 
 
 def test_a_pinned_exe_update_downloads_exactly_that_release(tmp_path, monkeypatch):
-    monkeypatch.setattr(selfmanage, "__version__", "0.9.0")
+    monkeypatch.setattr(selfmanage, "__version__", "0.26.0")
     exe, service = _installed(tmp_path), Service()
-    code, _ = _exe_update(exe, service, lambda p: "0.8.4", version="0.8.4")
+    code, _ = _exe_update(exe, service, lambda p: "0.24.0", version="0.24.0")
     assert code == 0 and exe.read_bytes() == NEW_EXE
-    assert all("/v/0.8.4/" in p for p in service.seen)
+    assert all("/v/0.24.0/" in p for p in service.seen)
 
 
 def test_a_checksum_mismatch_changes_nothing(tmp_path):
@@ -1059,14 +1091,12 @@ def test_a_successful_update_updates_the_setup_entry(tmp_path, monkeypatch):
     assert code == 0 and seen == [NEWER]
 
 
-def test_uninstalling_a_one_line_install_removes_the_app_folders(tmp_path, monkeypatch):
+def test_uninstall_leaves_another_programs_folder_alone(tmp_path, monkeypatch):
+    """Only the program itself knows what is in it (extensions.AppBeside)."""
     exe = tmp_path / "MinniCode.exe"
     exe.write_text("exe")
-    for name in ("Desktop", "Desktop.old", "Desktop.new"):
-        (tmp_path / name / "resources").mkdir(parents=True)
-        (tmp_path / name / "resources" / "app.asar").write_text("x")
+    (tmp_path / "app").mkdir()
     monkeypatch.setattr(selfmanage, "_remove_from_user_path", lambda folder: False)
     monkeypatch.setattr(selfmanage, "_spawn_exe_cleanup", lambda path: None)
-    lines = []
-    assert selfmanage._uninstall_exe(exe, lines.append) == 0
-    assert not any((tmp_path / name).exists() for name in ("Desktop", "Desktop.old", "Desktop.new"))
+    assert selfmanage._uninstall_exe(exe, lambda line: None) == 0
+    assert (tmp_path / "app").is_dir()

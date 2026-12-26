@@ -10,9 +10,10 @@ rules a child agent is held to are the engine's. Three answers here can let a ca
 question: `decide`, only for a child agent, inside the plan its developer approved, and `run_tool`
 and `mcp_call`, only for the extension's own tools and its own server.
 
-Two parts are plugged in on their own, since either front end may have them: a `KeySource`
-(`plug_in_keys`), which brings model keys the person did not set up, and a `RunTracker`
-(`plug_in_tracker`), which is told what a session does. With none plugged in there are none."""
+Three parts are plugged in on their own, since either front end may have them: a `KeySource`
+(`plug_in_keys`), which brings model keys the person did not set up, a `RunTracker`
+(`plug_in_tracker`), which is told what a session does, and an `AppBeside` (`plug_in_app`), a
+program installed beside the exe. With none plugged in there are none."""
 
 from __future__ import annotations
 
@@ -37,14 +38,23 @@ class SettingRow:
     check: Optional[Callable[[str], tuple[str, str]]] = None
 
 
+@dataclass(frozen=True)
+class OwnSetting:
+    """One of the extension's own settings, kept in the person's config.json alone."""
+
+    shape: Any = None  # the type it takes, or a tuple of the values; None: taken as given
+    loosens: bool = False  # it lets more run, so changing it by asking needs the person's yes
+
+
 class Extension:
     """The terminal's own answers. A plugged-in program overrides what it adds."""
 
     # -- the turn loop (engine/agent.py, safety/, memory/loader.py, mcp/) ----------------------
 
-    def desktop_host(self) -> bool:
-        """The app with its own browser, file editor and panels started this engine."""
-        return False
+    def own_browser(self) -> str:
+        """Why `chrome` (tools/chrome.py) is refused here: the app has a browser of its own. ''
+        when it has none."""
+        return ""
 
     def hidden_tools(self) -> frozenset:
         """The engine's own tools this session does without (the front end has something better,
@@ -110,9 +120,31 @@ class Extension:
 
     # -- the helper, reports and saved agents (tools/, help/, support/, custom/) ---------------
 
+    def says(self, what: str) -> str:
+        """Its own words where the engine's are about the terminal (a command to type, a screen
+        it does not have), or '' for the engine's. `what` is named where the words are."""
+        return ""
+
+    def own_settings(self) -> dict:
+        """{name: OwnSetting} of its own settings in the person's config.json. The engine keeps
+        them as it keeps its own (config.user_only): no project's file sets one."""
+        return {}
+
+    def knowledge_words(self, name: str) -> tuple:
+        """Words of a message that also deliver the on-demand memory file `name`."""
+        return ()
+
+    def outside_tools(self) -> frozenset:
+        """Its own tools whose answer is another agent's words (engine/capture_fields.py)."""
+        return frozenset()
+
     def front_end(self) -> str:
         """What this front end is called in the helper's words."""
         return "the terminal"
+
+    def report_front_end(self) -> str:
+        """What a report to Minni names this front end (one lowercase word), or ''."""
+        return ""
 
     def help_parts(self) -> tuple:
         """More of the help the chat searches (the shape of _generated/help_index.SECTIONS)."""
@@ -162,6 +194,20 @@ class Extension:
         return []
 
     # -- the terminal and sessions (cli/, engine/sessions.py, tools/git.py) --------------------
+
+    def agent_folder(self, name: str) -> bool:
+        """A worktree of this name, in lower case, under .minnicode/worktrees is one of its agents',
+        never the person's own branch task."""
+        return False
+
+    def run_kind(self) -> str:
+        """Its own word for how a child agent runs (engine/capture_fields.run_kind), kept in the
+        saved session, or ""."""
+        return ""
+
+    def command_answer(self, command: str) -> str:
+        """What to say to a slash command the engine does not have ("/x"), or ""."""
+        return ""
 
     def notes(self, state) -> list:
         """Lines to show before the next prompt."""
@@ -307,6 +353,31 @@ class RunTracker:
         return False
 
 
+class AppBeside:
+    """A program installed in the folder of MinniCode's exe, which it runs as its engine. `minnicode
+    update` brings it to the exe's version and `minnicode uninstall` removes it. With none
+    plugged in, a folder found there is left alone (install/winuv.exe_install_moves)."""
+
+    def update(self, http, exe, out, version: str, mode: str) -> None:
+        """The exe is now `version`: "swap" the program in at once, "stage" it for the program to
+        restart into, or "skip" it."""
+
+    def remove(self, folder, out) -> None:
+        """Delete it from the exe's `folder`: the person uninstalls MinniCode."""
+
+    def events(self, home, days: int, now: float) -> list:
+        """The errors in its own logs, in the event log's shape, for `minnicode diagnose`."""
+        return []
+
+    def log_lines(self, home) -> list:
+        """What `minnicode report` shows of its logs, a heading first. [] shows nothing."""
+        return []
+
+    def support_entries(self) -> tuple:
+        """Its known messages, when no extension brings them (Extension.support_entries)."""
+        return ()
+
+
 _NONE = Extension()
 _current: Extension = _NONE
 
@@ -361,7 +432,25 @@ def tracker() -> RunTracker:
     return _tracker
 
 
+_NO_APP = AppBeside()
+_app: AppBeside = _NO_APP
+
+
+def plug_in_app(app: AppBeside) -> None:
+    """As `plug_in`, for a program installed beside the exe."""
+    global _app
+    if not isinstance(app, AppBeside):
+        raise TypeError("a program beside the exe must be an extensions.AppBeside")
+    if _app is not _NO_APP:
+        raise RuntimeError("a program beside the exe is already plugged in")
+    _app = app
+
+
+def app_beside() -> AppBeside:
+    return _app
+
+
 def unplug() -> None:
     """Tests."""
-    global _current, _keys, _tracker
-    _current, _keys, _tracker = _NONE, _NO_KEYS, _NO_TRACKER
+    global _current, _keys, _tracker, _app
+    _current, _keys, _tracker, _app = _NONE, _NO_KEYS, _NO_TRACKER, _NO_APP

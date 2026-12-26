@@ -78,7 +78,7 @@ def default_model(provider: Optional[str]) -> str:
     from minni_code.llm.plan import OPENROUTER_CHAIN, nvidia_default
 
     if provider == "claude":
-        # Claude's own alias, never an OpenRouter id: Desktop's model button read
+        # Claude's own alias, never an OpenRouter id: an app's model button read
         # "claude · nvidia/nemotron...:free" after "default" otherwise.
         from minni_code.llm.claudecli import DEFAULT_MODEL
 

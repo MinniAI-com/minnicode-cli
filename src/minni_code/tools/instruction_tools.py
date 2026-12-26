@@ -1,6 +1,6 @@
 """save_instruction: the model files a standing instruction the user asked for (customization
 step 2, custom/instructions.py). It always asks, auto mode included (safety.auto_mode_asks), and
-is never a fleet child's (safety/child_rules.REFUSED_TOOLS)."""
+is never a child agent's (safety/child_rules.REFUSED_TOOLS)."""
 
 from minni_code.tools.fs import ToolError
 
@@ -33,7 +33,7 @@ def _checks(never_run="", never_edit="", require="", require_tests=False) -> tup
         ("require_command", require),
     )
     found = tuple((kind, str(value).strip()) for kind, value in pairs if str(value or "").strip())
-    # Only Make this a rule's Suggest a rule passes it (in Desktop); /instructions add
+    # Only Make this a rule's Suggest a rule passes it (in an app); /instructions add
     # has --require-tests.
     return found + ((("require_tests", "run_tests"),) if require_tests is True else ())
 

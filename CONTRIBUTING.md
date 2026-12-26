@@ -71,7 +71,7 @@ layers and fails on a new import that reaches up.
 |---|---|
 | `repo/` | checks of the repository itself: its layout, its layers, and that generated files are fresh |
 | `integration/` | the installed package, tested from the outside (`tests/integration/README.md`) |
-| `scenarios/` | whole conversations with a stand-in model, one JSON file each |
+| `scenarios/` | a stand-in model server for tests that run the program itself |
 | `fixtures/` | files and small servers the tests use |
 
 `tests/cases.py`, `waits.py`, `gateways.py` and `fake_keys.py` are helpers the tests import.

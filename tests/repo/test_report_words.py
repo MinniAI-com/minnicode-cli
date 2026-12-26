@@ -31,7 +31,7 @@ def test_the_terminals_list_is_its_own_code_and_runbook():
 
 
 def test_it_holds_minnicodes_words_and_its_runbook_headings():
-    for word in ("minnicode", "minnicode's", "refused", "fleet", "settings", "update", "send"):
+    for word in ("minnicode", "minnicode's", "refused", "terminal", "settings", "update", "send"):
         assert word in WORDS, word
     assert "remembered" in WORDS  # from a SUPPORT.md heading
 

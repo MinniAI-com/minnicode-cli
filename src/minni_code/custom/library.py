@@ -29,7 +29,7 @@ UNSAVABLE = (
     "you pasted"
 )
 # Archived items (the Agents tab's right-click menu): a folder inside the
-# user's own, so no list, picker or fleet reads them, and Restore puts the file back unchanged.
+# user's own, so no list or picker reads them, and Restore puts the file back unchanged.
 ARCHIVE_FOLDER = "archived"
 
 
@@ -70,8 +70,8 @@ def text_problems(raw: dict, key: str, cap: int, where: str, needed: bool = True
 
 
 def name_taken(called: str, name: str, fix: str = "") -> str:
-    """One sentence for a name already in use, for playbooks, agents and steps alike, saying
-    why it was refused. Desktop's Agents and Steps tabs say the same before Save
+    """One sentence for a name already in use, for every kind of file in the library, saying
+    why it was refused. An app's Agents and Steps tabs say the same before Save
     (libraryDraft.takenText)."""
     fix = fix or f"Pick another name, or open {name} to change it."
     return f"You already have {called} named {name}, and names must be unique. {fix}"
@@ -285,7 +285,7 @@ class Kind:
 
     def remove(self, name: str, used_by: list[str]) -> None:
         """Delete the user's item. Refused for a built-in, a missing one, and one that another
-        item names (`used_by`, each "step load" or "playbook etl"): no broken links."""
+        item names (`used_by`, each "step load"): no broken links."""
         found = self.name_problems(name)
         if found:
             raise LibraryError(found)

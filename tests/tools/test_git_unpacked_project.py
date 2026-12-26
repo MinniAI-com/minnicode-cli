@@ -334,6 +334,7 @@ STARTS_GIT = {
     ("tools/git.py", "clone_safely"),
     ("tools/git.py", "_stays_local"),
     ("tools/git.py", "_start_git"),
+    ("tools/old_git.py", "version"),
     ("workspace/__init__.py", "_git_init"),
     ("workspace/__init__.py", "_first_commit"),
     ("safety/child_rules.py", "_safe_gitconfig"),

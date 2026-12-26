@@ -25,7 +25,7 @@ BAD = (
     '{"path": "a.py", "old_text": "t = ""}}</tool_call>'
 )
 GOOD = '<tool_call>{"name": "run_shell", "arguments": {"command": "ls"}}</tool_call>'
-ANSWER = "Saved at ~/Desktop/App/app.py. Run it with python3 app.py in that folder. " * 2
+ANSWER = "Saved at ~/Documents/App/app.py. Run it with python3 app.py in that folder. " * 2
 USER = [{"role": "user", "content": "go"}]
 
 

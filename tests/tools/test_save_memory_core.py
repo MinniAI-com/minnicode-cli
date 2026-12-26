@@ -1,6 +1,6 @@
 """save_memory is always declared: as a one-line entry in load_tools a -p run on Nemotron saved
 in only 3 of 12 session-1 runs of the memory bench. Its
-description asks for what the next session needs. Who may save is unchanged: a fleet child's
+description asks for what the next session needs. Who may save is unchanged: a child agent's
 agent without the edit group, a role, tools_off and delegate_task's helper still go without it."""
 
 from types import SimpleNamespace
@@ -11,6 +11,7 @@ from minni_code.engine import agent, subagent
 from minni_code.safety import child_rules as rules
 from minni_code.tools import shell
 from minni_code.tools.schemas import CORE_TOOLS, TOOL_SCHEMAS, catalogue
+from tests import child_env
 from tests.cases import each_case
 
 
@@ -66,14 +67,13 @@ def test_delegate_tasks_helper_still_has_no_save_memory():
 
 
 def _case_child(groups, expected, tmp_path, monkeypatch):
-    monkeypatch.setenv(rules.ENV, "f1")
-    monkeypatch.delenv("MINNI_FLEET_ROOM", raising=False)
-    monkeypatch.setenv(agents.TOOLS_ENV, groups)
+    monkeypatch.setenv(child_env.CHILD, "f1")
+    monkeypatch.setenv(child_env.TOOLS, groups)
     listed = str(agent.session_tool_schemas(_cfg(tmp_path)))
     assert ("save_memory" in listed) is expected, groups
 
 
-def test_a_fleet_child_gets_it_only_with_the_edit_group(tmp_path, monkeypatch):
+def test_a_child_agent_gets_it_only_with_the_edit_group(tmp_path, monkeypatch):
     # A child could call it by name before (it is in the edit group, not refused); now it is
     # declared to the same children, and still to none whose agent leaves edit out.
     assert "save_memory" not in rules.REFUSED_TOOLS

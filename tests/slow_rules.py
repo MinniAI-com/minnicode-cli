@@ -37,19 +37,18 @@ UI_FILES = frozenset(
 
 # Files whose tests always run: the shell jail, keys and credentials, reports, approval and
 # auto mode, the file tools' refusals, secrets, the network guard, sign-in and self-update.
-SAFETY = re.compile(
+_SAFETY = (
     r"shell|credential|key|report|approval|safety|security|secret|ssrf|auto_mode|startup_files"
     r"|winacl|winpath|test_fs|root_|account|notes_trust|unsaved|admin_mode|mcp_add|github_token"
-    r"|remove_things|saved_rules|fleet_rules|fleet_child_env|fleet_state_writes"
-    r"|fleet_outside_saves|safe_room_gate|jail|winuv|selfmanage|company_key|direct_calls"
-    r"|claude_provider|web_"
+    r"|remove_things|saved_rules|child_rules|child_env|record_writes|child_outside_saves"
+    r"|jail|winuv|selfmanage|direct_calls|claude_provider|web_"
 )
+SAFETY = re.compile(_SAFETY)
 
 
 def is_ui(nodeid):
-    """A file split in two keeps its name plus `_desktop` for Desktop's half."""
     name = nodeid.split("::")[0].rsplit("/", 1)[-1]
-    return name in UI_FILES or name.replace("_desktop.py", ".py") in UI_FILES
+    return name in UI_FILES
 
 
 def is_safety(nodeid):

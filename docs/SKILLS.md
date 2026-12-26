@@ -1,6 +1,6 @@
 # Writing skills
 
-A skill is a playbook you write once and MinniCode hands to the model only when it is needed:
+A skill is a set of instructions you write once and MinniCode hands to the model only when it is needed:
 your release steps, a review checklist, how to add an endpoint in this project. It is a plain
 Markdown file. This guide covers writing one, getting it to load when you want, and fixing one
 that does not.

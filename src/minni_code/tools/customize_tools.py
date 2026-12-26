@@ -119,7 +119,7 @@ def _setting(cfg, name: str, value, scope: str, action: str) -> str:
         _set_key(cfg, path, key, table, f"{key} for this folder")
     else:
         _set_key(cfg, path, key, new, f"setting {key}")
-    if key in changes.SAFETY_KEYS:
+    if changes.loosens(key):
         changes.mark_narrowing()  # undoing a safety setting's change asks, whichever way it went
     if hasattr(cfg, key) and key not in _PER_FOLDER and new is not None:
         try:

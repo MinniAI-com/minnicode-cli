@@ -410,7 +410,7 @@ def _home() -> Path:
 
 
 def log_path(name: str) -> Path:
-    """A fleet child's server logs apart from the developer's own (session.log_suffix)."""
+    """A child agent's server logs apart from the developer's own (session.log_suffix)."""
     from minni_code.mcp import session
 
     return _home() / "logs" / f"mcp-{name}{session.log_suffix()}.log"
@@ -481,7 +481,7 @@ def user_specs(path: Optional[Path] = None) -> list:
 
 
 def tool_digest(tool: dict) -> str:
-    """What a pipeline pins of a tool it may run with nobody watching: its description and input
+    """What a plan pins of a tool it may run with nobody watching: its description and input
     schema, the pair _note_changes compares."""
     shape = {"description": tool.get("description"), "inputSchema": tool.get("inputSchema")}
     text = json.dumps(shape, sort_keys=True, ensure_ascii=False)
@@ -728,15 +728,15 @@ class Registry:
         specs, self.notes = load_specs(root, user_path)
         builtin = extensions.current().mcp_server()
         if builtin is not None:
-            # Desktop's browser takes its name: a configured server called browser waits.
+            # An app's browser takes its name: a configured server called browser waits.
             if any(s.name == builtin.name for s in specs):
                 self.notes.append(
-                    f"MCP server {builtin.name} skipped: Desktop's browser has that name"
+                    f"MCP server {builtin.name} skipped: the app's own server has that name"
                 )
             specs = [builtin, *(s for s in specs if s.name != builtin.name)]
         self._servers = {s.name: Server(s, root) for s in specs}
         # Servers the user allowed to start this session; a restart is not asked again.
-        # Desktop's browser is started by the app, not the model: it never asks.
+        # An app's browser is started by the app, not the model: it never asks.
         self.allowed: set = {builtin.name} if builtin is not None else set()
         # A session can end by a crash or `q` as well as /exit, and on Windows a child
         # outlives its parent: every way out stops the servers.

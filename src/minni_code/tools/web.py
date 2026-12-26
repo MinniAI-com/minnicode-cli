@@ -379,7 +379,8 @@ def _real_url(href: str) -> Optional[str]:
     if href.startswith("//"):
         href = "https:" + href
     parsed = urlparse(href)
-    if parsed.netloc.endswith("duckduckgo.com"):
+    host = (parsed.hostname or "").lower()
+    if host == "duckduckgo.com" or host.endswith(".duckduckgo.com"):
         if parsed.path.startswith("/y.js"):
             return None
         from urllib.parse import parse_qs

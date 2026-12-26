@@ -8,14 +8,15 @@ asks, Enter and Esc declining, in every mode. A yes writes it whole (atomic.py),
 that text for the terminal's notes gate (notes_trust), and commits nothing. An AGENTS.md that
 changed meanwhile stays: MinniCode cannot tell the person's own save from a command's, so it
 neither puts the old text back nor writes over the new one. Plain /init and
-MINNI.md are unchanged. Refused: a -p run (nobody to say yes), a fleet child, and MinniCode
-Desktop's memory stub (memory/engine_layout.py keeps that AGENTS.md)."""
+MINNI.md are unchanged. Refused: a -p run (nobody to say yes), a child agent, and MinniCode
+An app's memory stub (memory/engine_layout.py keeps that AGENTS.md)."""
 
 import difflib
 import os
 from dataclasses import dataclass
 from typing import Optional
 
+from minni_code import extensions
 from minni_code.core import tool_records
 
 HOST = "AGENTS.md"
@@ -29,10 +30,10 @@ ONE_SHOT = (
     "/init agents writes AGENTS.md only after your yes, and a -p run cannot ask. Run minnicode "
     "and type /init agents."
 )
-IN_CHILD = "A fleet's agent cannot write AGENTS.md."
+IN_CHILD = "A child agent cannot write AGENTS.md."
 STUB = (
-    "AGENTS.md here is MinniCode Desktop's memory stub, which Desktop keeps. /init writes this "
-    "project's notes to MINNI.md instead."
+    "AGENTS.md here holds this project's notes for MinniCode, written by the app that keeps them. "
+    "/init writes this project's notes to MINNI.md instead."
 )
 NOT_HERE = "MinniCode does not write AGENTS.md in this folder."
 NO_DRAFT = "No AGENTS.md was proposed, so nothing was written. Try /init agents again."
@@ -91,7 +92,7 @@ def refusal(cfg) -> Optional[str]:
         return NOT_HERE
     now = _read(os.path.join(root, HOST))
     if now is not None and now.decode("utf-8", "replace").lstrip().startswith(STUB_MARKER):
-        return STUB
+        return extensions.current().says("AGENTS.md is a memory stub") or STUB
     return None
 
 

@@ -61,7 +61,7 @@ def _save(**fields) -> bool:
 
 
 def _someone_reads() -> bool:
-    """A person at a real terminal: no pipe on either side, not a fleet or run child, not a rig."""
+    """A person at a real terminal: no pipe on either side, no child agent, no rig."""
     from minni_code.safety import child_rules
 
     if child_rules.is_child() or os.environ.get("MINNI_RUN_PARENT"):

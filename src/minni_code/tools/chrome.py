@@ -1,4 +1,4 @@
-"""The terminal's Chrome: a Minni AI branded window the terminal fully controls. Desktop has
+"""The terminal's Chrome: a Minni AI branded window the terminal fully controls. An app has
 its own browser instead.
 
 The `chrome` tool starts the user's installed Google Chrome (or Edge or Chromium when Chrome is
@@ -13,8 +13,8 @@ click (by ref, selector, visible text or position), type, keys, hover, select, s
 back, forward, reload, tabs, screenshot, page JavaScript, download and upload, close. Page
 JavaScript and an upload ask every time, in every mode (safety.chrome_always_asks).
 
-Terminal and VS Code only: Desktop has MinniBrowser, so a Desktop engine does
-not offer this tool (agent.session_tool_schemas) and refuses it here. A fleet child never gets it
+Terminal and VS Code only: an app with a browser of its own does
+not offer this tool (agent.session_tool_schemas) and refuses it here. A child agent never gets it
 (safety/child_rules.REFUSED_TOOLS). Page text reaches the model fenced as untrusted web content, and
 any chrome call counts as reading outside (safety.OUTSIDE_TOOLS), so a later memory save asks.
 Every action judges the page as it is now, every frame, before and after (_guard).
@@ -40,7 +40,7 @@ import time
 import urllib.parse
 from typing import Optional
 
-# httpx is imported where it is used, so a Desktop engine's start does not load it.
+# httpx is imported where it is used, so an app's start does not load it.
 from minni_code.tools.fs import ToolError
 
 ACTIONS = (
@@ -80,9 +80,6 @@ MAX_SCRIPT = 20000
 MAX_DOWNLOAD = 50 * 1024 * 1024
 START_WAIT_S = 15
 CALL_TIMEOUT_S = 20
-DESKTOP_REFUSED = (
-    "MinniCode Desktop has its own browser (MinniBrowser): use the browser tools instead of chrome."
-)
 NOT_FOUND = (
     "No Chrome, Edge or Chromium found on this computer. Install Google Chrome, or open the page "
     "with run_shell and its path or address."
@@ -1489,8 +1486,8 @@ def chrome(
 ) -> str:
     from minni_code import extensions
 
-    if extensions.current().desktop_host():
-        raise ToolError(DESKTOP_REFUSED)
+    if refused := extensions.current().own_browser():
+        raise ToolError(refused)
     action = str(action or "").strip().lower()
     if action not in ACTIONS:
         raise ToolError(f"chrome action must be one of {', '.join(ACTIONS)}; got {action!r}.")

@@ -6,6 +6,64 @@ date. Newest first. Versions follow `MAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
+## 0.27.0 (2026-12-26)
+
+MinniCode Pro costs $19.99 a month. 0.26.0 still showed $20 on its screens.
+
+Once MinniCode has read a web page, it now asks you before it saves a memory or changes your project's
+notes, in auto mode too. The list of your MCP servers hides more passwords, and everyday commands such as
+`ls *.json` and `rm -rf build/*` run again. Please update with `minnicode update`.
+
+### A question after a web page
+
+- Once a session has read a web page, a search or an MCP server, saving a memory and changing the project's
+  notes (`MINNI.md`) ask first, also in auto mode and after you chose `a` for edits. A page could ask for a
+  note that later sessions would read. The question starts on No, and `/clear` ends that.
+- A `minnicode -p` run cannot ask. Once it has read one of these, it does not save and says so.
+- A key or a password is refused in the project's notes, as it already was in a memory.
+
+### What MinniCode refuses, and how to go on
+
+- `ls *.json`, `cat *.yml` and `find . -name '*.json'` run again. MinniCode refused them in every project,
+  because the pattern could also mean `credentials.json`. In a plain command it now looks at the files that
+  are there, refuses only when a secrets file is among them, and says which one to leave out. Where it
+  cannot tell what a pattern stands for, as in `cat $dir/*.json`, it still refuses. So do
+  `cat credentials*.json` and `cat .env*`. On Windows nothing changes.
+- `rm -rf build/*`, `cp src/* out/` and `rm -rf .minnicode/worktrees/*` run again. MinniCode refused them in
+  every project, because the `*` could also mean the folder where another program keeps its records.
+- A command that would print a whole folder, such as `grep -rn word .`, is refused when the folder holds a
+  file that is always a secret, such as `credentials.json`, an SSH key, `.netrc` or `*.tfstate`. For a `.env`
+  it was so already. MinniCode says how to leave the file out.
+- If you keep a folder of your own in a project's `.minnicode/`, such as `.minnicode/notes/`, MinniCode now
+  reads it but no longer writes in it, because another program may keep its plan there. Keep it in `docs/`
+  instead, or put the file directly in `.minnicode/`.
+
+### Your MCP servers
+
+In earlier versions the list of your MCP servers could show a password on your screen. Please update.
+
+- `/mcp` and `minnicode mcp list` hide more of what looks like a password: the one in a database's address
+  (`postgres://user:password@host/db`), in `Password=...`, after `--secret-key`, and a long key in a
+  server's address.
+
+### An older git
+
+- With a git older than 2.38, as on Ubuntu 22.04, MinniCode refuses a git command where it sees that a
+  downloaded folder only looks like a repository, because such a folder can make git start a program. It also
+  says once that your git is old. With a newer git it has git itself refuse such a folder.
+
+### Smaller changes
+
+- The program you install is now built from the code you can read in this repository.
+- 0.24.0 is the oldest version you can go back to with `minnicode update --version`. Older ones can run a
+  program that a downloaded project names in its git settings, and are no longer offered. MinniCode says so
+  in plain words, and shows minniai.com's own answer for a version it stops offering later.
+- A command with a null character in it is refused with a plain sentence instead of an error.
+- The terminal's code, help, guide and support text are about the terminal alone now. What only another app
+  needs is no longer in them.
+- The guide says how to turn off the theme colours with `NO_COLOR`. Thanks to
+  [Thisismeyassine](https://github.com/Thisismeyassine) ([#13](https://github.com/MinniAI-com/minnicode-cli/pull/13)).
+
 ## 0.26.0 (2026-12-25)
 
 In 0.25.2 and older you could lose work. A turn that failed, or that you stopped with Ctrl+C, was dropped

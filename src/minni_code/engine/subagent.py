@@ -102,7 +102,7 @@ def run_loop(
 ) -> str:
     """One read-only conversation: `system` and `prompt`, then up to `steps` model turns that may
     call only SUB_TOOLS on `cfg.root`; `confined`, only inside `cfg.root` (outside_root). Shared
-    by delegate_task and a Desktop task list's prep, which runs several at once on
+    by delegate_task and an app's task list's prep, which runs several at once on
     worker threads, confined, each with its own client and usage, and no console."""
     from minni_code.engine import agent, turn_record  # late: agent imports this module
 

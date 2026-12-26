@@ -1,7 +1,7 @@
 """A workspace in a git repo is a warning, not a refusal, and the workspaces left behind are listed
 (a workspace chosen inside a repo used to half work). The folder that holds the repo is offered;
 people may still make workspaces where they please, with a warning; MinniCode's own files in a
-workspace that was left may be removed later, from Desktop. Scratch folders only: never the real
+workspace that was left may be removed later, from an app. Scratch folders only: never the real
 profile."""
 
 import io
@@ -352,5 +352,5 @@ def test_the_cli_lists_past_workspaces_and_removes_nothing(chooser, tmp_path, ca
     assert workspace_cli.run(["workspace"]) == 0
     out = capsys.readouterr().out
     assert workspace_cli.PAST_HEAD in out and str(left / ".minni_code") in out
-    assert "Settings > Workspace" in out
+    assert "delete its .minni_code folder yourself" in out
     assert (left / workspace.HOME_NAME).is_dir()

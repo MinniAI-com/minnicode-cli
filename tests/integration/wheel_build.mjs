@@ -16,7 +16,7 @@
 //   4. the wheel's METADATA reports the same version
 //   5. the wheel's entry_points.txt lists all three console scripts: minnicode, minni,
 //      minni-code
-//   6. the wheel, installed in a fresh environment, starts, and has no feature of MinniCode Desktop (tests/repo/test_terminal_has_no_desktop.py)
+//   6. the wheel, installed in a fresh environment, starts
 //
 // <version> is read from pyproject.toml, not written here. It used to be three
 // hardcoded "0.3.0" strings, which went stale the moment the project reached 0.4.0 (b03d9fd) and
@@ -176,8 +176,6 @@ if (made.status === 0) {
   check(inside, "the installed copy runs", copy.stdout + copy.stderr);
   const version = run(path.join(bin, process.platform === "win32" ? "minnicode.exe" : "minnicode"), ["--version"]);
   check(version.stdout.includes(VERSION), "the installed minnicode command starts", version.stdout + version.stderr);
-  const terminal = run(venvPython, [path.join(repo, "tests", "repo", "test_terminal_has_no_desktop.py"), envPython, "-m", "minni_code"]);
-  check(terminal.status === 0, "the installed terminal has no feature of MinniCode Desktop", terminal.stdout.slice(-2500) + terminal.stderr.slice(-500));
 }
 
 fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });

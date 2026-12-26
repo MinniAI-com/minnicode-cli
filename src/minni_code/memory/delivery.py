@@ -35,6 +35,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from minni_code import extensions
 from minni_code.memory import lifecycle, loader, memorydir, signing, usage
 from minni_code.memory.compile import stem, terms
 
@@ -91,7 +92,7 @@ def mode_of(raw) -> tuple:
 def mode() -> str:
     """Delivery's mode, read from the person's own config each time (a change in /settings
     reaches an open session). Never set by a repo's file (config.USER_ONLY_KEYS). "mine" is the
-    top today, so there is nothing to cap where nobody is watching (a fleet child, a pipeline,
+    top today, so there is nothing to cap where nobody is watching (a child agent,
     `-p`); when "all" is added, it is capped to "mine" there."""
     return mode_of(_raw())[0]
 
@@ -188,52 +189,34 @@ def unsigned(meta: dict) -> bool:
     return lifecycle.whose(meta) is lifecycle.Whose.OUTSIDE
 
 
-# The lines a save shows, in each front end's own words: the terminal names its commands,
-# Desktop the controls on the same screen (Settings > Memory).
+# The lines a save shows. The terminal names its commands; an app says it in its own words, about
+# the controls on the same screen (extensions.says, "delivery <key>").
 LINES = {
-    "terminal": {
-        "no_by": (
-            "Not delivered on its own: with Memory sources off, MinniCode does not record who "
-            "saved a memory, so it cannot tell this one is yours. /settings, Memory sources, "
-            "turns the record on; then save it again with /remember."
-        ),
-        "off": "Delivery is off (/settings, Memory delivery).",
-        "unsigned": (
-            "Not delivered: this file was written or changed outside MinniCode, so MinniCode "
-            "cannot tell you saved it. If it is yours, save it again with /remember."
-        ),
-        "no_trigger": (
-            "Not delivered on its own: no trigger with two real words. Add some with "
-            "/memory triggers {name} <words>, <words>"
-        ),
-    },
-    "desktop": {
-        "no_by": (
-            "Not delivered on its own: with Memory sources off, MinniCode does not record who "
-            "saved a memory, so it cannot tell this one is yours. Turn Memory sources on in "
-            "Settings, then save it again here."
-        ),
-        "off": "Memory delivery is off (the switch at the top of this section).",
-        "unsigned": (
-            "Not delivered: this file was written or changed outside MinniCode, so MinniCode "
-            "cannot tell you saved it. If it is yours, Edit it and save it here."
-        ),
-        "no_trigger": (
-            "Not delivered on its own: no trigger with two real words. Edit it and add some in "
-            "its Triggers field."
-        ),
-    },
+    "no_by": (
+        "Not delivered on its own: with Memory sources off, MinniCode does not record who "
+        "saved a memory, so it cannot tell this one is yours. /settings, Memory sources, "
+        "turns the record on; then save it again with /remember."
+    ),
+    "off": "Delivery is off (/settings, Memory delivery).",
+    "unsigned": (
+        "Not delivered: this file was written or changed outside MinniCode, so MinniCode "
+        "cannot tell you saved it. If it is yours, save it again with /remember."
+    ),
+    "no_trigger": (
+        "Not delivered on its own: no trigger with two real words. Add some with "
+        "/memory triggers {name} <words>, <words>"
+    ),
 }
-NO_BY = LINES["terminal"]["no_by"]
 
 
 def saved_line(meta: dict, where: str = "terminal", current: str = "") -> str:
     """The line a save shows, never a question: what will bring this memory up, in `where`'s
-    words ("terminal" or "desktop"). "" for a memory delivery does not cover (the model's own
+    words ("terminal" or "app"). "" for a memory delivery does not cover (the model's own
     save). The no-`by` line is for a save the person just made with Memory sources off; a list
     of memories shows lines only for the ones delivery covers (manage._delivery_fields).
     `current`: the mode, when the caller has it already (a listing reads it once)."""
-    words = LINES.get(where, LINES["terminal"])
+    app = extensions.current().says if where == "app" else lambda what: ""
+    words = {key: app(f"delivery {key}") or line for key, line in LINES.items()}
     if lifecycle.whose(meta) is lifecycle.Whose.UNKNOWN and meta.get("outside") != "yes":
         return words["no_by"]
     if unsigned(meta) and meta.get("outside") != "yes":

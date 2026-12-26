@@ -5,11 +5,11 @@ person's message. The question is the person's own menu, never an approval: no a
 auto mode or saved rule answers it, and a proposal's scripted driver declines it.
 
 - Terminal: the approval menu's guarded list (typing never answers it); "Other" asks one line.
-- An app (Desktop, VS Code): an input_request of kind "choice", then "text" for Other.
+- An app: an input_request of kind "choice", then "text" for Other.
 - Esc stops the turn, as Esc at an approval does.
 - A `-p` run has nobody to ask: the tool answers at once and the model decides.
-- A fleet child's question goes to the developer through the fleet's relay; no answer (declined,
-  or an unattended pipeline) tells the child to decide, so its task does not stop.
+- A child agent's question goes to the developer through the program that started it; no answer
+  (declined, or a run nobody watches) tells the child to decide, so its task does not stop.
 - At most MAX_PER_TURN questions a turn; the next is told to decide.
 """
 
@@ -142,7 +142,7 @@ def ask(console, question: str, shown: list, default: str) -> tuple[Optional[str
 
 
 def run(console, auto, args: dict, one_shot: bool, in_child: bool) -> str:
-    """The tool. Raises safety.SessionQuit when the person presses Esc (outside a fleet child)."""
+    """The tool. Raises safety.SessionQuit when the person presses Esc (outside a child agent)."""
     from minni_code import safety
     from minni_code.cli import ui
 

@@ -66,7 +66,7 @@ def rules(cfg) -> list:
         first = item.text.splitlines()[0][:120] if item.text else ""
         for kind, pattern in item.checks:
             out.append(Rule(kind, pattern, item.name, first))
-    return out + roles.check_rules(cfg)  # a role's check, as in a fleet
+    return out + roles.check_rules(cfg)  # a role's check
 
 
 def _matches(pattern: str, text: str) -> bool:

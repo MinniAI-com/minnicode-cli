@@ -1,5 +1,5 @@
 """Review memories: `/memory review` in the terminal,
-Review memories in Desktop's Settings > Memory. The model reads the person's saved memories and
+Review memories in an app's Settings > Memory. The model reads the person's saved memories and
 proposes merges, forgets and rewrites, one at a time, through manage_memory
 (tools/memory_manage.py): every change is shown in full and made only on the person's yes. The
 model never deletes or rewrites on its own; this only starts a turn that asks.

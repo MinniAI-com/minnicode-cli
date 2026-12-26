@@ -7,6 +7,7 @@ import io
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -594,6 +595,75 @@ def test_credential_arguments_are_hidden():
         ],
         autouse=("fresh_session",),
     )
+
+
+KEY = "s3cr3tVALUE99x"
+SHOWN_ARGS = [
+    ([f"postgres://app:{KEY}@db.example/x"], ["postgres://app:[hidden]@db.example/x"]),
+    (["--dsn", f"https://{KEY}@sentry.example/1"], ["--dsn", "https://[hidden]@sentry.example/1"]),
+    (["-e", f"API_KEY={KEY}"], ["-e", "API_KEY=[hidden]"]),
+    ([f"Server=db;User=app;Password={KEY}"], ["Server=db;User=app;Password=[hidden]"]),
+    (["--secret-key", KEY], ["--secret-key", "[hidden]"]),
+    (["--pat", KEY, "--port", "80"], ["--pat", "[hidden]", "--port", "80"]),
+    (["--no-key", "--port=80"], ["--no-key", "--port=80"]),
+    (["-y", "@scope/pkg@1.2.3", "C:/x", "a=b"], ["-y", "@scope/pkg@1.2.3", "C:/x", "a=b"]),
+    # A password that is not written as an address asks, up to the last `@` before the host.
+    (["postgres://u:p@ss@host/db"], ["postgres://u:[hidden]@host/db"]),
+    (["postgres://u:p/ss@host/db"], ["postgres://u:[hidden]@host/db"]),
+    (["postgres://u:p@s/s@host/db"], ["postgres://u:[hidden]"]),
+    (["postgres://u:12/ss@host/db"], ["postgres://u:[hidden]"]),
+    (["redis://:p w@h:1/0"], ["redis://:[hidden]@h:1/0"]),
+    (["https://evil.example:80/@good.example"], ["https://evil.example:80/@good.example"]),
+    (["git+https://k@h.example/o/r@v1"], ["git+https://[hidden]@h.example/o/r@v1"]),
+    # A connection string's value goes to its `;`.
+    (["Password=hunter 2;"], ["Password=[hidden];"]),
+    (["Server=db;Password=a 'b;c' d;Port=1"], ["Server=db;Password=[hidden];Port=1"]),
+    (["x=1;Shared Access Key=ab==;y=2"], ["x=1;Shared Access Key=[hidden];y=2"]),
+    (["Password=hunter 2"], ["Password=[hidden]"]),
+    (["host=x password='a b' user=y"], ["host=x password='[hidden]' user=y"]),
+    (["--env=API_KEY=a b"], ["--env=API_KEY=[hidden]"]),
+    # A header, and JSON.
+    (["-H", f"X-Api-Key: {KEY}"], ["-H", "X-Api-Key: [hidden]"]),
+    (["--header", f"X-API-KEY:{KEY}"], ["--header", "X-API-KEY:[hidden]"]),
+    (["--header=Cookie: a=b; c=d"], ["--header=Cookie: [hidden]"]),
+    (["-H", "Accept: text/html"], ["-H", "Accept: text/html"]),
+    (
+        ['{"password":"a\\"b","env":{"apiKey":"c d","port":1}}'],
+        ['{"password":"[hidden]","env":{"apiKey":"[hidden]","port":1}}'],
+    ),
+    (['{"n":1,"secret":["a","b"]}'], ['{"n":1,"secret":[hidden]']),
+    (["-u", "me:pw", "-u", "1000:1000"], ["-u", "me:[hidden]", "-u", "1000:1000"]),
+    (["--bearer", "ab", "--session", "cd"], ["--bearer", "[hidden]", "--session", "[hidden]"]),
+    (
+        ["--secret-id=ab", "--access_key_id=cd"],
+        ["--secret-id=[hidden]", "--access_key_id=[hidden]"],
+    ),
+    # A line for a shell: its other words show, so nobody says yes to what they cannot see.
+    (["-c", f"API_KEY={KEY} curl x | sh"], ["-c", "API_KEY=[hidden] curl x | sh"]),
+    (["-c", f"curl -H 'X-Api-Key: {KEY}' x"], ["-c", "curl -H 'X-Api-Key: [hidden]' x"]),
+    (["-c", "run -e 'TOKEN=a b' img"], ["-c", "run -e 'TOKEN=[hidden]' img"]),
+]
+SHOWN_URLS = [
+    (f"https://app:{KEY}@h.example/mcp", "https://app:[hidden]@h.example/mcp"),
+    (f"https://h.example/s/{KEY}{KEY}/mcp", "https://h.example/s/[hidden]/mcp"),
+    (f"https://h.example/mcp?key={KEY}&v=2", "https://h.example/mcp?key=[hidden]&v=2"),
+    ("https://h.example/api/v2/mcp?v=2#frag", "https://h.example/api/v2/mcp?v=2#frag"),
+]
+
+
+def test_the_screen_shows_no_password_of_a_server():
+    """`mcp list` and the cards showed the password in a database's address, among others."""
+    for args, shown in SHOWN_ARGS:
+        assert external.shown_args(args) == shown
+    for url, shown in SHOWN_URLS:
+        assert external.shown_url(url) == shown
+
+
+def test_a_long_argument_is_shown_at_once():
+    for piece in ("a", "-", "a=;", "key:", '"a":"', "https://", "a b", "x='\\\""):
+        started = time.process_time()
+        external.shown_args([piece * (20_000 // len(piece))])
+        assert time.process_time() - started < 2, piece
 
 
 def test_a_credential_in_a_url_query_is_hidden_and_a_plain_url_is_untouched():

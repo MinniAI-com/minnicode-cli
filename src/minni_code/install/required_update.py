@@ -10,8 +10,8 @@ When the check cannot be made (offline, the service down), MinniCode starts as b
 an offline computer is not locked out. When the update itself fails, the launch stops with the
 install line.
 
-Never in a development build (`IS_RELEASE` False), a checkout, a test, a fleet or run child,
-`minnicode serve` (MinniCode Desktop updates its own engine) or with MINNICODE_NO_NOTICES (rigs).
+Never in a development build (`IS_RELEASE` False), a checkout, a test, a child agent or a run,
+`minnicode serve` (an app updates its own engine) or with MINNICODE_NO_NOTICES (rigs).
 """
 
 import os
@@ -19,9 +19,10 @@ import sys
 from typing import Callable, Optional
 
 from minni_code import IS_RELEASE, __version__
+from minni_code.core import child_agent
 
 CHECK_TIMEOUT_S = 3
-CHILD_ENVS = ("MINNI_FLEET_CHILD", "MINNI_RUN_PARENT")
+RUN_CHILD_ENV = "MINNI_RUN_PARENT"
 NEEDED = (
     "MinniCode {latest} is out, and this version ({current}) has to update before it can be used."
 )
@@ -37,8 +38,10 @@ def applies(release: bool = IS_RELEASE, kind: Optional[str] = None) -> bool:
     """Whether this process checks: an installed release, run by a person or a script."""
     if not release or os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get(JUST_UPDATED_ENV):
         return False
-    if os.environ.get("MINNICODE_NO_NOTICES") or any(os.environ.get(n) for n in CHILD_ENVS):
+    if os.environ.get("MINNICODE_NO_NOTICES"):
         return False
+    if child_agent.is_child() or os.environ.get(RUN_CHILD_ENV):
+        return False  # the program that started it updates it
     from minni_code.install import selfmanage
 
     return (kind or selfmanage.install_kind()) != "source"
@@ -90,7 +93,7 @@ def check_at_launch(
         return (run_here or winuv.update_and_run_here)(http, latest, out, argv)
     run = update or selfmanage.update
     try:
-        code = run(http=http, out=out, desktop="skip", kind=kind)
+        code = run(http=http, out=out, app="skip", kind=kind)
     except Exception as e:
         out(f"({e})")
         code = 1

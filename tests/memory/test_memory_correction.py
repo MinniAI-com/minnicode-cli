@@ -11,7 +11,7 @@ from minni_code.core import config as config_module
 from minni_code.custom import learning
 from minni_code.engine import agent
 from minni_code.memory import correction, loader, memorydir
-from minni_code.safety import child_rules as fleet_rules
+from tests import child_env
 from tests.cases import each_case
 from tests.memory.old_notes import saved_before_0_26
 
@@ -241,7 +241,7 @@ def test_the_turn_gets_the_note_and_the_dim_line_and_a_child_does_not(monkeypatc
         )
         == 0
     )  # not a correction
-    for env in (fleet_rules.ENV, "MINNI_RUN_PARENT"):
+    for env in (child_env.CHILD, "MINNI_RUN_PARENT"):
         monkeypatch.setenv(env, "1")
         child = agent._user_content(
             Console(file=io.StringIO()), cfg, "no, the package manager is pnpm now", set()

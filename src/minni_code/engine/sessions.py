@@ -49,7 +49,6 @@ def _path(session_id: str, sessions_dir: Path) -> Path:
     return sessions_dir / f"{session_id}.json"
 
 
-_AGENT_FOLDER = re.compile(r"fleet-|r_[a-z0-9]{8}$")
 # The title a session was first given, by id: kept through /compact, which drops the message
 # it came from (otherwise a session's title became /init's own instruction).
 _TITLES: dict = {}
@@ -158,7 +157,7 @@ def save(
     # never the model's, never changed by compaction, and never sent anywhere.
     if capture is not None:
         payload["capture"] = capture
-        # How it ran (chat, -p, a fleet's or a pipeline's child): capture learns from a chat only.
+        # How it ran (a chat, -p, a child agent): capture learns from a chat only.
         from minni_code.engine import capture_fields
 
         payload[capture_fields.RUN_KEY] = capture_fields.run_kind(typed_here)
@@ -174,7 +173,7 @@ def save(
     # turn stopped part way (a crash, a closed window) at this step.
     if interrupted_at:
         payload["interrupted_at_step"] = int(interrupted_at)
-    # The agents that worked and their times, for Desktop's Summary (lineage.py); never sent
+    # The agents that worked and their times (lineage.py), for a front end's summary; never sent
     # to the model.
     found = lineage.saved(session_id)
     if found:
@@ -201,26 +200,43 @@ def load(session_id: str, sessions_dir: Optional[Path] = None) -> dict:
     return data
 
 
-def is_fleet_child(root) -> bool:
-    """A fleet agent's session: its root is a worktree under a project's .minnicode/worktrees.
-    Not the developer's: listed among them, they would push real sessions out."""
+def _worktree(root) -> str:
+    """The folder's name when `root` is in a project's .minnicode/worktrees, else ""."""
     parts = [p.lower() for p in Path(str(root or "")).parts]
-    # The developer's own "New task on a branch" lives there too, under the task's name: it is
-    # theirs, and is not hidden with the agents, or a closed one could not be found again.
-    # A fleet's folders are fleet-<id>..., a /spawn run's r_<id>.
-    return any(
-        parts[i] == ".minnicode"
-        and parts[i + 1] == "worktrees"
-        and _AGENT_FOLDER.match(parts[i + 2])
-        for i in range(len(parts) - 2)
-    )
+    for i in range(len(parts) - 2):
+        if parts[i] == ".minnicode" and parts[i + 1] == "worktrees":
+            return parts[i + 2]
+    return ""
+
+
+def is_agents(data: dict) -> bool:
+    """A saved session of a child agent, not the developer's: listed among them, they would push
+    real sessions out. It ran in a worktree, and its file says that no person typed in it. The
+    developer's own "New task on a branch" is in a worktree too, and is not hidden with the
+    agents, or a closed one could not be found again."""
+    from minni_code.engine import capture_fields
+
+    folder = _worktree(data.get("root"))
+    if not folder:
+        return False
+    run = data.get(capture_fields.RUN_KEY)
+    return agent_folder(folder) or bool(run) and run not in capture_fields.PERSONS
+
+
+def agent_folder(name: str) -> bool:
+    """A worktree of this name is an agent's: a /spawn run's (r_<id>), or one that the program
+    which started this engine knows as its own."""
+    from minni_code import extensions
+    from minni_code.workspace import worktrees
+
+    return bool(worktrees.AGENT_FOLDER.match(name)) or extensions.current().agent_folder(name)
 
 
 def list_sessions(
     sessions_dir: Optional[Path] = None, limit: int = 10, children: bool = False
 ) -> list[dict]:
     """Newest first; each entry has id, root, updated, turns, provider, model, branch ("" in a
-    older session file, which has none). A fleet agent's
+    older session file, which has none). A child agent's
     own session is left out unless `children`."""
     sessions_dir = sessions_dir or SESSIONS_DIR
     if not sessions_dir.is_dir():
@@ -235,7 +251,7 @@ def list_sessions(
             continue
         if not isinstance(data, dict):
             continue
-        if not children and is_fleet_child(data.get("root")):
+        if not children and is_agents(data):
             continue
         entry = {k: data.get(k) for k in ("root", "updated", "turns", "provider", "model")}
         entry["branch"] = str(data.get("branch") or "")
@@ -318,7 +334,7 @@ def _snippet(text: str, at: int, length: int) -> str:
 def search(query: str, limit: int = 20, sessions_dir: Optional[Path] = None) -> list[dict]:
     """Saved sessions whose title or messages hold every word of `query`, ignoring case, newest
     first: the sessions list_sessions lists, each with a snippet around the first word's first
-    match in a message (empty when only the title matched). Desktop's Ctrl+K palette asks it,
+    match in a message (empty when only the title matched). An app's Ctrl+K palette asks it,
     since the page cannot read session files."""
     words = str(query or "").strip()[:SEARCH_QUERY_MAX].lower().split()
     if not words:
@@ -372,18 +388,24 @@ def latest_for_root(root: str, sessions_dir: Optional[Path] = None) -> Optional[
 
 
 def _prune(sessions_dir: Path) -> None:
-    """Keeps the newest MAX_SESSIONS_KEPT of the developer's sessions and, apart, of fleet
-    agents' sessions, so a fleet never pushes the developer's own sessions out."""
+    """Keeps the newest MAX_SESSIONS_KEPT of the developer's sessions and, apart, of child
+    agents' sessions, so the agents never push the developer's own sessions out."""
+    from minni_code.engine import capture_fields
+
     files = sorted(sessions_dir.glob("*.json"), key=lambda p: p.name, reverse=True)
     if len(files) <= MAX_SESSIONS_KEPT:
         return  # nothing to prune, and no file read on every save
     mine, agents = [], []
     for path in files:
         try:
-            root = json.loads(path.read_text(encoding="utf-8")).get("root")
-        except (OSError, ValueError, AttributeError):
-            root = None
-        (agents if is_fleet_child(root) else mine).append(path)
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = None
+        data = data if isinstance(data, dict) else {}
+        # A file saved before it said how it ran, in a worktree, may be an agent's: counted apart,
+        # it pushes none of the developer's out.
+        unknown = _worktree(data.get("root")) and not data.get(capture_fields.RUN_KEY)
+        (agents if unknown or is_agents(data) else mine).append(path)
     for stale in mine[MAX_SESSIONS_KEPT:] + agents[MAX_SESSIONS_KEPT:]:
         try:
             stale.unlink()

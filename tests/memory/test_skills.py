@@ -1,4 +1,4 @@
-"""Skills: the user's and the project's own playbooks, loaded by /name or a trigger word."""
+"""Skills: the user's and the project's own instructions, loaded by /name or a trigger word."""
 
 import io
 import os

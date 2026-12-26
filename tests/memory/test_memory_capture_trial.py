@@ -18,6 +18,7 @@ from minni_code.core import notices
 from minni_code.engine import agent, session_life
 from minni_code.memory import capture, capture_setting, lifecycle, memorydir, proposals, signing
 from minni_code.tools.fs import ToolError
+from tests import child_env
 from tests.cases import each_case
 
 NOW = time.time()
@@ -137,9 +138,9 @@ def test_the_question_is_never_asked_where_nobody_answers(monkeypatch):
     assert not commands.memory_capture_due()  # a rig: MINNICODE_NO_NOTICES
     monkeypatch.delenv(notices.NO_NOTICES_ENV, raising=False)
     assert commands.memory_capture_due()  # a person is there
-    monkeypatch.setenv("MINNI_FLEET_CHILD", "1")
+    monkeypatch.setenv(child_env.CHILD, "1")
     assert not commands.memory_capture_due()
-    monkeypatch.delenv("MINNI_FLEET_CHILD", raising=False)
+    monkeypatch.delenv(child_env.CHILD, raising=False)
     monkeypatch.setenv("MINNI_RUN_PARENT", "x")
     assert not commands.memory_capture_due()
 
@@ -231,7 +232,7 @@ def test_sessions_capture_never_reads(cfg):
         "field, value",
         [
             ("read_outside", True),
-            ("run", "fleet"),
+            ("run", "child"),
             ("run", ""),
             ("provider", "claude"),
             ("worktree", True),

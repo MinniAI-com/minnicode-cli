@@ -16,6 +16,7 @@ from minni_code.memory import loader as memory_loader
 from minni_code.memory import memorydir, project_facts
 from minni_code.safety import AutoApprove
 from minni_code.tools import shell, todo
+from tests import child_env
 from tests.cases import each_case
 
 
@@ -146,8 +147,8 @@ def _no_nudge_cases():
         mp.setattr(shell, "ONE_SHOT", True)
         return _reads(5) + ["Done."], {}, None
 
-    def fleet_child(root, mp):
-        mp.setenv("MINNI_FLEET_CHILD", "1")
+    def child_agent_here(root, mp):
+        mp.setenv(child_env.CHILD, "1")
         return _reads(5) + ["Done."], {}, None
 
     def enough_saved(root, mp):
@@ -181,7 +182,7 @@ def _no_nudge_cases():
         ("fewer calls than real work", few_calls),
         ("the session read outside text", read_outside),
         ("a one-shot run", one_shot),
-        ("a fleet child", fleet_child),
+        ("a child agent", child_agent_here),
         ("enough saved already", enough_saved),
         ("the model waits on the person's answer", waiting_on_the_person),
         ("the model saved in this turn by itself", saved_already),

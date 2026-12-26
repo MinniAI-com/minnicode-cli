@@ -16,15 +16,12 @@ import sys
 import time
 from pathlib import Path
 
-from minni_code import VERSION_LONG
+from minni_code import VERSION_LONG, extensions
 from minni_code.core import atomic, eventlog
 from minni_code.core.crashreport import redact
 
 EVENTS_SHOWN = 200
 CRASHES_SHOWN = 3
-# MinniCode Desktop's logs (desktop/logs): the app's own log and the newest agent logs.
-DESKTOP_LOGS_SHOWN = 3
-DESKTOP_LOG_LINES = 40
 # Settings safe to show: numbers and switches, never a key, a path or a project's commands.
 SHOWN_SETTINGS = (
     "compact_at_tokens",
@@ -68,22 +65,6 @@ def _known_problems(home: Path) -> list:
         return diagnose.summary_for_report(home)
     except Exception as e:  # noqa: BLE001 - the report must be written whatever fails
         return [f"could not match the runbook ({type(e).__name__})"]
-
-
-def _desktop_logs(home: Path) -> list:
-    folder = home / "desktop" / "logs"
-    try:
-        files = sorted(folder.glob("*.log"), key=lambda p: p.stat().st_mtime, reverse=True)
-    except OSError:
-        files = []
-    out = []
-    for path in files[:DESKTOP_LOGS_SHOWN]:
-        try:
-            tail = path.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            continue
-        out += [f"--- {path.name}", *tail[-DESKTOP_LOG_LINES:]]
-    return out or ["no Desktop logs (the app has not been used on this computer)"]
 
 
 def build(home: Path) -> str:
@@ -146,8 +127,8 @@ def build(home: Path) -> str:
     if not events:
         lines.append("no events recorded")
 
-    lines += ["", "== MinniCode Desktop logs (the newest lines)"]
-    lines += _desktop_logs(home)
+    app = extensions.app_beside().log_lines(home)
+    lines += ["", *app] if app else []
 
     crashes = sorted((home / "logs").glob("crash-*.txt"), key=lambda p: p.name, reverse=True)
     lines += ["", "== newest crash reports"]

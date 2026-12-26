@@ -12,12 +12,12 @@ the gate holds in every mode, not only
 auto mode, and covers the project's skills too: .minnicode/skills/ and Claude Code's
 .claude/skills/ and .claude/commands/ in the repo.
 
-The terminal has the gate (config.mem_root in MinniCode's home), and Desktop's engine too
-(Config.gate_notes), with the same question and the same saved answers. Desktop keeps
+The terminal has the gate (config.mem_root in MinniCode's home), and an app's engine too
+(Config.gate_notes), with the same question and the same saved answers. An app keeps
 its project notes in the project, where a git pull can change them, so MINNI.md, its local twin
 and their modules wait for a yes to their exact text too. What MinniCode itself writes there, on
-notes that were allowed, is recorded as it is written (_writing). A fleet child asks nobody: it
-gets its session's answers (CHILD_ENV). What the user's own notes in MinniCode's home say is
+notes that were allowed, is recorded as it is written (_writing). A child agent asks nobody: it
+gets its session's answers (_from_session). What the user's own notes in MinniCode's home say is
 never gated.
 """
 
@@ -26,10 +26,9 @@ import json
 import os
 from typing import Callable, Optional
 
-from minni_code.core import atomic
+from minni_code.core import atomic, child_agent
 
 CONFIG_KEY = "trusted_notes"
-CHILD_ENV = "MINNI_FLEET_NOTES"  # a fleet child's answers: {relative path: sha}
 _MAX_FOLDERS = 5000  # a walk for nested notes is a courtesy to the question, not the gate
 # {"top": real path, "yes": {rel: sha}, "no": {rel: sha}, "own": the Config whose project keeps
 # its own notes in the project, or None}
@@ -51,13 +50,28 @@ def _top(cfg) -> str:
 
 
 def _rel(top: str, path: str) -> Optional[str]:
+    """`path` from `top`, its letters as they are given, or None outside it."""
     real = os.path.realpath(path)
     try:
-        if os.path.commonpath([real, top]) != top:
-            return None
+        if os.path.commonpath([real, top]) == top:
+            return os.path.relpath(real, top).replace("\\", "/")
     except ValueError:  # another drive
         return None
-    return os.path.relpath(real, top).replace("\\", "/")
+    # A Mac and Windows take `~/APPS/Shop` for ~/Apps/shop, and realpath keeps what it was given.
+    above, rest = real, []
+    while os.path.dirname(above) != above:
+        above, name = os.path.split(above)
+        rest.insert(0, name)
+        if _same(above, top):
+            return "/".join(rest)
+    return None
+
+
+def _same(one: str, other: str) -> bool:
+    try:
+        return os.path.samefile(one, other)
+    except (OSError, ValueError):
+        return False
 
 
 def _saved(top: str) -> dict:
@@ -85,18 +99,20 @@ def sync(cfg) -> bool:
 
 
 def _from_session() -> Optional[dict]:
-    """A fleet child's answers, from the session that started it; None outside a fleet."""
-    if CHILD_ENV not in os.environ:
+    """A child agent's answers, {relative path: sha}, from the session that started it; None in
+    any other session."""
+    told = child_agent.told("NOTES")
+    if told is None:
         return None
     try:
-        yes = json.loads(os.environ.get(CHILD_ENV) or "{}")
+        yes = json.loads(told or "{}")
     except ValueError:
         yes = {}
     return {"yes": yes if isinstance(yes, dict) else {}, "no": {}}
 
 
 def for_child() -> str:
-    """CHILD_ENV for a fleet child of this session: none allowed when it has no gate."""
+    """This session's answers for a child agent it starts: none allowed when it has no gate."""
     return json.dumps(_GATE["yes"] if _GATE else {})
 
 
@@ -127,27 +143,62 @@ def _own_left() -> dict:
 
 def allows_own() -> bool:
     """Whether the project's own notes may be loaded: always, unless they are kept in the
-    project (Desktop) and nobody said yes to this text."""
+    project (an app) and nobody said yes to this text."""
     return not _own_left()
+
+
+def kept_here() -> bool:
+    """The project's own notes are kept in the project (an app)."""
+    return _GATE is not None and _GATE["own"] is not None
+
+
+def _own_names() -> tuple[set, set]:
+    """The files and the folders of the project's own notes, from its root."""
+    from minni_code.memory.compile import layouts
+
+    ours = layouts(_GATE["own"].memory_file)
+    return {n for o in ours for n in (o.source, o.manifest)}, {o.module_dir for o in ours}
+
+
+def is_own(path: str) -> bool:
+    """`path` (a real path) is one of the project's own notes, kept in the project (an app), in
+    whatever letters it is written: `minni.md` is MINNI.md on a Mac and on Windows. On Linux it is
+    a file of its own, and counts too."""
+    if not kept_here():
+        return False
+    root = os.path.realpath(_GATE["own"].root)
+    files, folders = _own_names()
+    rel = (_rel(root, path) or "").casefold()
+    return (
+        rel in {name.casefold() for name in files}
+        or any(rel.startswith(folder.casefold() + "/") for folder in folders)
+        or any(_same(path, os.path.join(root, name)) for name in files)  # another name for it
+    )
+
+
+def names_here() -> set:
+    """The file names of the project's own notes without their folder, in small letters."""
+    return {n.casefold() for n in _own_names()[0] if "/" not in n} if kept_here() else set()
+
+
+def is_name(word: str) -> bool:
+    """A word of a command names one of the project's own notes, from whatever folder."""
+    files, folders = _own_names()
+    path = "/" + word.casefold().strip("/")
+    folders = {f.casefold() for f in folders} | {os.path.dirname(f).casefold() for f in folders}
+    return (
+        any(path.endswith("/" + n.casefold()) for n in files)
+        or any(path.endswith("/" + f) for f in folders)
+        or any(f"/{f.casefold()}/" in path for f in _own_names()[1])
+    )
 
 
 def _writing(path: str) -> Optional[Callable]:
     """Before MinniCode writes a file (atomic.before_write): for the project's own notes, what
     records the new text as the person's own, when all of them were allowed until now."""
-    if _GATE is None or _GATE["own"] is None:
+    if not is_own(path) or not allows_own():
         return None
-    from minni_code.memory.compile import layouts
-
     cfg = _GATE["own"]
-    rel = _rel(os.path.realpath(cfg.root), path)
-    ours = layouts(cfg.memory_file)
-    if rel is None or not (
-        rel in {name for o in ours for name in (o.source, o.manifest)}
-        or any(rel.startswith(o.module_dir + "/") for o in ours)
-    ):
-        return None
-    if not allows_own():
-        return None
 
     def record() -> None:
         left = _own_left()
@@ -190,7 +241,9 @@ def blocked(cfg) -> dict:
     looked = 0
     for here, dirs, files in os.walk(os.path.realpath(cfg.root)):
         dirs[:] = [d for d in dirs if d not in fs.NOISE_DIRS and d != ".git"]
-        if cfg.memory_file in files and os.path.realpath(here) != os.path.realpath(cfg.root):
+        named = any(f.casefold() == cfg.memory_file.casefold() for f in files)
+        named = named and os.path.isfile(os.path.join(here, cfg.memory_file))
+        if named and os.path.realpath(here) != os.path.realpath(cfg.root):
             found.append(_rel(top, os.path.join(here, cfg.memory_file)) or "")
         looked += 1
         if looked >= _MAX_FOLDERS:

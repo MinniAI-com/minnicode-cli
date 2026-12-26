@@ -148,7 +148,7 @@ def test_beside_leaves_agents_md_alone(tmp_path, menu):
     assert (tmp_path / agents_file.BESIDE).read_text(encoding="utf-8") == DRAFT
 
 
-def test_refused_where_nobody_can_say_yes_and_over_desktops_stub(tmp_path, menu, monkeypatch):
+def test_refused_where_nobody_can_say_yes_and_over_an_apps_stub(tmp_path, menu, monkeypatch):
     m = menu("write")
     client = _Client(_reply())
     monkeypatch.setattr(shell_tool, "ONE_SHOT", True)
@@ -162,7 +162,11 @@ def test_refused_where_nobody_can_say_yes_and_over_desktops_stub(tmp_path, menu,
     stub = f"{STUB_MARKER}\n# p\n"
     (tmp_path / "AGENTS.md").write_text(stub, encoding="utf-8")
     _, out = _run(tmp_path, client)
-    assert "memory stub" in out and client.n == 0 and m.asked == []
+    assert (
+        "written by the app that keeps them" in " ".join(out.split())
+        and client.n == 0
+        and m.asked == []
+    )
     assert (tmp_path / "AGENTS.md").read_text(encoding="utf-8") == stub
 
 

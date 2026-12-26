@@ -65,7 +65,7 @@ def test_which_sessions(tmp_path):
             ("provider", "local", ""),
             ("provider", "claude", "provider"),  # waits for M7
             ("run", "one-shot", "not a chat (one-shot)"),  # minnicode -p
-            ("run", "pipeline", "not a chat (pipeline)"),
+            ("run", "child", "not a chat (child)"),
             ("run", "", "run kind unknown"),  # saved before the kind was recorded
             ("has_fields", False, "no capture fields"),
             ("log_version", 1, "old tool log"),  # its outcomes came from text a repo could write

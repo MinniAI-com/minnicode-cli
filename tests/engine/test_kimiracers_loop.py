@@ -15,6 +15,7 @@ from minni_code.engine.agent import _parse_call, _run_tool_loop
 from minni_code.llm.client import BackendError
 from minni_code.safety import AutoApprove
 from minni_code.tools import shell, todo
+from tests import child_env
 from tests.cases import each_case
 
 REPLY = "Moved the HUD into hud.py. I did not look at it."
@@ -224,7 +225,7 @@ def test_no_such_question_when_the_report_says_it_or_nothing_changed(tmp_path, m
             ("it says so", [EDIT, "Done. I did not run the game itself."], lambda mp: None),
             ("it says so in other words", [EDIT, "Done. The HUD is untested."], lambda mp: None),
             ("nothing changed", read, lambda mp: None),
-            ("a fleet child", [EDIT, "Done."], lambda mp: mp.setenv("MINNI_FLEET_CHILD", "1")),
+            ("a child agent", [EDIT, "Done."], lambda mp: mp.setenv(child_env.CHILD, "1")),
         ],
     )
 

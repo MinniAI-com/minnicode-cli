@@ -25,12 +25,13 @@ from minni_code.safety import (
     task_main_folder,
 )
 from minni_code.workspace import worktrees
+from tests import child_env
 
 
 @pytest.fixture
 def task(repo, monkeypatch, tmp_path_factory):
     """(main folder, the task's worktree, its config), the engine started in the worktree as
-    Desktop starts a branch task's engine (openFolder on the worktree's path)."""
+    an app starts a branch task's engine (openFolder on the worktree's path)."""
     # pytest's temp folder is under ~/AppData, where every write asks for another reason
     # (safety.startup_file); a home beside it puts the repo where a real project is.
     home = tmp_path_factory.mktemp("home")
@@ -319,28 +320,33 @@ def test_a_normal_session_writes_its_own_folder_as_before(repo, monkeypatch, tmp
 
 
 def test_only_a_branch_task_has_a_main_folder(tmp_path):
-    from minni_code.engine import sessions
-
-    assert worktrees.AGENT_FOLDER.pattern == sessions._AGENT_FOLDER.pattern
     top = tmp_path / "repo"
     place = top / ".minnicode" / "worktrees"
-    for name in ("dark-roast", "fleet-abc123-1", "r_0a1b2c3d"):
+    for name in ("dark-roast", "r_0a1b2c3d"):
         (place / name).mkdir(parents=True)
     task = place / "dark-roast"
     assert os.path.normcase(worktrees.main_checkout(task)) == os.path.normcase(
         os.path.realpath(top)
     )
-    # A fleet agent's and a /spawn run's folders are not branch tasks; a plain project is not.
-    assert worktrees.main_checkout(place / "fleet-abc123-1") is None
+    # A /spawn run's folder is not a branch task; a plain project is not.
     assert worktrees.main_checkout(place / "r_0a1b2c3d") is None
     assert worktrees.main_checkout(top) is None
-    fleet = str(place / "fleet-abc123-1")
-    assert task_main_folder(fleet, "write_file", {"path": str(top / "x.txt")}) is None
+    agents = str(place / "r_0a1b2c3d")
+    assert task_main_folder(agents, "write_file", {"path": str(top / "x.txt")}) is None
     assert worktrees.in_main_checkout(task, "x.txt") is None  # inside the task's own folder
     assert worktrees.in_main_checkout(task, str(top / "x.txt"))
     assert worktrees.in_main_checkout(task, os.path.join("..", "..", "..", "x.txt"))
     assert worktrees.in_main_checkout(task, str(tmp_path / "elsewhere.txt")) is None
     assert worktrees.in_main_checkout(top, str(top / "x.txt")) is None
+
+
+def test_a_child_agents_folder_is_no_branch_task_whatever_its_name(tmp_path, monkeypatch):
+    top = tmp_path / "repo"
+    task = top / ".minnicode" / "worktrees" / "plan-abc123-1"
+    task.mkdir(parents=True)
+    assert worktrees.main_checkout(task)
+    monkeypatch.setenv(child_env.CHILD, "abc123")
+    assert worktrees.main_checkout(task) is None
 
 
 def test_the_shell_check_reads_paths_cd_and_the_folder_text(tmp_path):

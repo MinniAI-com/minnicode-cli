@@ -18,7 +18,7 @@ _MARK = {"pending": "[ ]", "in_progress": "[>]", "done": "[x]"}
 _TODOS: list[dict] = []
 
 
-# Listeners called after every change (the Desktop app's `todos` event).
+# Listeners called after every change (an app's `todos` event).
 _LISTENERS: list = []
 
 

@@ -1,9 +1,9 @@
 """
-Settings' Memory section in MinniCode Desktop: what the section lists, and every change it asks
+An app's Memory section: what it lists, and every change it asks
 for. The engine makes each change
 here, through the writers and checks the terminal uses: `memorydir.write_memory` with
 `Origin(by="you")` as /remember does, `custom/instructions.save` for a standing instruction,
-`memorydir.delete_memory` as /forget does, and `upkeep.keep` as /memory keep does. Desktop
+`memorydir.delete_memory` as /forget does, and `upkeep.keep` as /memory keep does. An app
 sends a request and shows the answer; it never writes a memory file itself.
 
 A memory the person writes here is theirs (`by: you`), so memory upkeep never puts it away.
@@ -26,9 +26,7 @@ ACTIONS = ("forget", "keep", "bring_back")
 
 NO_PROJECT = "Open a session in a project to change its memories."
 EMPTY = "Write what MinniCode should remember."
-PROJECT_ALWAYS = (
-    "In Desktop, Always keep in mind is for every project. For this project, pick Look it up."
-)
+PROJECT_ALWAYS = "Always keep in mind is for every project. For this project, pick Look it up."
 CONTROL_CHAR = "Not saved: it contains a control or invisible character."
 
 
@@ -47,18 +45,6 @@ class Target:
     away: bool = False
 
 
-def target_of(value) -> Optional[Target]:
-    """A Target from the protocol's MemoryRef, or None."""
-    if not isinstance(value, dict):
-        return None
-    return Target(
-        name=str(value.get("name") or ""),
-        scope=str(value.get("scope") or ""),
-        kind=str(value.get("kind") or ""),
-        away=value.get("away") is True,
-    )
-
-
 _SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
 
 
@@ -73,7 +59,7 @@ def description_for(body: str) -> str:
 
 def _cfg(notes: str = ""):
     """What custom/instructions reads: the project's notes folder (the terminal's, in MinniCode's
-    home). Desktop has none, so its standing instructions are for every project."""
+    home). An app has none, so its standing instructions are for every project."""
     return SimpleNamespace(memory_root=notes or "")
 
 
@@ -142,7 +128,7 @@ def _delivery_fields(root: str, scope: str, archived: bool) -> dict:
         out[meta["name"]] = {
             "triggers": delivery.triggers_of(meta),
             "triggers_written": bool(delivery.written(meta)),
-            "delivery_line": delivery.saved_line(meta, "desktop", current) if shown else "",
+            "delivery_line": delivery.saved_line(meta, "app", current) if shown else "",
             "delivered": use.delivered if use else 0,
             "broad": covered and usage.broad(use, log.sessions),
         }
@@ -394,7 +380,7 @@ def _delivery_said(root: Optional[str], scope: str, name: str) -> str:
         meta = next(
             (m for m in memorydir.list_memories(root or "", scope) if m["name"] == name), None
         )
-        line = delivery.saved_line(meta, "desktop") if meta else ""
+        line = delivery.saved_line(meta, "app") if meta else ""
     except Exception:  # noqa: BLE001 - the save has already succeeded
         return ""
     return f" {line}" if line else ""
@@ -492,37 +478,6 @@ def act(root: Optional[str], action: str, target: Optional[Target], notes: str =
     return "Kept. It is never put away."
 
 
-def set_delivery(mode: str) -> str:
-    """The Memory section's delivery switch: the same user-only `memory_delivery` /settings
-    writes (memory/delivery.py). "mine" or "off"; nothing else can be set from here."""
-    from minni_code.memory import delivery
-
-    try:
-        saved = delivery.set_mode(mode)
-    except ValueError as e:
-        raise Refused(str(e)) from None
-    if saved == "off":
-        return "Memory delivery is off: nothing is attached to your messages."
-    return "Memory delivery is on: a memory you saved comes up when your message mentions it."
-
-
-def set_capture(mode: str) -> str:
-    """The Memory section's capture switch, marked Trial: the same user-only `memory_capture`
-    /settings writes (memory/capture_setting.py). "propose" or "off"."""
-    from minni_code.memory import capture_setting
-
-    try:
-        saved = capture_setting.set_mode(mode)
-    except ValueError as e:
-        raise Refused(str(e)) from None
-    if saved == "off":
-        return "Memory capture is off: nothing is proposed."
-    return (
-        "Memory capture is on, in trial: new sessions propose memories from earlier ones, and "
-        "nothing is saved until you accept it."
-    )
-
-
 def proposal(root: Optional[str], action: str, name: Optional[str]) -> str:
     """Accept or drop one of capture's proposals, or undo the last batch: the same functions
     /memory proposed and /memory undo-capture call (memory/proposals.py). A project only."""
@@ -540,13 +495,3 @@ def proposal(root: Optional[str], action: str, name: Optional[str]) -> str:
         return do(root, name)
     except ToolError as e:
         raise Refused(str(e)) from None
-
-
-def set_upkeep(on: bool) -> str:
-    """The Memory section's switch: the same user-only `memory_upkeep` /settings writes."""
-    from minni_code.core import config as config_module
-
-    config_module.set_memory_upkeep(bool(on))
-    if on:
-        return "Memory upkeep is on for new sessions."
-    return "Memory upkeep is off for new sessions."

@@ -611,3 +611,8 @@ def test_reflection_requires_confirmation_before_writing_memory(tmp_path, monkey
     monkeypatch.setattr(session_life, "confirm_action", lambda *a, **k: True)
     session_life._apply_reflection(state)
     assert "make all" in (tmp_path / "MINNI.md").read_text(encoding="utf-8")
+
+    key = "sk-or-v1-" + "a1b2c3d4" * 8  # refused before the question, as in a saved memory
+    state.messages[-1] = {"role": "assistant", "content": f"NOTE: the key is {key}"}
+    session_life._apply_reflection(state)
+    assert key not in (tmp_path / "MINNI.md").read_text(encoding="utf-8")

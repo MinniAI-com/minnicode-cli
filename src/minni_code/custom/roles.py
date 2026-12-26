@@ -1,4 +1,4 @@
-"""Roles in the terminal: work as one of the agents Desktop's Agents tab keeps.
+"""Roles in the terminal: work as one of the agents an app's Agents tab keeps.
 
 The files are custom/agents.py's, unchanged: MinniCode's built-ins
 (custom/builtin_agents/) and the user's own in `<home>/agents/`; never a repository's. A role
@@ -6,16 +6,16 @@ is chosen by `minnicode --agent <name>`, by the `default_agent` setting (a proje
 role only narrows what the session may do), or by `/agent <name>` in a session (`/agent off` goes
 back to none).
 
-What a role does here, as in a fleet:
+What a role does here:
 - its instructions are in the system prompt under ROLE, as the user's words (a built-in's as
   MinniCode's), after the identity and before the standing instructions;
 - `tools` narrows the session to those groups and single tools (agents.TOOL_GROUPS, `read`
   always on): a grouped tool the role was not given is not offered and is
   refused; a tool in no group keeps its own approval rules;
 - `skills` are preloaded under the role, fenced as delivered skills;
-- `check` (the fleet's meaning): "tests" asks for run_tests after the last edit, and
+- `check`: "tests" asks for run_tests after the last edit, and
   {"check": "<command>"} asks for that command, before the turn ends (custom/checks.py);
-- a `model` key is refused, as in Desktop. Its MCP servers are not narrowed here yet.
+- a `model` key is refused, as in an app. Its MCP servers are not narrowed here yet.
 """
 
 from __future__ import annotations

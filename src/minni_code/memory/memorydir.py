@@ -29,6 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+from minni_code import extensions
 from minni_code.core import filelock
 
 INDEX_FILE = "AlwaysOnMemory.md"
@@ -213,7 +214,7 @@ def _check_one_line(what: str, value: str) -> None:
 # writes itself, never the model. How many is the user's `memory_sources` setting.
 LEVELS = ("full", "trimmed", "off")
 DEFAULT_LEVEL = "trimmed"
-ORIGIN_KEYS = ("saved", "first_saved", "by", "via", "model", "session", "outside", "fleet", "said")
+ORIGIN_KEYS = ("saved", "first_saved", "by", "via", "model", "session", "outside", "agent", "said")
 _LEVEL_KEYS = {
     "full": set(ORIGIN_KEYS),
     # `via: capture` stays at every level but off: it says the text is a template.
@@ -235,7 +236,7 @@ class Origin:
     model: str = ""
     session: str = ""
     outside: bool = False
-    fleet: bool = False
+    agent: bool = False  # saved by a child agent (core/child_agent.py)
     via: str = ""  # "capture": proposed by memory capture and accepted (memory/proposals.py)
     said: str = ""  # the person's own words this turn, save_check.request_in, for a model's save
 
@@ -288,7 +289,7 @@ def origin_fields(origin: Origin, level: str, before: dict, now: datetime) -> di
         "model": model,
         "session": session,
         "outside": "yes" if outside else "",
-        "fleet": "yes" if origin.fleet else "",
+        "agent": "yes" if origin.agent else "",
         "said": said,
     }
     keep = _LEVEL_KEYS[level_of(level)]
@@ -421,14 +422,13 @@ def left_out_line(names: list) -> str:
 _WHERE = {"project": "for this project", "user": "about you, for every project"}
 PERSONS = (
     "not saved: {name} ({where}) is a memory the person saved, so only they change it. Tell "
-    "them what you would change: they can edit it in Settings > Memory in MinniCode Desktop, "
-    "or save it again with /remember. For a different fact, use another name."
+    "them what you would change: they can save it again with /remember. For a different fact, "
+    "use another name."
 )
 CHANGED_OUTSIDE = (
     "not saved: {name} ({where}) was written or changed outside MinniCode, so it is not known "
     "who wrote it, and only the user changes it. Tell them what you would change: if it is "
-    "theirs, they save it again with /remember or Edit in Settings > Memory. For a different "
-    "fact, use another name."
+    "theirs, they save it again with /remember. For a different fact, use another name."
 )
 FILES_GONE = (
     "not saved: every project file it names is missing ({paths}), so memory upkeep would put it "
@@ -436,8 +436,8 @@ FILES_GONE = (
 )
 PUT_AWAY = (
     "not saved: a memory named {name} was put away by memory upkeep (/memory archived says "
-    "why), and only the user brings it back: /memory keep {name}, or Bring back in Settings > "
-    "Memory in MinniCode Desktop. For a different fact, use another name."
+    "why), and only the user brings it back: /memory keep {name}. For a different fact, use "
+    "another name."
 )
 OTHER_TIER = (
     "not saved: a memory named {name} already exists {where}. To update that one, save it "
@@ -457,6 +457,12 @@ def persons(meta: dict, level: str = DEFAULT_LEVEL) -> bool:
     from minni_code.memory import lifecycle
 
     return lifecycle.never_the_models(meta, sources_off=level_of(level) == "off")
+
+
+def _said(what: str, ours: str) -> str:
+    """The refusal in the front end's words: an app has a screen where the terminal has a
+    command."""
+    return extensions.current().says(what) or ours
 
 
 def model_save_refusal(
@@ -483,15 +489,15 @@ def model_save_refusal(
         from minni_code.memory import lifecycle
 
         if lifecycle.whose(before) is lifecycle.Whose.OUTSIDE:
-            return CHANGED_OUTSIDE.format(name=slug, where=_WHERE[scope])
+            return _said("changed outside", CHANGED_OUTSIDE).format(name=slug, where=_WHERE[scope])
         if persons(before, level) and not (asked and lifecycle.asked_for(before)):
-            return PERSONS.format(name=slug, where=_WHERE[scope])
+            return _said("the person's memory", PERSONS).format(name=slug, where=_WHERE[scope])
         return taken
     if scope == "project" and archived_path(root, slug).is_file():
         # Saved again, the memory could never be put away (upkeep leaves a name that is both
         # saved and put away) nor kept (/memory keep refuses both); the save nudge asks again
         # as soon as upkeep empties a project.
-        return PUT_AWAY.format(name=slug)
+        return _said("memory put away", PUT_AWAY).format(name=slug)
     for other in SCOPES:
         if other != scope and _memory_path(root, slug, other).is_file():
             said = NAME_TAKEN if changed else OTHER_TIER
@@ -968,7 +974,7 @@ def write_memory(
     if asked:  # held to it above, under the name the model sent
         validate_slug(slug)
     elif origin is None or origin.by != "you":
-        # Only the person's own save (/remember, Desktop's Memory section) replaces a memory
+        # Only the person's own save (/remember, an app's Memory section) replaces a memory
         # the person saved or makes a same-named one in the other tier. The model's is
         # refused here, in the one writer, so no session of any kind can do either.
         refusal = model_save_refusal(root, name, scope, level)

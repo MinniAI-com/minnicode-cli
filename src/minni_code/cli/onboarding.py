@@ -24,6 +24,7 @@ from minni_code import extensions
 from minni_code.cli import settings
 from minni_code.cli.settings import Chooser, Texter
 from minni_code.core import eventlog
+from minni_code.llm.pro import PRICE as PRO_PRICE
 
 OPENROUTER_KEY_INFO_URL = "https://openrouter.ai/api/v1/auth/key"
 KEYS_PAGE = "https://openrouter.ai/settings/keys"
@@ -68,7 +69,7 @@ KEY_OPTIONS = (
     (_ANTHROPIC, "Anthropic API key: Claude, paid per use"),
     (_CLAUDE, "My Claude subscription, through Claude Code"),
     (_LOCAL, "A model on this computer, no key needed"),
-    (_PRO, "MinniCode Pro: $20 a month, no key of your own"),
+    (_PRO, f"MinniCode Pro: {PRO_PRICE}, no key of your own"),
 )
 
 
@@ -79,14 +80,14 @@ def key_options() -> list:
     return [row for row in KEY_OPTIONS if row[0] != _CLAUDE or config_module.CLAUDE_PLAN]
 
 
-# Set by _drivers: the app's own answer functions were passed in. Desktop's control agent asks
+# Set by _drivers: the app's own answer functions were passed in. An app's control agent asks
 # through them without an active reader, so the reader alone would say "terminal" and the key
 # dialog would show "Quit" and "/settings".
 _passed = threading.local()
 
 
 def _in_app() -> bool:
-    """The Desktop app (or VS Code) answers these dialogs, not a terminal (pick_drivers)."""
+    """An app answers these dialogs, not a terminal (pick_drivers)."""
     if getattr(_passed, "remote", False):
         return True
     return getattr(settings.active_reader(), "remote", False) is True
@@ -451,7 +452,7 @@ def enable_claude(
     return True
 
 
-# What Desktop keeps on screen for the Claude choice (key_result). In Desktop,
+# What an app keeps on screen for the Claude choice (key_result). In an app,
 # picking Claude makes it the start (settings._set_claude).
 CLAUDE_ON = "Claude subscription on. New sessions start on Claude."
 CLAUDE_ALREADY_ON = "Claude subscription is already on. New sessions start on Claude."
@@ -474,13 +475,13 @@ def _sign_in_to_claude(console, choose, status, launch, wait_s, sleep) -> bool:
 
 
 def _popup(choose, title: str, text: str, rows: list, default):
-    """A choice in Desktop's own pop-up window (input_request popup). The terminal never gets
+    """A choice in an app's own pop-up window (input_request popup). The terminal never gets
     one: its status is a printed line."""
     return choose(title, text, rows, default, popup=True)
 
 
 def _sign_in_result(choose, signed_in: bool, detail: str) -> None:
-    """Desktop: the sign-in's outcome, and its error if there is one, stays in a pop-up until a
+    """An app: the sign-in's outcome, and its error if there is one, stays in a pop-up until a
     button is pressed. Continue after a sign-in, Dismiss after a failure."""
     if choose is None or not _in_app():
         return
@@ -527,8 +528,8 @@ _CHECK = "check"
 
 
 def claude_status_text(signed_in: bool, detail: str, on: bool) -> str:
-    """Claude's status: a printed line in the terminal, the text of Desktop's
-    pop-up. From `claude auth status` and the saved use_claude; sentences, since Desktop's
+    """Claude's status: a printed line in the terminal, the text of an app's
+    pop-up. From `claude auth status` and the saved use_claude; sentences, since an app's
     dialog joins lines."""
     from minni_code.llm import claudecli
 
@@ -565,7 +566,7 @@ def claude_status(
     sleep: Callable[[float], None] = time.sleep,
 ) -> bool:
     """The Claude choice of Add or change a key. The terminal prints the status and goes on
-    (enable_claude). Desktop shows it in a pop-up with the next step: sign in, turn on,
+    (enable_claude). An app shows it in a pop-up with the next step: sign in, turn on,
     keep on or check again. True once the subscription is on; Close reports nothing."""
     from minni_code.llm import claudecli
 
@@ -608,7 +609,7 @@ def claude_status(
     return False
 
 
-# What each key's status adds after "is saved" in Desktop's pop-up. Check the saved key sends
+# What each key's status adds after "is saved" in an app's pop-up. Check the saved key sends
 # the saved key to its own provider, once.
 _KEY_TERMS = {
     _OPENROUTER: (
@@ -662,7 +663,7 @@ def key_status(
     opener: Optional[Callable[[str], bool]] = None,
 ) -> Optional[str]:
     """The NVIDIA, OpenRouter or Anthropic choice of Add or change a key. The terminal prints the
-    status and asks for the paste. Desktop shows it in a pop-up: paste, replace or check the
+    status and asks for the paste. An app shows it in a pop-up: paste, replace or check the
     saved key. The key saved now, or None when the person went back (nothing reported)."""
     name, _, config_key, validator = _PROVIDERS[provider]
     key = _saved_key(config_key)
@@ -899,7 +900,7 @@ def _saved_key(config_key: str) -> str:
 
 
 PRO_ON = "Sessions start on MinniCode Pro, on DeepSeek V4.1 Flash. /model picks another Pro model."
-# Desktop: no session is open to type /model in, and its menu has no Pro models.
+# An app: no session is open to type /model in, and its menu has no Pro models.
 PRO_ON_APP = "Sessions start on MinniCode Pro, on DeepSeek V4.1 Flash."
 PRO_ALREADY_ON = "Sessions already start on MinniCode Pro. Nothing changed."
 PRO_IS_ON = "Sessions start on MinniCode Pro."
@@ -913,7 +914,7 @@ PRO_ENDING_ON = "Your MinniCode Pro plan is cancelled. It works until {day}."
 
 
 PRO_SUBSCRIBE = (
-    "You are signed in as {email}. MinniCode Pro is $20 a month. You pay for it on minniai.com, "
+    f"You are signed in as {{email}}. MinniCode Pro is {PRO_PRICE}. You pay for it on minniai.com, "
     "signed in there with the same account."
 )
 PRO_OPENED = (
@@ -1039,7 +1040,7 @@ def choose_pro(console, choose) -> bool:
 
 
 def _key_result(console, provider: str, outcome: str, text: str) -> None:
-    """Desktop's lasting word on a pasted key (saved, refused or already added): the notes go when
+    """An app's lasting word on a pasted key (saved, refused or already added): the notes go when
     the dialog closes, this stays until dismissed. Only the control agent's console asks for it
     (`key_results`); a terminal has already printed the same line. Never the key itself."""
     if getattr(console, "key_results", False) is True:
@@ -1369,7 +1370,7 @@ def ask_for_keys(
             if claude_status(console, choose):
                 return {"claude": "1"}
             if _in_app():
-                continue  # Desktop: the pop-up was closed, the menu again
+                continue  # An app: the pop-up was closed, the menu again
             return saved
         if choice == _PRO:
             if choose_pro(console, choose):

@@ -1,6 +1,5 @@
 import fnmatch
 import glob
-import itertools
 import os
 import re
 import shutil
@@ -11,19 +10,24 @@ import time
 from typing import Optional
 
 from minni_code.core import interrupt, toolresult
-from minni_code.tools import handed_on, left_out, ran, wildcards
+from minni_code.tools import copies, handed_on, left_out, old_git, plain_wildcards, ran, wildcards
 from minni_code.tools.fs import (
-    FLEET_STATE,
+    MINNICODE_DIR,
     NOISE_DIRS,
+    OPEN_IN_MINNICODE_DIR,
+    RECORD_WRITE,
     SECRET_PATTERNS,
     SYSTEM_FOLDER,
     ToolError,
     _resolve,
+    asks_for_a_secret,
     assert_allowed_root,
     holds_credentials,
-    is_fleet_state_path,
     is_memory_dir_path,
+    is_record,
+    is_record_path,
     is_secret_path,
+    location_judge,
     may_be_code,
     refused_location,
     unsafe_name_form,
@@ -356,7 +360,8 @@ _TOKENS = re.compile(r"[\s\"'=(),;|&<>]+")
 
 
 # A name for each secrets pattern, to test a wildcard against: `type .en?` would print the
-# .env it matched. "*.env" is judged by the real files instead.
+# .env it matched. "*.env" is judged by the real files instead, and so is a wildcard that fits
+# ordinary files as well (`*.json`: fs.asks_for_a_secret, handed_on.py, _wildcard_files_reason).
 _SECRET_SAMPLES = tuple(pat.replace("*", "x") for pat in SECRET_PATTERNS if pat != "*.env")
 _ENV_FILES = 50_000
 _ENV_SECONDS = 2.0
@@ -380,17 +385,32 @@ def _env_file_there(root: str, token: str) -> bool:
     return False
 
 
-def _secret_reference(text: str, root: str) -> Optional[str]:
+def _may_be_a_secret(token: str) -> bool:
+    """A wildcard whose name fits a secrets file's: `*.json` fits credentials.json."""
+    name = token.strip("`").replace("\\", "/").rsplit("/", 1)[-1].lower()
+    if token.startswith("-") or name in ("*", "*.*") or not any(c in name for c in "*?["):
+        return False
+    return any(fnmatch.fnmatchcase(sample.lower(), name) for sample in _SECRET_SAMPLES)
+
+
+# Not a plain command (plain_wildcards.py), so what the wildcard fits is not known.
+NOT_PLAIN = (
+    "'{wild}' could stand for a secrets file, and this command does not show what it stands for: "
+    "name the files you want, or use the search_files tool"
+)
+
+
+def _secret_reference(text: str, root: str, judged=frozenset()) -> Optional[str]:
+    """`judged`: the wildcards that the files they fit decide (plain_wildcards.judged)."""
     for token in _TOKENS.split(text or ""):
         token = token.strip()
         if not token or token.startswith("-"):
             continue
         if is_secret_path(token) and (not may_be_code(token) or _env_file_there(root, token)):
             return token
-        name = token.replace("\\", "/").rsplit("/", 1)[-1]
-        if any(c in name for c in "*?[") and name not in ("*", "*.*"):
-            folded = name.lower()
-            if any(fnmatch.fnmatchcase(sample.lower(), folded) for sample in _SECRET_SAMPLES):
+        if _may_be_a_secret(token):
+            wild = token.strip("`").replace("\\", "")
+            if asks_for_a_secret(wild.rsplit("/", 1)[-1].lower()) or wild not in judged:
                 return token
     return None
 
@@ -500,6 +520,8 @@ def _alias_or_resolved_reason(root: str, text: str, waive: bool = True) -> Optio
                 and not os.path.exists(os.path.join(root, token))
             ):
                 reason = None  # git's HEAD~1 style refs are not files
+            if reason and "trailing dot" in reason and os.name != "nt":
+                reason = None  # only Windows drops it; `sed 's|^\\./||'` is no path at all
             if reason and "::" in token and token.count(":") == 2:
                 reason = None  # tests/test_x.py::test_a
             if reason and "data stream" in reason and os.name != "nt":
@@ -657,93 +679,192 @@ def _only_lists(text: str) -> bool:
     return bool(programs) and all(p in _NAME_LISTERS | _CD_COMMANDS for p in programs)
 
 
-def _filled(cwd: str, word: str):
+def _filled(cwd: str, word: str, every: bool = False):
     """What the shell puts in place of a wildcard, up to a limit. A name with a leading dot is
-    matched too: a shell can be told to (dotglob)."""
+    matched too: a shell can be told to (dotglob). `every`: the command runs because of what is
+    found here, so a limit that is reached is TooMany."""
     path = os.path.join(cwd, os.path.expanduser(word)).replace("[^", "[!")
     folder, name = os.path.split(path)
     patterns = [path] + ([os.path.join(folder, "." + name)] if name[:1] in "*?[" else [])
     until = time.monotonic() + _WILD_SECONDS
     for pattern in patterns:
-        for found in itertools.islice(glob.iglob(pattern, recursive=True), _WILD_FILES):
-            yield found
-            if time.monotonic() > until:
+        for n, found in enumerate(glob.iglob(pattern, recursive=True), 1):
+            if n > _WILD_FILES or time.monotonic() > until:
+                if every:
+                    raise handed_on.TooMany
                 return
+            yield found
 
 
-def _wildcard_files_reason(cwd: str, text: str) -> Optional[str]:
+_KEPT = re.compile(r"(?:^|[;&|\s])\w+=[^\s;]*[*?\[]")  # a wildcard in a variable
+
+
+def _taken_apart(text: str) -> set[str]:
+    """`cat $(dirname c*.json/x)`: the wildcards in the folder part of a path, each as a path of
+    its own, when a part of the command gets words from another part, which may cut the end off."""
+    if not _GIVEN.search(text) and not _KEPT.search(text):
+        return set()
+    paths = (re.sub(r"^\w+=", "", w.strip()) for w in _whole_paths(text))
+    parts = [p.split("/") for p in paths if "/" in p]
+    return {
+        "/".join(p[:n])
+        for p in parts
+        for n in range(1, len(p))
+        if any(c in p[n - 1] for c in "*?[")
+    }
+
+
+def _wildcard_files_reason(
+    cwd: str, text: str, own=frozenset(), every=False, passed: Optional[set] = None
+) -> Optional[str]:
     """A wildcard that stands for a file no command may open, judged on the real files behind it
-    (the name itself passes the other checks, what it stands for may not)."""
-    for word in {w.strip() for w in _whole_paths(text)}:
-        if not any(c in word for c in "*?["):
+    (the name itself passes the other checks, what it stands for may not). `own`: the words a
+    search gets as they are written, whose secrets files handed_on.py judges. `every`: _filled.
+    `passed`: the wildcards of this command that were looked at and may run, each with its folder.
+    """
+    passed = set() if passed is None else passed
+    refused = location_judge()
+    for word in {w.strip() for w in _whole_paths(text)} | _taken_apart(text):
+        if not any(c in word for c in "*?[") or (cwd, word) in passed:
             continue
+        judged = every and word not in own and _may_be_a_secret(word)
         try:
-            for found in _filled(cwd, word):
+            for found in _filled(cwd, word, every):
+                if judged and handed_on.is_a_link(found):
+                    raise handed_on.TooMany  # `cat src/p*`: src/plain may be a key's other name
                 real = os.path.realpath(found)
-                shown = os.path.relpath(found, cwd)
                 if is_memory_dir_path(real):
                     return (
                         ".minni_code/ holds MinniCode's own settings, sessions and keys; hands off"
                     )
-                why = refused_location(real)
+                why = refused(real)
                 if why:
+                    shown = os.path.relpath(found, cwd)
                     return f"'{word}' stands for '{shown}' among others, which is inside {why}"
-                if is_secret_path(real) and not os.path.basename(found).startswith("."):
+                hidden = os.path.basename(found).startswith(".")
+                if is_secret_path(real) and not hidden and word not in own:
+                    shown = os.path.relpath(found, cwd)
                     return (
-                        f"'{word}' stands for '{shown}' among others, which is a secrets file; "
-                        "its contents must not reach the model"
+                        f"'{word}' stands for '{shown}' among others, which is a secrets file: "
+                        f"{_name_the_files(shown)}"
                     )
         except (OSError, ValueError, re.error):
+            if every:
+                raise handed_on.TooMany from None
             continue
+        passed.add((cwd, word))
     return None
 
 
-# A fleet's record (fs.FLEET_STATE) is readable, so only a command that writes, moves or deletes
-# is refused there: one of these programs, or a redirect into it.
+# Another program's record in .minnicode/ (fs.is_record) is readable, so only a command that writes,
+# moves or deletes is refused there: one of these programs, or a redirect into it.
 _WRITE_PROGRAMS = re.compile(
     r"(?<![\w.-])(?:copy|xcopy|robocopy|move|ren|rename|del|erase|rd|rmdir|mkdir|md|cp|mv|rm|"
     r"tee|touch|truncate|ln|install|rsync|dd|unzip|tar|set-content|add-content|out-file|"
     r"clear-content|new-item|remove-item|move-item|copy-item|rename-item|ni|ri|mi|cpi|rni|sc|ac|"
-    r"clc|sed\s[^|;&]*-i|perl\s[^|;&]*-\w*i)(?:\.exe)?(?![\w.-])",
+    r"clc|unlink|shred|trash|sed\s[^|;&]*-i|perl\s[^|;&]*-\w*i|"
+    r"g?find\s[^|;&]*\s-(?:delete|fprint0?|fprintf|fls)|"
+    r"git\s[^|;&]*?\b(?:rm|mv|checkout|restore|clean))(?:\.exe)?(?![\w.-])",
     re.IGNORECASE,
 )
-_REDIRECT = re.compile(r"\d*>>?\s*(?!&)(\"[^\"]*\"|'[^']*'|[^\s|&;<>]+)")
-FLEET_STATE_WRITE = (
-    "a fleet's record in .minnicode/fleets/ decides what it runs; only MinniCode writes it"
+# git clean with -x or -X deletes what git ignores too, and the records are ignored.
+_CLEANS_IGNORED = re.compile(r"\bgit\s[^|;&]*?\bclean\s(?:[^|;&]*\s)?-[a-wyzA-WYZ]*[xX]")
+_LEAVES_RECORDS = re.compile(r"\s(?:-e|--exclude)[=\s]?[\"']?/?\.minnicode|\s(?:-\w*n|--dry-run)")
+CLEANS_RECORDS = (
+    "git clean -x would delete .minnicode/ too, where another program keeps its plan: add "
+    "-e .minnicode"
 )
+# A part of a command that is given what it works on by another part.
+_GIVEN = re.compile(r"\$|`|\bxargs\b|%\w")
+_REDIRECT = re.compile(r"\d*>>?\s*(?!&)(\"[^\"]*\"|'[^']*'|[^\s|&;<>]+)")
 
 
-def _fleet_state(cwd: str, word: str) -> bool:
-    """`word`, resolved from `cwd`, names a fleet's record or what is in it, or could (a
-    wildcard), or is the .minnicode folder that holds one (a move or delete takes it along)."""
+def _records_in(folder: str) -> list[str]:
+    """The records that are in this .minnicode folder now."""
+    try:
+        return [
+            e.name.lower() for e in os.scandir(folder) if is_record(e.name.lower(), not e.is_dir())
+        ]
+    except OSError:
+        return []
+
+
+def _may_be_record(name: str, last: bool, there: list[str], spelled: bool) -> bool:
+    """A name with a wildcard, directly in .minnicode/, may stand for a record: one that is there,
+    or, in a folder the command spells out, one that begins like nothing a person may write."""
+    if any(fnmatch.fnmatchcase(record, name) for record in there):
+        return True
+    if not spelled or (last and "." in name):
+        return False
+    return name[0] in "*?[" or not any(
+        fnmatch.fnmatchcase(own, name) for own in OPEN_IN_MINNICODE_DIR
+    )
+
+
+def _names_a_record(cwd: str, word: str) -> bool:
+    """`word`, resolved from `cwd`, names another program's record in a .minnicode folder or what
+    is in it, or could (a wildcard), or is the .minnicode folder that holds one (a move or delete
+    takes it along)."""
     wild = any(c in word for c in "*?[")
     try:
         path = os.path.join(cwd, os.path.expanduser(word))
         path = os.path.normpath(path) if wild else os.path.realpath(path)
     except (OSError, ValueError):
         return False
-    parts = [p.lower() for p in path.replace("\\", "/").split("/") if p]
-    for a, b in zip(parts, parts[1:], strict=False):
-        if fnmatch.fnmatchcase(FLEET_STATE[0], a) and fnmatch.fnmatchcase(FLEET_STATE[1], b):
+    path = path.replace("\\", "/")
+    if not wild and is_record_path(path):
+        return True
+    parts = [p for p in path.split("/") if p]
+    for i, part in enumerate(parts):
+        part = part.lower()
+        if not fnmatch.fnmatchcase(MINNICODE_DIR, part):
+            continue
+        # `*` fits every folder's name: then only a record that is really there counts.
+        spelled = part.startswith(".")
+        head = path[: len(path) - len("/".join(parts[i:]))]
+        there = _records_in(os.path.join(head, MINNICODE_DIR))
+        if i == len(parts) - 1:
+            if there or (wild and spelled):
+                return True
+            continue
+        name, last = parts[i + 1].lower(), i + 1 == len(parts) - 1
+        if any(c in name for c in "*?["):
+            if _may_be_record(name, last, there, spelled):
+                return True
+        elif is_record(name, last) if spelled else name in there:
             return True
-    if parts and fnmatch.fnmatchcase(FLEET_STATE[0], parts[-1]):
-        return wild or os.path.isdir(os.path.join(path, FLEET_STATE[1]))
     return False
 
 
-def _fleet_state_reason(cwd: str, segment: str) -> Optional[str]:
-    """A write, move or delete in a fleet's record, by any path in the segment, a redirect, or
-    the folder the segment runs in."""
+def _record_reason(cwd: str, segment: str) -> Optional[str]:
+    """A write, move or delete in another program's record, by any path in the segment, a redirect,
+    or the folder the segment runs in."""
     for m in _REDIRECT.finditer(segment):
-        if _fleet_state(cwd, m.group(1).strip("\"'")):
-            return FLEET_STATE_WRITE
+        if _names_a_record(cwd, m.group(1).strip("\"'")):
+            return RECORD_WRITE
     if not _WRITE_PROGRAMS.search(segment):
         return None
-    if is_fleet_state_path(cwd):
-        return FLEET_STATE_WRITE
-    for word in {*_path_tokens(segment), *(w.strip() for w in _whole_paths(segment))}:
-        if word and not word.startswith("-") and _fleet_state(cwd, word):
-            return FLEET_STATE_WRITE
+    if _CLEANS_IGNORED.search(segment):
+        if _LEAVES_RECORDS.search(segment):
+            return None
+        if _records_in(os.path.join(cwd, MINNICODE_DIR)):
+            return CLEANS_RECORDS
+    if is_record_path(cwd):
+        return RECORD_WRITE
+    return RECORD_WRITE if _has_a_record(cwd, segment) else None
+
+
+def _has_a_record(cwd: str, text: str) -> bool:
+    words = {*_path_tokens(text), *(w.strip() for w in _whole_paths(text))}
+    return any(w and not w.startswith("-") and _names_a_record(cwd, w) for w in words)
+
+
+def _given_record_reason(cwd: str, text: str) -> Optional[str]:
+    """`for d in .minnicode/runs; do rm -r "$d"; done`: the part that deletes does not name what
+    it deletes, so a record that any part of the command names counts."""
+    writes = (p for p in _SEGMENT_SPLIT.split(text) if _WRITE_PROGRAMS.search(p))
+    if any(_GIVEN.search(part) for part in writes) and _has_a_record(cwd, text):
+        return RECORD_WRITE
     return None
 
 
@@ -818,7 +939,8 @@ def _reads_below(
     if program in _GREPS:
         return words if left_out.recursive(args) else None
     if program in _SEARCHERS:
-        return words
+        read = left_out.options(program, args) if program == "rg" else None
+        return read[1] if read else words  # not what its -g or -t is given
     if program in _COPIERS:
         if program in ("cp", "gcp") and not _has_flag(args, "rRa", "--recursive", "--archive"):
             return None
@@ -890,11 +1012,57 @@ def _windows_reads_below(program: str, args: list[str], followed: bool) -> Optio
     return None
 
 
-def _env_file_below(folder: str, args: list[str]) -> Optional[str]:
-    """A .env in `folder` that a recursive grep with these words would print, or None. A courtesy
-    for ordinary projects, not a wall."""
-    found = handed_on.env_files(folder)
-    return next((f for f in found if left_out.grep_prints(os.path.basename(f), args)), None)
+def _name_the_files(secret: str) -> str:
+    return (
+        "leave it out by naming the files you want, or pick them with find and ! -name "
+        f"'{os.path.basename(secret)}', or use the search_files tool"
+    )
+
+
+def _env_file_below(
+    folder: str, program: str, args: list[str], known: bool, every: bool, place: str = "."
+) -> Optional[str]:
+    """A .env in `folder`, or a secrets file one of these words fits (--include='*.json'), that a
+    recursive grep or an rg with them would print, or None. `known`: an option after the first
+    file is still one. A courtesy for ordinary projects, not a wall."""
+    names = [name for word in args for _folder, name in handed_on.wildcards_in(word)]
+    for found in handed_on.secret_files(folder, names, every, follows=False):
+        if program != "rg":
+            printed = left_out.grep_prints(found, args if known else [], place)
+        else:
+            printed = left_out.rg_prints(found, args) and (
+                os.path.basename(found).lower().startswith(".env")  # refused, ignored or not
+                or not _rg_ignores(folder, found, args)
+            )
+        if printed:
+            if every and not handed_on.is_a_secrets_file(os.path.join(folder, found)):
+                raise handed_on.TooMany  # a link
+            return found
+    return None
+
+
+def _rg_ignores(folder: str, path: str, args: list[str]) -> bool:
+    """An rg that is not told otherwise skips what .gitignore names, a tracked file too."""
+    from minni_code.tools import git
+
+    given = left_out.options("rg", args)
+    if given is None or any(name == "u" or name.startswith(("no-", "unr")) for name in given[0]):
+        return False
+    if os.environ.get("RIPGREP_CONFIG_PATH"):
+        return False  # it may say otherwise there, or in an ignore file of its own:
+    here = os.path.dirname(os.path.join(os.path.realpath(folder), path))
+    while True:
+        if any(os.path.exists(os.path.join(here, name)) for name in (".ignore", ".rgignore")):
+            return False
+        above = os.path.dirname(here)
+        if above == here:
+            break
+        here = above
+    try:
+        done = git.run_bytes(folder, ["check-ignore", "-q", "--no-index", "--", path], 5)
+    except (OSError, ToolError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0
 
 
 def _is_there(cwd: str, word: str) -> bool:
@@ -925,7 +1093,7 @@ def _git_outside_index(args: list[str]) -> Optional[tuple[str, str, list[str]]]:
     return None
 
 
-def _recursive_reason(root: str, text: str, nesting: int = 0) -> Optional[str]:
+def _recursive_reason(root: str, text: str, nesting: int = 0, every=False) -> Optional[str]:
     """A command that reads every file under a folder: refused when a credential folder is among
     them (`grep -r x ~` reads .ssh), and for a grep that would print a project's .env.
     search_files skips both."""
@@ -957,7 +1125,7 @@ def _recursive_reason(root: str, text: str, nesting: int = 0) -> Optional[str]:
             continue
         if program in _SHELLS | _WINDOWS_SHELLS and nesting < _MAX_NESTING:
             for a in [a for a in args if " " in a] + _command_tail(args):
-                reason = _recursive_reason(cwd, a, nesting + 1)
+                reason = _recursive_reason(cwd, a, nesting + 1, every)
                 if reason:
                     return reason
         piped = any("xargs" in map(_program_name, c[:2]) for c in commands[at + 1 : at + 4])
@@ -985,11 +1153,11 @@ def _recursive_reason(root: str, text: str, nesting: int = 0) -> Optional[str]:
                     f"'{program}' would read everything under '{place}', {held} credential "
                     "place among it"
                 )
-        prints = program in _GREPS or (program == "rg" and left_out.shows_hidden(args))
+        prints = program in _GREPS or program == "rg"
         ordered = not left_out.files_first(text)
         if prints and not (ordered and left_out.names_only(options_of, args)):
-            for _place, path in folders:
-                found = _env_file_below(path, args if program in _GREPS and ordered else [])
+            for place, path in folders:
+                found = _env_file_below(path, program, args, ordered, every, place)
                 if found:
                     way = _way_through("rg" if program == "rg" else "grep", found, text)
                     return f"'{program}' would print '{found}': use the search_files tool, or {way}"
@@ -1002,7 +1170,8 @@ _FIND_BRANCHES = re.compile(r"\s(?:-o|-or|-prune|,)\s")
 def _way_through(finder: str, env: str, command: str) -> str:
     """How a command that would print `env` does run, by the program that finds the files. The
     pattern has the name's own letters: find and grep tell .ENV from .env."""
-    pattern = f"'{os.path.basename(env)[:4]}*'"
+    name = os.path.basename(env)
+    pattern = f"'{name[:4]}*'" if name.lower().startswith(".env") else f"'{name}'"
     if finder in ("find", "gfind"):
         # Where left_out does not take a `! -name` out, its name is judged as a file asked for.
         if os.name == "nt" or _FIND_BRANCHES.search(command):
@@ -1012,15 +1181,28 @@ def _way_through(finder: str, env: str, command: str) -> str:
         "grep": f"add --exclude={pattern}",
         "tar": f"add --exclude={pattern} before the folder",
         "git": "name the files you want (git ls-files '*.py')",
-        "ls": "leave out its -a",
-    }.get(finder, "leave out the option that shows hidden files")
+        "ls": "leave out its -a" if name[:1] == "." else "name the files you want",
+        "rg": f"add -g '!{pattern[1:]}",
+    }.get(
+        finder,
+        (
+            "leave out the option that shows hidden files"
+            if name[:1] == "."
+            else "name the files you want"
+        ),
+    )
 
 
-def _handed_on_reason(root: str, command: str) -> Optional[str]:
+def _handed_on_reason(root: str, command: str, judged=frozenset()) -> Optional[str]:
     """A .env that one part of the command finds and another prints: `find . -exec cat {} +`."""
-    found = handed_on.printed(root, command)
+    found = handed_on.printed(root, command, judged)
     if not found:
         return None
+    if re.search(r"[*?\[]", found.finder):
+        return (
+            f"'{found.program}' would print '{found.env}', a secrets file that '{found.finder}' "
+            f"takes in: {_name_the_files(found.env)}"
+        )
     from_it = (
         " out of the archive" if found.finder == "tar" else f", which '{found.finder}' hands it"
     )
@@ -1190,20 +1372,41 @@ def only_reads(command: str) -> bool:
     return started
 
 
+NULL_CHARACTER = "the command has a null character in it, and no shell runs one: write it without"
+
+
 def command_escape_reason(root: str, command: str) -> Optional[str]:
     """Why `command` must not run, or None if it may: judged as written and as the shell will
     read it (flatten), and refused if either is refused. What a search is told to skip is taken
     out first (left_out.py)."""
+    if "\0" in (command or ""):
+        return NULL_CHARACTER
+    judged = plain_wildcards.judged(os.path.realpath(root), command or "", _may_be_a_secret)
+    if judged:
+        judged |= {_expand_env(word) for word in judged}  # ~/src/*.json
+        try:
+            return _judged_reason(root, command, judged)
+        except handed_on.TooMany:
+            pass  # then its name decides
+    return _judged_reason(root, command, frozenset())
+
+
+def _judged_reason(root: str, command: str, judged: frozenset[str]) -> Optional[str]:
     from minni_code.tools import fs
 
     flat = flatten(command)
     searched = left_out.find_tests(command or "")
     named = left_out.excludes(searched)
+    # Read before flatten takes the quotes out.
+    own = handed_on.own_wildcards(command or "", judged)
     with fs.reading(only_reads(command or "") and only_reads(flat or "")):
-        reason = _escape_reason(root, named, searched)
+        reason = _escape_reason(root, named, searched, own, judged)
         if reason is None and flat != (command or ""):
-            reason = _escape_reason(root, flatten(named), flatten(searched))
-    reason = reason or _handed_on_reason(root, command or "")
+            reason = _escape_reason(root, flatten(named), flatten(searched), own, judged)
+    reason = reason or _handed_on_reason(root, command or "", judged)
+    if reason is None:
+        copied = copies.printed(root, command or "")
+        reason = NOT_PLAIN.format(wild=copied) if copied else None
     if reason is None and wildcards.ON:
         taken = wildcards.taken_in(root, _expand_env(command or ""))
         if taken:
@@ -1214,9 +1417,17 @@ def command_escape_reason(root: str, command: str) -> Optional[str]:
     return reason
 
 
-def _escape_reason(root: str, command: str, searched: str) -> Optional[str]:
-    """`searched`: the command with its --exclude words, which say what a recursive grep prints."""
-    text = command or ""
+# The folder the command is in by then, not the one MinniCode was started in.
+_THIS_FOLDER = re.compile(r"(?:\$PWD|\$\{PWD\}|\$\(pwd\)|`pwd`)(?=[/\"'\s;|&)]|$)")
+
+
+def _escape_reason(
+    root: str, command: str, searched: str, own=frozenset(), judged=frozenset()
+) -> Optional[str]:
+    """`searched`: the command with its --exclude words, which say what a recursive grep prints.
+    `own`: _wildcard_files_reason. `judged`: _secret_reference."""
+    text = _THIS_FOLDER.sub(".", plain_wildcards.THIS_FOLDER.sub(".", command or ""))
+    searched = _THIS_FOLDER.sub(".", plain_wildcards.THIS_FOLDER.sub(".", searched))
     from minni_code.safety import admin
 
     # Admin mode lets machine commands, cmdlets and the registry through; paths are still
@@ -1269,7 +1480,7 @@ def _escape_reason(root: str, command: str, searched: str) -> Optional[str]:
         return ".minnicode.json sets what runs without asking; only the user changes it"
 
     expanded = _expand_env(_fill_in(text))
-    reason = _recursive_reason(root, _expand_env(_fill_in(searched)))
+    reason = _recursive_reason(root, _expand_env(_fill_in(searched)), every=bool(judged))
     if reason:
         return reason
     expanded = _LEFT_OUT.sub("", expanded)
@@ -1286,17 +1497,31 @@ def _escape_reason(root: str, command: str, searched: str) -> Optional[str]:
             return f"'{path}' is inside {why}"
 
     # A path that holds credentials, wherever it is.
-    secret = _secret_reference(expanded, root)
+    secret = _secret_reference(expanded, root, judged)
+    if secret and _may_be_a_secret(secret) and not asks_for_a_secret(os.path.basename(secret)):
+        return NOT_PLAIN.format(wild=secret)
     if secret:
         return f"'{secret}' is a secrets file; its contents must not reach the model"
-    return _cd_chain_reason(root, expanded)
+    return _cd_chain_reason(root, expanded, own, every=bool(judged))
+
+
+def _after_first_cd(cwd: str, text: str) -> tuple[str, str]:
+    """(the folder, the rest) of `cd src && cat *.json`, whose wildcard is src's; as given when the
+    text does not start with a cd into a folder that is there. Not in cmd, where a cd to another
+    drive succeeds and moves nothing."""
+    first = re.match(r"\s*cd\s[^;|&<>()\n]+&&", text) if os.name != "nt" else None
+    target = _cd_target(first.group()) if first else None
+    folder = os.path.join(cwd, os.path.expanduser(target)) if target else ""
+    if not folder or not os.path.isdir(folder):
+        return cwd, text
+    return os.path.realpath(folder), text[first.end() :]
 
 
 _CD_COMMANDS = {"cd", "chdir", "pushd", "set-location", "sl"}
 _CD_FLAGS = re.compile(r"^(?:/d|-path|-literalpath)\s+", re.IGNORECASE)
 
 
-def _cd_chain_reason(root: str, expanded: str) -> Optional[str]:
+def _cd_chain_reason(root: str, expanded: str, own=frozenset(), every=False) -> Optional[str]:
     """Every relative path in a command lands in the folder the command is in at that point,
     not the working root: `cd .. && cd .. && type Windows\\win.ini` or `cd %USERPROFILE% &&
     type .aws\\credentials` would pass a gate that resolved them against the root. So the
@@ -1308,7 +1533,11 @@ def _cd_chain_reason(root: str, expanded: str) -> Optional[str]:
     if reason:
         return reason
     files_reason = (lambda *a: None) if _only_lists(expanded) else _wildcard_files_reason
-    reason = files_reason(cwd, expanded)
+    passed: set = set()
+    reason = files_reason(*_after_first_cd(cwd, expanded), own, every, passed)
+    if reason:
+        return reason
+    reason = _given_record_reason(*_after_first_cd(cwd, expanded))
     if reason:
         return reason
     starts = _starts_command(expanded)
@@ -1333,8 +1562,9 @@ def _cd_chain_reason(root: str, expanded: str) -> Optional[str]:
             _alias_or_resolved_reason(cwd, segment, waive=starts[at])
             or _whole_path_reason(cwd, segment, waive=at == 0)
             or _wildcard_reason(cwd, segment)
-            or files_reason(cwd, segment)
-            or _fleet_state_reason(cwd, segment)
+            or files_reason(cwd, segment, own, every, passed)
+            or _record_reason(cwd, segment)
+            or old_git.reason(root, cwd, segment)
         )
         if reason:
             return reason
@@ -1343,8 +1573,10 @@ def _cd_chain_reason(root: str, expanded: str) -> Optional[str]:
 
 def check_command(root: str, command: str) -> None:
     reason = command_escape_reason(root, command)
-    if reason and "search_files" in reason:
+    if reason and ("search_files" in reason or reason == NULL_CHARACTER):
         raise ToolError(f"Refused: {reason}.")  # the way through is in the reason
+    if reason == RECORD_WRITE:
+        raise ToolError(f"Refused: {reason}")
     if reason and "is a secrets file" in reason:
         # Not a path problem: a location hint would send the model looking
         # for another spelling of the same file.
@@ -1422,7 +1654,7 @@ def _git_ignores_bare_folders(env: dict) -> None:
     """Git in a command uses a repository only where there is a `.git`, or the one named with
     --git-dir: a plain folder of a cloned repo that only looks like a repository is not one.
     Added after any settings the user passes the same way; git before 2.38
-    ignores it."""
+    ignores it, and old_git.py refuses the command instead."""
     try:
         count = max(0, int(env.get("GIT_CONFIG_COUNT") or 0))
     except ValueError:
@@ -1443,10 +1675,10 @@ def child_env() -> dict:
     # setting wins.
     env.setdefault("PYTHONIOENCODING", "utf-8")
     _git_ignores_bare_folders(env)
-    from minni_code.safety import child_rules as fleet_rules
+    from minni_code.safety import child_rules
 
-    if fleet_rules.is_child():
-        env = fleet_rules.tool_env(env)  # a fleet child's commands cannot sign in anywhere
+    if child_rules.is_child():
+        env = child_rules.tool_env(env)  # a child agent's commands cannot sign in anywhere
     return env
 
 
@@ -2112,10 +2344,10 @@ def window_note(window) -> str:
     """Why `window` ran as a plain background start, or "" when a window can open."""
     if not (window is True or str(window).lower() == "true"):
         return ""
-    from minni_code.safety import child_rules as fleet_rules
+    from minni_code.safety import child_rules
 
-    if fleet_rules.is_child():
-        return "(no window in a fleet: it runs in the background) "
+    if child_rules.is_child():
+        return "(no window for a child agent: it runs in the background) "
     if sys.platform != "win32":
         return "(a terminal window opens on Windows only for now: it runs in the background) "
     if getattr(sys, "frozen", False):

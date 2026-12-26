@@ -73,7 +73,7 @@ Commands:
                         show the words that bring a saved memory up in your message, or set
                         them (commas between triggers); --derived goes back to the ones
                         MinniCode works out from its name and description. Two real words a
-                        trigger: CI, UI and DB do not count ('ci setup pipeline', not 'ci setup')
+                        trigger: CI, UI and DB do not count ('ci setup steps', not 'ci setup')
   /memory proposed [accept|drop <name>]
                         memory capture's proposals (trial): list them, accept one into this
                         project's memory, or drop it (not proposed again for 30 days)
@@ -129,7 +129,7 @@ Commands:
                         /mcp import <name> (or <tool>:<name>) copies one from Claude Code,
                         Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI or Codex;
                         /mcp --help and /mcp add --help show every form
-  /skills               your skills and the project's: Markdown playbooks in
+  /skills               your skills and the project's: Markdown files in
                         ~/.minni_code/skills/ or .minnicode/skills/; /<name> [task] uses one
   /plugins              the plugins you use in Claude Code and the ones you add, each with the
                         skills it would add, its MCP servers and what is never used (hooks,
@@ -185,10 +185,10 @@ class SessionState:
     # adopted before the next model call or dropped if the history changed meanwhile.
     pending_summary: Optional[object] = None
     # Numbered inputs this process handled, and how long the undo stack was when each began
-    # (the Desktop app's checkpoints).
+    # (an app's checkpoints).
     turn: int = 0
     turn_marks: dict = field(default_factory=dict)
-    # Paths for the next model message (/attach, /paste, the Desktop app's attachments).
+    # Paths for the next model message (/attach, /paste, an app's attachments).
     pending_attachments: list = field(default_factory=list)
     # The per-step save's unsubscribe (session_life.start_session), called at end_session.
     step_saver: Optional[object] = None
@@ -311,7 +311,7 @@ def undo_last_turn(state, force: bool = False) -> str:
 
 def _screen_here(console) -> bool:
     """Whether /models can draw the Models screen: a real terminal with the full-screen boxes.
-    A pipe, a test or the Desktop app gets the catalog."""
+    A pipe, a test or an app gets the catalog."""
     from minni_code.cli import settings
 
     if interrupt.remote():
@@ -464,10 +464,10 @@ def handle_command(text: str, state: SessionState) -> bool:
     cmd, _, arg = text.partition(" ")
     arg = arg.strip()
     console = state.console
-    from minni_code.safety import child_rules as fleet_rules
+    from minni_code.safety import child_rules
 
-    if fleet_rules.is_child() and cmd in fleet_rules.REFUSED_COMMANDS:
-        ui.print_error(console, f"{cmd} is {fleet_rules.REFUSED_NOTE}.")
+    if child_rules.is_child() and cmd in child_rules.REFUSED_COMMANDS:
+        ui.print_error(console, f"{cmd} is {child_rules.REFUSED_NOTE}.")
         return True
 
     if cmd == "/help":
@@ -705,7 +705,7 @@ def handle_command(text: str, state: SessionState) -> bool:
         elif (
             arg in config_module.KEY_PROVIDERS
             and not config_module.ready_key(state.cfg, state.client, arg)
-            and not interrupt.remote()  # Desktop's Start on lists only what is set up
+            and not interrupt.remote()  # An app's Start on lists only what is set up
         ):
             name = model_search.PROVIDER_NAMES[arg]
             ui.print_error(console, f"No {name} key yet: /models adds one.")
@@ -740,10 +740,10 @@ def handle_command(text: str, state: SessionState) -> bool:
             )
     elif cmd in ("/spawn", "/approve"):
         _run_command(state, cmd, arg)
-    elif cmd == "/fleet":
-        console.print(fleet_rules.DESKTOP_ONLY)
     elif cmd == "/mcp":
         _mcp(state, arg)
+    elif answer := extensions.current().command_answer(cmd):
+        console.print(answer)
     else:
         ui.print_error(console, f"Unknown command {cmd}. Type /help.")
     return True
@@ -918,7 +918,7 @@ def _memory_triggers(state: SessionState, arg: str) -> None:
     state.console.print(
         "[dim]A trigger fires when the start of your message holds all of its words; it needs "
         "two real words. Words under three letters (CI, UI, DB) and common words ('the') do "
-        "not count: write 'ci setup pipeline', not 'ci setup'.[/dim]"
+        "not count: write 'ci setup steps', not 'ci setup'.[/dim]"
     )
 
 
@@ -940,7 +940,7 @@ def _memory_archived(state: SessionState) -> None:
 
 def _memory_proposed(state: SessionState, arg: str) -> None:
     """/memory proposed [accept|drop <name>]: memory capture's proposals (memory/proposals.py).
-    Only this command, Desktop's Accept or the chat's tool with the person's yes moves one into
+    Only this command, an app's Accept or the chat's tool with the person's yes moves one into
     the index."""
     from minni_code.memory import capture_setting, load_system_prompt, proposals
 
@@ -1403,7 +1403,7 @@ def _remember_as_memory(state: SessionState, kind: str, text: str, scope: str = 
         return
 
     # The description is one line of the index: the first line of the text, its first
-    # sentence (the same line Desktop's Memory section writes). write_memory refuses anything
+    # sentence (the same line an app's Memory section writes). write_memory refuses anything
     # that is still not one line of plain text.
     from minni_code.memory import manage
 
@@ -2208,122 +2208,12 @@ def _server_state(server) -> str:
     return state
 
 
-MCP_VIEW_TOOLS = 200  # the most tools one server shows in the Tools tab
-
-
-def mcp_view(state: SessionState) -> dict:
-    """The fields of the app's mcp_servers message: what /mcp lists, as data. Targets are
-    masked like Claude Code's (external.mask_args, mask_url), so a hand-written key in an
-    argument never reaches the app."""
-    from minni_code.core import config as config_module
-    from minni_code.mcp import external
-
-    registry = mcp_registry(state)
-    scan = external.scan(state.cfg.root)
-    theirs = scan.servers
-    known = external.seen()
-    specs = [s.spec for s in registry.servers()]
-    servers = []
-    for server in registry.servers():
-        spec = server.spec
-        tools = registry.tools(spec.name)
-        if spec.url:
-            target = external.mask_url(spec.url)
-        else:
-            target = " ".join([spec.command, *external.mask_args(spec.args)])
-        servers.append(
-            {
-                "name": spec.name,
-                "source": "builtin" if spec.builtin else spec.source,
-                "kind": spec.kind,
-                "target": target,
-                "state": _server_state(server),
-                "error": server.error,
-                "description": spec.description,
-                "auth": spec.auth,
-                "env_names": sorted(spec.env),
-                "header_names": sorted(spec.headers),
-                "tools": (
-                    None
-                    if tools is None
-                    else [
-                        {
-                            "name": str(t.get("name")),
-                            "summary": _tool_summary(t.get("description")),
-                        }
-                        for t in tools[:MCP_VIEW_TOOLS]
-                    ]
-                ),
-                "saved_list": tools is not None and server.state != "running",
-                "also_in_claude": any(
-                    o.tool == "claude-code" and external.matches(spec, o) for o in theirs
-                ),
-                "also_in": _also_in(spec, theirs),
-                "auto_approve": list(spec.auto_approve),
-            }
-        )
-    return {
-        "servers": servers,
-        "external": [
-            {
-                "name": row.name,
-                "scope": row.scope,
-                "kind": row.kind,
-                "target": row.target(),
-                "tools": list(row.tools),
-                "ref": row.first.ref,
-                "new": _is_new(row, known, specs),
-                **_card(row, specs),
-            }
-            for row in _only_theirs(theirs, registry.servers())
-        ],
-        "notes": [*registry.notes, *scan.notes],
-        "config_path": str(config_module.USER_CONFIG_PATH),
-    }
-
-
-def _card(row, specs) -> dict:
-    """A row's import card: a different MinniCode server with its name refuses it, with why,
-    in place of the entry."""
-    from minni_code.mcp import external
-
-    card = external.card(row.first)
-    taken = external.name_taken(row.first, specs)
-    if taken and not card["refused"]:
-        card.update(new_name="", entry="", variables=[], refused=taken, digest="")
-    return card
-
-
 def _is_new(row, known, specs) -> bool:
     """A row to point out: never one whose name a different MinniCode server holds, which
     cannot be imported as it is."""
     from minni_code.mcp import external
 
     return external.is_new(row, known) and not external.name_taken(row.first, specs)
-
-
-def mcp_new_servers(state: SessionState) -> tuple:
-    """(how many, from which tools) of the other tools' servers MinniCode does not have and has
-    not shown before: the Tools tab's count, read once in the background as a Desktop session
-    starts. Reads the files only; starts nothing."""
-    from minni_code.mcp import external
-
-    servers = mcp_registry(state).servers()
-    specs = [s.spec for s in servers]
-    rows = _only_theirs(external.read(state.cfg.root), servers)
-    rows = [row for row in rows if not external.name_taken(row.first, specs)]
-    known = external.seen()
-    count = sum(1 for row in rows if external.is_new(row, known))
-    return count, external.new_tools(rows, known)
-
-
-def mark_mcp_seen(state: SessionState, refs) -> None:
-    """The Tools tab's Not now: the rows it showed as new (by ref) are remembered as seen."""
-    from minni_code.mcp import external
-
-    wanted = set(refs)
-    rows = _only_theirs(external.read(state.cfg.root), mcp_registry(state).servers())
-    external.mark_seen([s for row in rows if row.first.ref in wanted for s in row.servers])
 
 
 def _also_in(spec, theirs) -> list:
@@ -2690,7 +2580,7 @@ def _mcp_add(state: SessionState, rest: str) -> None:
 
 
 # The one question for a new server's description, asked by /mcp import
-# and /mcp add. Desktop's Add a server form says it in short beside its Description box.
+# and /mcp add. An app's Add a server form says it in short beside its Description box.
 DESCRIBE_EXAMPLE = "e.g. Postgres: read-only queries on the dev database"
 
 
@@ -3028,12 +2918,12 @@ def _styled_header(console, ask: str, why: str) -> str:
 
 def memory_capture_due() -> bool:
     """Memory capture's first-start question is still to be asked (memory/capture_setting.py):
-    unset, a person to ask, not a fleet or run child, not a rig (MINNICODE_NO_NOTICES)."""
+    unset, a person to ask, not a child agent or a run, not a rig (MINNICODE_NO_NOTICES)."""
     from minni_code.core import notices
     from minni_code.memory import capture_setting
-    from minni_code.safety import child_rules as fleet_rules
+    from minni_code.safety import child_rules
 
-    if capture_setting.is_set() or fleet_rules.is_child() or os.environ.get("MINNI_RUN_PARENT"):
+    if capture_setting.is_set() or child_rules.is_child() or os.environ.get("MINNI_RUN_PARENT"):
         return False
     return not os.environ.get(notices.NO_NOTICES_ENV)
 
@@ -3098,7 +2988,7 @@ def offer_auto_mode(state: SessionState, reader) -> None:
 
 
 def offer_copy_home(state: SessionState, reader) -> None:
-    """A repo's own MINNI.md (or Desktop's notes) is copied into MinniCode's home, where it is
+    """A repo's own MINNI.md (or an app's notes) is copied into MinniCode's home, where it is
     loaded in every later session, only after a yes (a cloned repo's must not be copied unasked
     and outlive its own deletion). Esc leaves it for next time."""
     from minni_code.memory import load_system_prompt, project
@@ -3438,7 +3328,7 @@ def _agent(state: SessionState, arg: str) -> None:
                 console.print(f"  {item_name} ({whose}) {title}: {about}", markup=False)
         console.print(
             "/agent <name> works as one from now on; /agent off works without; "
-            "minnicode --agent <name> starts as one; Desktop's Agents tab writes your own.",
+            "minnicode --agent <name> starts as one; to make your own, ask for one.",
             markup=False,
         )
         return
@@ -3537,7 +3427,7 @@ def start_github(state: SessionState) -> None:
     from minni_code.mcp.client import McpError
 
     if mcp_session.is_spawn_child():
-        return  # a fleet agent starts only the servers its grant names, when it uses one
+        return  # a child agent starts only the servers its grant names, when it uses one
     try:
         registry = mcp_registry(state)
         server = registry.server("github")
@@ -3744,45 +3634,3 @@ def _write_imported(state: SessionState, found, new_name: str, entry: dict, vari
             f"{found.tool_label}'s values were not copied."
         )
     return True
-
-
-IMPORT_STALE = (
-    "{name} changed in {tool} since you looked, so nothing was imported: look again "
-    "(Refresh) and check the card."
-)
-
-
-def import_from_card(
-    state: SessionState, tool: str, name: str, description: str, digest: str
-) -> bool:
-    """The Tools tab's Import on a card (mcp_import): the card showed the exact entry, so it is
-    the person's yes and nothing is asked in the chat. The entry is worked out again from the
-    tool's file now; a digest other than the card's means it changed, and nothing is written.
-    import_entry's refusals and a taken name refuse it as /mcp import does. Nothing starts."""
-    from minni_code.mcp import external
-    from minni_code.mcp import servers as mcp_servers
-
-    console = state.console
-    label = external.LABELS.get(tool, tool)
-    try:
-        found = external.pick(external.read(state.cfg.root), f"{tool}:{name}")
-        if found is None:
-            ui.print_error(
-                console, f"{name} is no longer in {label}, so nothing was imported: look again."
-            )
-            return False
-        new_name, entry, variables = external.import_entry(found)
-    except external.ImportRefused as e:
-        ui.print_error(console, str(e))
-        return False
-    if external.entry_digest(found, new_name, entry) != digest:
-        ui.print_error(console, IMPORT_STALE.format(name=name, tool=label))
-        return False
-    why = _import_refusal(state, found, new_name)
-    if why:
-        ui.print_error(console, why)
-        return False
-    line = mcp_servers.clean_description(description or "")
-    if line:
-        entry["description"] = line
-    return _write_imported(state, found, new_name, entry, variables)

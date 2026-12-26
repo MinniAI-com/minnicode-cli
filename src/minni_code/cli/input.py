@@ -89,7 +89,7 @@ class _ThenPatch:
 
 class _PatchOnImport:
     """The patches go on when prompt_toolkit first loads, not when this module does: importing
-    prompt_toolkit costs about 0.25 s of every Desktop engine start, which never shows a terminal
+    prompt_toolkit costs about 0.25 s of every app engine start, which never shows a terminal
     prompt. Asks the other finders for the spec, so a frozen exe's own finder
     still loads it; anything else passes by."""
 

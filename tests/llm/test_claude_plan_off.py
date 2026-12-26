@@ -14,6 +14,7 @@ from minni_code.__main__ import _resume_on_its_model
 from minni_code.cli import commands, model_search, models_screen, onboarding, settings
 from minni_code.core import config, keys
 from minni_code.llm import claudecli
+from tests import child_env
 from tests import fake_keys as fk
 
 
@@ -63,8 +64,8 @@ def test_asking_for_it_by_name_is_refused_with_the_reason(was_on, capsys, monkey
     state = _state(cfg)
     assert commands._claude_ready(state.console, cfg) is False
     assert "Anthropic API key" in " ".join(state.console.file.getvalue().split())
-    # A fleet's child never moves to a model its plan did not pin: its first call is refused.
-    monkeypatch.setenv("MINNI_FLEET_CHILD", "f1")
+    # A child agent never moves to a model its plan did not pin: its first call is refused.
+    monkeypatch.setenv(child_env.CHILD, "f1")
     assert config.load_config(argparse.Namespace(provider="claude")).provider == "claude"
 
 

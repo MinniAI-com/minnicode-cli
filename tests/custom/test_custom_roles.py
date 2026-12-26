@@ -1,4 +1,4 @@
-"""Roles in the terminal (custom/roles.py): Desktop's agent
+"""Roles in the terminal (custom/roles.py): An app's agent
 files, unchanged, work here through --agent, default_agent and /agent."""
 
 import argparse
@@ -13,7 +13,7 @@ from minni_code import extensions, memory
 from minni_code.cli import commands as commands_mod
 from minni_code.cli.commands import SessionState
 from minni_code.core import config as config_module
-from minni_code.custom import agents as fleet_agents
+from minni_code.custom import agents as saved_agents
 from minni_code.custom import checks, levels, library, roles
 from minni_code.engine import agent, session_life
 from minni_code.memory import notes_trust
@@ -44,10 +44,10 @@ def cfg_here(agent_name=None):
 
 
 def mine(name, **extra):
-    """A role of the user's own, written the way Desktop's Agents tab writes one."""
+    """A role of the user's own, written the way an app's Agents tab writes one."""
     raw = {"name": name, "title": name.title(), "instructions": f"{name.upper()}-RULES"}
     raw.update(extra)
-    fleet_agents.save_raw(raw)
+    saved_agents.save_raw(raw)
 
 
 def names(cfg):
@@ -141,7 +141,7 @@ def test_a_role_works_and_goes_with_nothing_plugged_in():
     assert extensions.current().agent_used_by("linter") == []
     mine("linter")
     assert roles.find("linter").instructions == "LINTER-RULES"
-    fleet_agents.delete("linter")
+    saved_agents.delete("linter")
     assert roles.find("linter") is None and roles.find("reviewer").builtin
 
 
@@ -150,16 +150,16 @@ def test_a_role_an_apps_file_names_is_not_removed_from_the_terminal():
     mine("linter")
     home = config_module.user_home_dir()
     for folder, name, raw in (
-        ("playbooks", "pb", {"roles": [{"title": "Lint", "agent": "linter"}]}),
+        ("plans", "pb", {"roles": [{"title": "Lint", "agent": "linter"}]}),
         ("steps", "check", {"agent": "linter"}),
     ):
         (home / folder).mkdir()
         (home / folder / f"{name}.json").write_text(json.dumps(raw), encoding="utf-8")
         (home / folder / "broken.json").write_text("{", encoding="utf-8")
-    for remove in (fleet_agents.delete, fleet_agents.archive):
+    for remove in (saved_agents.delete, saved_agents.archive):
         with pytest.raises(library.LibraryError) as e:
             remove("linter")
-        assert "step check" in str(e.value) and "playbook pb" in str(e.value)
+        assert "step check" in str(e.value) and "plan pb" in str(e.value)
     assert roles.find("linter") is not None
 
 
@@ -172,7 +172,7 @@ def test_a_role_the_extension_says_is_used_is_not_removed():
     mine("linter")
     from minni_code.custom.library import LibraryError
 
-    for remove in (fleet_agents.delete, fleet_agents.archive):
+    for remove in (saved_agents.delete, saved_agents.archive):
         with pytest.raises(LibraryError, match="used by step check"):
             remove("linter")
     assert roles.find("linter") is not None

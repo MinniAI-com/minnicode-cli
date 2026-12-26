@@ -1,5 +1,5 @@
 """A pasted model key says what happened to it: saved, already saved (nothing changed), or
-refused. The terminal prints it; Desktop's control agent also sends `key_result`, which never
+refused. The terminal prints it; an app's control agent also sends `key_result`, which never
 carries the key."""
 
 import io
@@ -23,7 +23,7 @@ def scripted(answers):
 
 
 class AppConsole(Console):
-    """Stands in for Desktop's control agent console: records what it would send."""
+    """Stands in for an app's control agent console: records what it would send."""
 
     key_results = True
 
@@ -258,9 +258,9 @@ def test_going_back_reports_nothing(user_cfg, monkeypatch):
     )
 
 
-# --- the status of NVIDIA, OpenRouter and Claude: a pop-up only in Desktop's window, and the
-# status as text in the terminal and in Desktop. The terminal prints one line and goes on as
-# before; Desktop asks the same question in its own pop-up (input_request popup) and keeps the
+# --- the status of NVIDIA, OpenRouter and Claude: a pop-up only in an app's window, and the
+# status as text in the terminal and in an app. The terminal prints one line and goes on as
+# before; an app asks the same question in its own pop-up (input_request popup) and keeps the
 # line in Settings. Reading a status sends nothing.
 
 PROVIDERS = (onboarding._OPENROUTER, onboarding._NVIDIA)
@@ -269,7 +269,7 @@ KEY_NAME = {onboarding._OPENROUTER: "openrouter_api_key", onboarding._NVIDIA: "n
 
 
 def app_chooser(answers):
-    """Desktop's chooser: answers in order, keeps each question and whether it was a pop-up."""
+    """An app's chooser: answers in order, keeps each question and whether it was a pop-up."""
     queue, seen = list(answers), []
 
     def driver(title, text, rows, default=None, popup=False):
@@ -351,7 +351,7 @@ def test_the_terminal_with_no_key_says_so(user_cfg, in_terminal):
     )
 
 
-def _case_test_desktop_shows_the_key_status_in_a_pop_up_and_close_reports_nothing(
+def _case_test_an_app_shows_the_key_status_in_a_pop_up_and_close_reports_nothing(
     provider, user_cfg, in_app
 ):
     keys.put(KEY_NAME[provider], fk.of(provider, "7777"))
@@ -367,9 +367,9 @@ def _case_test_desktop_shows_the_key_status_in_a_pop_up_and_close_reports_nothin
     assert "ending 7777" in console.file.getvalue()  # the line stays in Settings
 
 
-def test_desktop_shows_the_key_status_in_a_pop_up_and_close_reports_nothing(user_cfg, in_app):
+def test_an_app_shows_the_key_status_in_a_pop_up_and_close_reports_nothing(user_cfg, in_app):
     each_case(
-        _case_test_desktop_shows_the_key_status_in_a_pop_up_and_close_reports_nothing,
+        _case_test_an_app_shows_the_key_status_in_a_pop_up_and_close_reports_nothing,
         "provider",
         PROVIDERS,
         user_cfg=user_cfg,
@@ -377,7 +377,7 @@ def test_desktop_shows_the_key_status_in_a_pop_up_and_close_reports_nothing(user
     )
 
 
-def _case_test_desktop_pop_up_with_no_key_offers_the_paste(provider, user_cfg, in_app):
+def _case_test_an_app_pop_up_with_no_key_offers_the_paste(provider, user_cfg, in_app):
     console = AppConsole()
     choose = app_chooser([onboarding._PASTE])
     got = onboarding.key_status(
@@ -388,9 +388,9 @@ def _case_test_desktop_pop_up_with_no_key_offers_the_paste(provider, user_cfg, i
     assert [m["outcome"] for m in console.sent] == ["saved"]
 
 
-def test_desktop_pop_up_with_no_key_offers_the_paste(user_cfg, in_app):
+def test_an_app_pop_up_with_no_key_offers_the_paste(user_cfg, in_app):
     each_case(
-        _case_test_desktop_pop_up_with_no_key_offers_the_paste,
+        _case_test_an_app_pop_up_with_no_key_offers_the_paste,
         "provider",
         PROVIDERS,
         user_cfg=user_cfg,
@@ -398,7 +398,7 @@ def test_desktop_pop_up_with_no_key_offers_the_paste(user_cfg, in_app):
     )
 
 
-def _case_test_desktop_replaces_the_saved_key(provider, user_cfg, in_app):
+def _case_test_an_app_replaces_the_saved_key(provider, user_cfg, in_app):
     keys.put(KEY_NAME[provider], fk.of(provider, "1111"))
     console = AppConsole()
     got = onboarding.key_status(
@@ -413,9 +413,9 @@ def _case_test_desktop_replaces_the_saved_key(provider, user_cfg, in_app):
     assert [m["outcome"] for m in console.sent] == ["saved"]
 
 
-def test_desktop_replaces_the_saved_key(user_cfg, in_app):
+def test_an_app_replaces_the_saved_key(user_cfg, in_app):
     each_case(
-        _case_test_desktop_replaces_the_saved_key,
+        _case_test_an_app_replaces_the_saved_key,
         "provider",
         PROVIDERS,
         user_cfg=user_cfg,
@@ -477,7 +477,7 @@ def test_each_pop_up_names_its_own_terms(user_cfg, in_app):
     assert "50 requests a day" in texts[onboarding._OPENROUTER]
 
 
-def _case_test_add_a_key_in_desktop_opens_the_pop_up_after_the_menu(provider, user_cfg, in_app):
+def _case_test_add_a_key_in_an_app_opens_the_pop_up_after_the_menu(provider, user_cfg, in_app):
     console = AppConsole()
     choose = app_chooser([provider, onboarding._QUIT, onboarding._QUIT])
     assert onboarding.ask_for_keys(console, choose, scripted([]), {provider: no_call}) == {}
@@ -488,9 +488,9 @@ def _case_test_add_a_key_in_desktop_opens_the_pop_up_after_the_menu(provider, us
     assert console.sent == []
 
 
-def test_add_a_key_in_desktop_opens_the_pop_up_after_the_menu(user_cfg, in_app):
+def test_add_a_key_in_an_app_opens_the_pop_up_after_the_menu(user_cfg, in_app):
     each_case(
-        _case_test_add_a_key_in_desktop_opens_the_pop_up_after_the_menu,
+        _case_test_add_a_key_in_an_app_opens_the_pop_up_after_the_menu,
         "provider",
         PROVIDERS,
         user_cfg=user_cfg,
@@ -526,7 +526,7 @@ def test_the_terminal_prints_claudes_status_and_goes_on_as_before(
     assert "Claude subscription on" in out
 
 
-def test_desktop_claude_not_installed_says_how_and_close_reports_nothing(
+def test_an_app_claude_not_installed_says_how_and_close_reports_nothing(
     user_cfg, monkeypatch, in_app
 ):
     from minni_code.llm import claudecli
@@ -539,7 +539,7 @@ def test_desktop_claude_not_installed_says_how_and_close_reports_nothing(
     assert console.sent == []
 
 
-def test_desktop_claude_signed_out_offers_the_sign_in(user_cfg, monkeypatch, in_app):
+def test_an_app_claude_signed_out_offers_the_sign_in(user_cfg, monkeypatch, in_app):
     from minni_code.llm import claudecli
 
     _, console, choose = claude_in_app(monkeypatch, (False, claudecli.LOGIN_HELP))
@@ -550,7 +550,7 @@ def test_desktop_claude_signed_out_offers_the_sign_in(user_cfg, monkeypatch, in_
 
 
 @pytest.mark.usefixtures("claude_plan_on")
-def test_desktop_claude_signed_in_and_off_turns_it_on(user_cfg, monkeypatch, in_app):
+def test_an_app_claude_signed_in_and_off_turns_it_on(user_cfg, monkeypatch, in_app):
     got, console, choose = claude_in_app(
         monkeypatch, (True, "claude.ai"), answers=[onboarding._YES]
     )
@@ -559,7 +559,7 @@ def test_desktop_claude_signed_in_and_off_turns_it_on(user_cfg, monkeypatch, in_
 
 
 @pytest.mark.usefixtures("claude_plan_on")
-def test_desktop_claude_already_on_keeps_it_on_and_says_unchanged(user_cfg, monkeypatch, in_app):
+def test_an_app_claude_already_on_keeps_it_on_and_says_unchanged(user_cfg, monkeypatch, in_app):
     got, console, choose = claude_in_app(
         monkeypatch, (True, "claude.ai"), on=True, answers=[onboarding._YES]
     )
@@ -568,7 +568,7 @@ def test_desktop_claude_already_on_keeps_it_on_and_says_unchanged(user_cfg, monk
     assert got and [m["outcome"] for m in console.sent] == ["unchanged"]
 
 
-def test_desktop_claude_check_again_looks_again(user_cfg, monkeypatch, in_app):
+def test_an_app_claude_check_again_looks_again(user_cfg, monkeypatch, in_app):
     from minni_code.llm import claudecli
 
     answers = iter([(False, claudecli.INSTALL_HELP), (True, "claude.ai")])
@@ -579,7 +579,7 @@ def test_desktop_claude_check_again_looks_again(user_cfg, monkeypatch, in_app):
 
 
 @pytest.mark.usefixtures("claude_plan_on")
-def test_desktop_sign_in_success_stays_in_a_pop_up_until_continue(user_cfg, monkeypatch, in_app):
+def test_an_app_sign_in_success_stays_in_a_pop_up_until_continue(user_cfg, monkeypatch, in_app):
     from minni_code.llm import claudecli
 
     answers = iter([(False, claudecli.LOGIN_HELP), (False, claudecli.LOGIN_HELP)])
@@ -597,7 +597,7 @@ def test_desktop_sign_in_success_stays_in_a_pop_up_until_continue(user_cfg, monk
     assert [m["outcome"] for m in console.sent] == ["saved"]
 
 
-def test_desktop_sign_in_failure_shows_the_error_until_dismiss(user_cfg, monkeypatch, in_app):
+def test_an_app_sign_in_failure_shows_the_error_until_dismiss(user_cfg, monkeypatch, in_app):
     from minni_code.llm import claudecli
 
     monkeypatch.setattr(
@@ -617,7 +617,7 @@ def test_desktop_sign_in_failure_shows_the_error_until_dismiss(user_cfg, monkeyp
 
 
 @pytest.mark.usefixtures("claude_plan_on")
-def test_desktop_settings_sign_in_shows_its_result_pop_up_too(user_cfg, monkeypatch, in_app):
+def test_an_app_settings_sign_in_shows_its_result_pop_up_too(user_cfg, monkeypatch, in_app):
     from minni_code.llm import claudecli
 
     answers = iter([(False, claudecli.LOGIN_HELP)])

@@ -194,20 +194,15 @@ ON_DEMAND = (
         ),
         background_only=True,
     ),
-    # Asked about a stuck fleet, the chat said "I don't have a fleet option". Words that name
-    # MinniCode's own features, and not ordinary coding talk:
-    # "settings", "update", "provider" and "sign in" fire on most web apps' code.
+    # Words that name MinniCode's own features, and not ordinary coding talk: "settings",
+    # "update", "provider" and "sign in" fire on most web apps' code. An app adds the words of its
+    # own features (extensions.knowledge_words).
     OnDemand(
         "minnicode.md",
         _brought_by("minnicode.md"),
         (
             "minnicode",
             "minni",
-            "fleet",
-            "fleets",
-            "playbook",
-            "playbooks",
-            "safe room",
             "auto mode",
             "openrouter",
             "api key",
@@ -647,7 +642,8 @@ def for_tool(
 
 def for_message(text: str, loaded: set, skip=()) -> tuple[str, list[str]]:
     """(text to append to the user's message, file names delivered)."""
-    hit = [d.file for d in ON_DEMAND if d.words and _word_hit(d.words, text)]
+    more = extensions.current().knowledge_words
+    hit = [d.file for d in ON_DEMAND if d.words and _word_hit((*d.words, *more(d.file)), text)]
     return _deliver(hit, loaded, skip)
 
 

@@ -48,8 +48,8 @@ def built_in_problems(command) -> list[str]:
 
 
 def check_problems(command) -> list[str]:
-    """Why a step's own check command cannot run; empty when it can. Checked when a plan or a
-    playbook is read, when the user sets it, and again just before it runs."""
+    """Why a step's own check command cannot run; empty when it can. Checked when a plan is
+    read, when the user sets it, and again just before it runs."""
     if not isinstance(command, str) or not command.strip():
         return ["a check command cannot be empty"]
     if len(command) > MAX_CHECK_CHARS:

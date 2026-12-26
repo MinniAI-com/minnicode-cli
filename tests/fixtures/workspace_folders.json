@@ -1,5 +1,5 @@
 {
-  "about": "A workspace of nested repos, plain folders and a hidden one: which project each opened folder is in. tests/workspace/test_workspace.py holds workspace.project_for to it, and Desktop's own test holds inWorkspace to it (true when project is not null), so the engine and Desktop agree.",
+  "about": "A workspace of nested repos, plain folders and a hidden one: which project each opened folder is in. tests/workspace/test_workspace.py holds workspace.project_for to it, and an app's own test holds its check to it (true when project is not null), so the two agree.",
   "repos": [
     "Work/app",
     "Work/docs-site",

@@ -18,6 +18,7 @@ from rich.console import Console
 
 from minni_code import account
 from minni_code.mcp import tokens
+from tests import child_env
 from tests.cases import each_case
 
 PASSWORD = "correct horse battery"
@@ -28,7 +29,7 @@ def _own_store(tmp_path, monkeypatch):
     monkeypatch.setenv("MINNI_CODE_HOME", str(tmp_path))
     monkeypatch.delenv(account.OFF_ENV, raising=False)
     monkeypatch.delenv(account.URL_ENV, raising=False)
-    monkeypatch.delenv("MINNI_FLEET_CHILD", raising=False)
+    monkeypatch.delenv(child_env.CHILD, raising=False)
     monkeypatch.delenv("MINNI_RUN_PARENT", raising=False)
     store = tokens.TokenStore(None, tokens._File(tmp_path / "tokens.json"))
     monkeypatch.setattr(account, "_store", lambda: store)
@@ -291,7 +292,7 @@ def test_signing_in_later_replaces_the_choice_so_a_sign_out_asks_again():
     assert asked == [1]
 
 
-def test_the_choice_changes_nothing_for_desktop():
+def test_the_choice_changes_nothing_for_an_app():
     before = account.status(OFFLINE)
     _start(["k"], OFFLINE)
     assert account.required() and account.status(OFFLINE) == before
@@ -382,8 +383,8 @@ def test_a_sign_in_the_service_ended_asks_again_and_says_why():
     assert asked == [1] and out.getvalue().strip()
 
 
-def test_a_fleet_child_is_never_asked(monkeypatch):
-    monkeypatch.setenv("MINNI_FLEET_CHILD", "1")
+def test_a_child_agent_is_never_asked(monkeypatch):
+    monkeypatch.setenv(child_env.CHILD, "1")
 
     def never(console):
         raise AssertionError("asked")
@@ -456,20 +457,12 @@ def test_the_terminal_says_which_keys_it_takes_and_when_the_tries_are_used_up():
     assert said.rstrip().endswith(account.TOO_MANY_TRIES)
 
 
-def test_the_app_sends_nothing_for_text_that_is_not_an_email_and_ends_after_five_tries():
-    http = service(lambda path, body: (200, tokens_for()))
-    said = []
-    with pytest.raises(account.AccountError, match="five tries"):
-        account.ask_in_app(lambda *a: "in", lambda *a: "notanemail", said.append, http)
-    assert said == [account.NOT_AN_EMAIL] * account.MAX_TRIES and http.seen == []
-
-
 def test_a_no_for_a_token_another_minnicode_already_renewed_keeps_the_new_sign_in():
     account.sign_in("dev@example.com", PASSWORD, service(lambda p, b: (200, tokens_for())))
 
     def other_renewed_first(path, body):
         assert body["refresh_token"] == "r1"
-        account._keep(tokens_for(refresh="r2"))  # Desktop renewed while this call was out
+        account._keep(tokens_for(refresh="r2"))  # An app renewed while this call was out
         return 401, {"detail": "sign in again"}
 
     assert account.renew(service(other_renewed_first))["refresh_token"] == "r2"
@@ -514,11 +507,11 @@ def test_login_says_who_is_signed_in_before_asking_again(capsys, monkeypatch):
     assert "signed in as dev@example.com" in capsys.readouterr().out.replace("\n", " ")
 
 
-def test_a_fleet_child_and_a_checkout_that_says_so_need_no_account(monkeypatch):
+def test_a_child_agent_and_a_checkout_that_says_so_need_no_account(monkeypatch):
     assert account.required()
-    monkeypatch.setenv("MINNI_FLEET_CHILD", "1")
+    monkeypatch.setenv(child_env.CHILD, "1")
     assert not account.required()
-    monkeypatch.delenv("MINNI_FLEET_CHILD")
+    monkeypatch.delenv(child_env.CHILD)
     monkeypatch.setenv(account.OFF_ENV, "1")
     assert not account.required()
     # The installed MinniCode ignores the variable.
@@ -536,65 +529,6 @@ def test_only_a_checkout_may_point_at_a_service_on_this_computer(monkeypatch):
     monkeypatch.setenv(account.URL_ENV, "http://127.0.0.1:8081")
     monkeypatch.setattr(account, "_source", lambda: False)
     assert account.base_url().startswith("https://minniai.com/")
-
-
-def test_the_app_flow_asks_through_its_dialogs_and_says_what_went_wrong():
-    replies = iter([(401, {"detail": "wrong email or password"}), (200, tokens_for())])
-    http = service(lambda path, body: next(replies))
-    asked, said = [], []
-
-    def ask_text(title, intro, current):
-        asked.append(title)
-        return "dev@example.com" if title == "Email" else PASSWORD
-
-    who = account.ask_in_app(lambda *a: "in", ask_text, said.append, http)
-    assert who == "dev@example.com"
-    assert said == ["Wrong email or password."]
-    assert asked == ["Email", "Password", "Email", "Password"]
-
-
-def test_after_a_wrong_password_the_email_is_already_in_the_box():
-    replies = iter([(401, {"detail": "wrong email or password"}), (200, tokens_for())])
-    http = service(lambda path, body: next(replies))
-    offered = []
-
-    def ask_text(title, intro, current):
-        if title == "Email":
-            offered.append(current)
-            return "dev@example.com"
-        return PASSWORD
-
-    assert account.ask_in_app(lambda *a: "in", ask_text, lambda t: None, http) == "dev@example.com"
-    assert offered == ["", "dev@example.com"]
-
-
-def test_cancel_ends_the_wait_for_google_and_the_choices_come_back():
-    http = service(lambda path, body: (200, tokens_for()), google=True)
-    stop = threading.Event()
-    stop.set()  # a Cancel left over from an earlier wait must not end this one
-    picks, said = iter(["google", "quit"]), []
-
-    def browser(url):
-        threading.Timer(0.3, stop.set).start()  # the person presses Cancel
-        return True
-
-    started = time.monotonic()
-    who = account.ask_in_app(
-        lambda *a: next(picks), lambda *a: None, said.append, http, browser, stop=stop
-    )
-    assert who == "" and time.monotonic() - started < 10
-    assert said == [
-        "Finish signing in with Google in your browser.",
-        "The Google sign-in was cancelled.",
-    ]
-    assert account.saved() is None
-
-
-def test_closing_a_dialog_in_the_app_signs_nobody_in():
-    http = service(lambda path, body: (200, tokens_for()))
-    assert account.ask_in_app(lambda *a: None, lambda *a: "x", lambda t: None, http) == ""
-    assert account.ask_in_app(lambda *a: "in", lambda *a: None, lambda t: None, http) == ""
-    assert http.seen == [] and account.saved() is None
 
 
 def test_status_never_raises_and_carries_the_reason():
@@ -845,26 +779,6 @@ def test_the_terminal_offers_google_and_signs_in_with_it():
     assert "Google" not in out.getvalue() and off.seen == []
 
 
-def test_the_app_offers_google_first_when_it_is_on():
-    shown = []
-
-    def choose(title, intro, options, default):
-        # The app's dialog is already titled "Sign in" and the page behind it "Sign in to
-        # MinniCode": the question says what to pick, not the same title a third time.
-        assert title == "Choose how to sign in"
-        shown.append(([value for value, _ in options], default))
-        return "google"
-
-    http = service(lambda path, body: (200, tokens_for()), google=True)
-    who = account.ask_in_app(choose, lambda *a: None, lambda t: None, http, Browser())
-    assert who == "dev@example.com"
-    assert shown == [(["google", "in", "up", "forgot", "quit"], "google")]
-    shown.clear()
-    off = service(lambda path, body: (200, tokens_for()))
-    assert account.ask_in_app(choose, lambda *a: None, lambda t: None, off) == ""
-    assert shown == [(["in", "up", "forgot", "quit"], "in")]
-
-
 # ---- Forgot password: a code by email, typed here --------------------------
 
 
@@ -941,24 +855,6 @@ def test_forgot_password_sends_nothing_for_text_that_is_not_an_email():
     assert who == "" and http.seen == [] and account.NOT_AN_EMAIL in said
 
 
-def test_forgot_password_in_the_app_asks_through_its_dialogs():
-    http = reset_service()
-    asked, said = [], []
-    answers = iter(["dev@example.com", "12345678", PASSWORD, PASSWORD])
-
-    def ask_text(title, hint, value):
-        asked.append(title)
-        return next(answers)
-
-    def choose(title, text, ways, default):
-        assert ("forgot", "Forgot password") in ways
-        return "forgot"
-
-    assert account.ask_in_app(choose, ask_text, said.append, http) == "dev@example.com"
-    assert asked == ["Email", "Code", "Password", "Password again"]
-    assert account.RESET_DONE in said and not any(PASSWORD in s for s in said)
-
-
 # ---- New accounts through Google only ----------------------------------------
 
 
@@ -983,18 +879,6 @@ def test_with_email_sign_ups_off_2_is_forgot_password():
     assert [r.url.path.rsplit("/", 1)[-1] for r, _ in http.seen] == ["start", "finish"]
 
 
-def test_with_email_sign_ups_off_the_app_offers_no_create():
-    http = service(lambda path, body: (200, tokens_for()), google=True, signup=False)
-    shown = []
-
-    def choose(title, text, ways, default):
-        shown.append([value for value, _ in ways])
-        return "up"
-
-    assert account.ask_in_app(choose, lambda *a: "dev@example.com", lambda t: None, http) == ""
-    assert shown == [["google", "in", "forgot", "quit"]] and http.seen == []
-
-
 # ---- Google sign-in only -----------------------------------------------------
 
 
@@ -1009,25 +893,10 @@ def test_google_only_the_terminal_offers_only_google_and_sends_no_password(tmp_p
     assert not any(p.startswith(("Email", "Password")) for p in prompts)
 
 
-def test_google_only_the_app_offers_only_google():
-    http = service(lambda path, body: (200, tokens_for()), google=True, password=False)
-    shown = []
-
-    def choose(title, text, ways, default):
-        shown.append(([value for value, _ in ways], default, text))
-        return "in"  # an old page could still send it
-
-    assert account.ask_in_app(choose, lambda *a: "dev@example.com", lambda t: None, http) == ""
-    assert shown[0][:2] == (["google", "quit"], "google") and http.seen == []
-    assert account.GOOGLE_PASSWORD_NOTE in shown[0][2]
-
-
 def test_with_no_way_in_the_terminal_says_so_instead_of_an_empty_menu():
     http = service(lambda path, body: (200, tokens_for()), google=False, password=False)
     who, said, prompts = _terminal([], [], http)
     assert who == "" and account.NO_WAY_IN in said and prompts == []
-    with pytest.raises(account.AccountError, match="not available"):
-        account.ask_in_app(lambda *a: "quit", lambda *a: None, lambda t: None, http)
 
 
 def test_the_services_google_only_answer_is_shown_in_its_words():
@@ -1036,33 +905,6 @@ def test_the_services_google_only_answer_is_shown_in_its_words():
     with pytest.raises(account.AccountError) as e:
         account.sign_in("dev@example.com", PASSWORD, http)
     assert str(e.value) == "Minni accounts sign in with Continue with Google."
-
-
-def _case_test_every_password_box_in_the_app_is_hidden_and_nothing_else_is(choice):
-    """The app used to hide a question only when its title named a password; callers now say
-    `secret`, and every password question does."""
-    asked = []
-
-    def ask_text(title, intro, current, secret=False):
-        asked.append((title, secret))
-        return {"Email": "dev@example.com", "Code": "12345678"}.get(title, PASSWORD)
-
-    def answer(path, body):
-        return (202, {}) if path.endswith("/start") else (200, tokens_for())
-
-    http = service(answer)
-    assert account.ask_in_app(lambda *a: choice, ask_text, lambda t: None, http)
-    assert asked and all(secret == title.startswith("Password") for title, secret in asked)
-    assert any(title.startswith("Password") for title, _ in asked)
-
-
-def test_every_password_box_in_the_app_is_hidden_and_nothing_else_is():
-    each_case(
-        _case_test_every_password_box_in_the_app_is_hidden_and_nothing_else_is,
-        "choice",
-        ["in", "up", "forgot"],
-        autouse=("_own_store",),
-    )
 
 
 # ---- Email sign-up with a code, and no answer from minniai.com ----------------
@@ -1088,28 +930,6 @@ def test_email_sign_up_at_the_terminal_takes_the_code_then_a_password_and_signs_
     assert paths == ["signup/start", "signup/start", "signup/finish", "signup/finish"]
     assert http.seen[-1][1]["password"] == PASSWORD and PASSWORD not in said
     assert "That code is wrong or has expired." in said and account.SIGN_UP_DONE in said
-
-
-def test_email_sign_up_in_the_app_can_send_the_code_again_from_the_code_box():
-    http = sign_up_service()
-    asked, said = [], []
-    answers = iter(["new@example.com", account.AGAIN, "00000000", PASSWORD, PASSWORD, "12345678"])
-
-    def ask_text(title, intro, current, secret=False, button=None):
-        asked.append((title, button and button[1]))
-        return next(answers)
-
-    assert account.ask_in_app(lambda *a: "up", ask_text, said.append, http) == "new@example.com"
-    assert [title for title, _ in asked] == [
-        "Email",
-        "Code",
-        "Code",
-        "Password",
-        "Password again",
-        "Code",
-    ]
-    assert asked[1][1] == "Send the code again" and asked[0][1] is None
-    assert [b.get("code") for _, b in http.seen] == [None, None, "00000000", "12345678"]
 
 
 def test_an_email_that_got_an_account_meanwhile_goes_back_to_the_choices():
@@ -1143,16 +963,6 @@ def test_no_answer_says_so_and_offers_try_again_never_an_email_way():
     assert account.UNREACHABLE in " ".join(said.split())
     assert "answered 503" in said and "Too many attempts, wait 5 minutes." in said
     assert "with email" not in said and "Continue with Google" in said
-
-    shown = []
-
-    def choose(title, text, ways, default):
-        shown.append((text, [value for value, _ in ways]))
-        return "retry" if len(shown) == 1 else "quit"
-
-    assert account.ask_in_app(choose, None, None, _ways_after("down")) == ""
-    assert shown[0] == (account.UNREACHABLE, ["retry", "quit"])
-    assert shown[1][1] == ["google", "quit"]
 
 
 def test_a_sign_out_or_switch_during_a_renewal_stands():

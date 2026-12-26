@@ -1,4 +1,4 @@
-"""Dead ends found by a first-time-user walk (CLI and Desktop, Claude Haiku through the user's own
+"""Dead ends found by a first-time-user walk (CLI and an app, Claude Haiku through the user's own
 Claude login, sealed MINNI_CODE_HOME). One test per fix."""
 
 # The walk's tests are split by what each one protects; the rest:
@@ -25,7 +25,7 @@ def _prompt_with_memory(tmp_path, text):
 
 
 def test_split_project_memory_says_the_modules_hold_the_rest(tmp_path, monkeypatch):
-    # Interface proof, Desktop's engine on Haiku: asked for the docker-compose
+    # Interface proof, an app's engine on Haiku: asked for the docker-compose
     # Postgres port (in the gotchas module), the model said "the project notes don't mention
     # it" 3 times out of 3 and never called recall_memory; with the file whole it answered.
     monkeypatch.delenv("MINNI_CONTROL_CASE", raising=False)

@@ -18,7 +18,7 @@ BETWEEN = frozenset("do then else elif !".split())
 _VARIABLE = re.compile(r"\$(?:([A-Za-z_]\w*|[0-9@*])|\{[#!]?([A-Za-z_]\w*|[0-9@*])[^}]*\})")
 _PLAIN = re.compile(r"[^\s'\"\\$`<>#;|&()]+")
 _PLAIN_IN_QUOTES = re.compile(r"[^\"\\$`]+")
-_SHOWN_AGAIN = frozenset({"/dev/stdout", "/dev/stderr", "/dev/tty"})
+SHOWN_AGAIN = re.compile(r"/dev/(?:stdout|stderr|tty|fd/\d+)|/proc/self/fd/\d+")
 
 
 @dataclass
@@ -27,11 +27,12 @@ class Command:
     after: str = ""  # the operator that ends it
     feeds: list = field(default_factory=list)  # commands and words whose text is its input
     opened: list = field(default_factory=list)  # words after `<`
-    to_file: bool = False
+    to_file: bool = False  # what it prints goes to a file
+    writes: bool = False  # a redirect of any kind writes one
     here: list = field(default_factory=list)  # here-documents
 
 
-def _closing(text: str, i: int) -> int:
+def closing(text: str, i: int) -> int:
     """Where the `)` is that closes the one opened before `i`."""
     depth, quote = 1, ""
     while i < len(text):
@@ -58,7 +59,7 @@ def _dollar(text: str, i: int) -> Optional[tuple[tuple[str, str], int]]:
         end = len(text) if end < 0 else end
         return ("run", text[i + 1 : end]), end + 1
     if text.startswith("$(", i):
-        end = _closing(text, i + 2)
+        end = closing(text, i + 2)
         return ("run", text[i + 2 : end]), end + 1
     m = _VARIABLE.match(text, i)
     return (("var", m.group(1) or m.group(2)), m.end()) if m else None
@@ -90,8 +91,15 @@ def parse(text: str) -> list[Command]:
         if word is None:
             return
         plain = "".join(p[1] for p in word if p[0] == "text")
-        if goes == "out":
-            commands[-1].to_file |= plain not in _SHOWN_AGAIN
+        if goes in ("out", "both", "other"):
+            again = SHOWN_AGAIN.fullmatch(plain) or (
+                goes != "out" and re.fullmatch(r"\d+-?|-", plain)  # >&2
+            )
+            commands[-1].writes |= not again and plain != "/dev/null"
+            # `>&$X` may be `>&1`
+            commands[-1].to_file |= not again and (
+                goes == "out" or (goes == "both" and plain != "")
+            )
         elif goes == "in":
             commands[-1].opened.append(word)
         elif goes == "text":
@@ -141,7 +149,7 @@ def parse(text: str) -> list[Command]:
             add(*what, False)
             i = end - 1
         elif two in ("<(", ">("):
-            end = _closing(text, i + 2)
+            end = closing(text, i + 2)
             if two == "<(":
                 commands[-1].feeds.append(text[i + 2 : end])
                 if not goes:
@@ -149,12 +157,18 @@ def parse(text: str) -> list[Command]:
             goes = "" if two == "<(" else goes
             i = end
         elif c in "<>" or two == "&>":
-            if word and re.fullmatch(r"\d", word[0][1]) and len(word) == 1:
-                goes, word = ("other" if word[0][1] == "2" else ""), None
+            if word and re.fullmatch(r"\d+", word[0][1]) and len(word) == 1:
+                goes, word = ("" if word[0][1] == "1" else "other"), None
             close()
             m = re.compile(r"<<<|<<-?|<>|<&|<|&?>[>&|]?").match(text, i)
             kind = {"<<<": "text", "<<": "here", "<<-": "here", "<": "in"}.get(m.group(), "out")
-            goes = "other" if goes == "other" or m.group() in ("<&", ">&", "<>") else kind
+            if m.group() == "<&":
+                kind = "copy"
+            elif m.group() == ">&":
+                kind = goes or "both"  # `>&2`, or a file for all it says
+            elif goes == "other" and kind == "out" or m.group() == "<>":
+                kind = "other"
+            goes = kind
             i = m.end() - 1
         elif c == "#" and word is None:
             end = text.find("\n", i)

@@ -12,7 +12,7 @@ from typing import Optional
 from dotenv import load_dotenv
 
 from minni_code import extensions
-from minni_code.core import atomic, filelock
+from minni_code.core import atomic, child_agent, filelock
 from minni_code.tools.fs import refused_root_message, root_is_allowed
 
 # WORKING ROOT + MEMORY LOCATION: the working root is whatever folder MinniCode is
@@ -170,12 +170,8 @@ USER_ONLY_KEYS = (
     # Admin mode (admin.py): system folders, machine commands and elevated runs. A repository
     # must never turn it on for the user.
     "admin_mode",
-    # MinniCode Desktop's, kept in the same file: whether its scheduled runs may use the person's
-    # Claude subscription, which program "Open in your editor" starts, and which models its agents
-    # run on. A repository has no say in any of them.
-    "pipeline_claude",
+    # Which program an app's "Open in your editor" starts: a repository has no say in it.
     "editor",
-    "room_models",
     "user_memory_path",
     # Commands the user chose to always allow, per folder ('s' at a shell prompt): private to
     # the user, never shared through a repository.
@@ -188,7 +184,7 @@ USER_ONLY_KEYS = (
     "auto_mode",
     # Which of a repo's notes auto mode may follow, by digest (notes_trust.py).
     "trusted_notes",
-    # Whether the chat's helper may read MinniCode's event log and fleet records (help_tools):
+    # Whether the chat's helper may read MinniCode's event log (help_tools):
     # the user's answer, never a repository's.
     "helper_reads_errors",
     # Whether the helper may propose fixes for the user to apply (fix_tools).
@@ -311,7 +307,7 @@ def available_providers(
 ) -> list[str]:
     """The providers this user has set up, in the order a session falls to when they saved no
     start choice: a local model, then their Claude subscription (both deliberate choices),
-    then NVIDIA, which has no daily cap, then OpenRouter (a Safe Room alone can spend
+    then NVIDIA, which has no daily cap, then OpenRouter (several agents alone can spend
     OpenRouter's free 50 a day), and last their Anthropic key, where every reply is paid."""
     ready = {
         "local": bool(local_model),
@@ -475,11 +471,11 @@ class Config:
     test_command: Optional[str] = None
     memory_file: str = DEFAULT_MEMORY_FILE
     # Where memory_file and its split live: notes_dir(root) in the terminal, "" for
-    # the root itself (Desktop's and VS Code's engine, a fleet or run child, every test that
+    # the root itself (an app's engine, a child agent or a run, every test that
     # builds a Config by hand). The repo's own AGENTS.md, CLAUDE.md and nested MINNI.md files
     # are always read from the root.
     memory_root: str = ""
-    # Desktop's engine: a repo's own notes wait for the person's yes (notes_trust.py).
+    # An app's engine: a repo's own notes wait for the person's yes (notes_trust.py).
     gate_notes: bool = False
     auto_approve_commands: list = field(default_factory=list)
     # This folder's saved rules from the user's own config (allowed_commands), kept apart from
@@ -629,7 +625,7 @@ def set_memory_upkeep(value: bool) -> None:
 
 
 def _merge_user_config(path: Path, changes: dict) -> None:
-    # Read, change, write under one lock: another MinniCode process (a Desktop session beside
+    # Read, change, write under one lock: another MinniCode process (an app's session beside
     # the terminal) saving a different key at the same moment would otherwise lose a change.
     with filelock.locked(path):
         data = read_user_config_for_update(path)
@@ -728,6 +724,12 @@ def trust_project(root: str, user_path: Optional[Path] = None) -> Optional[str]:
 _USER_SESSION_ONLY_KEYS = ("provider", "model")
 
 
+def user_only(key: str) -> bool:
+    """A setting only the person's own config file may set: one of the engine's, or one of the
+    extension's own."""
+    return key in USER_ONLY_KEYS or key in extensions.current().own_settings()
+
+
 def load_file_config(root: str, user_path: Path = USER_CONFIG_PATH) -> dict:
     """User-wide settings overridden by the project's own file, except for
     USER_ONLY_KEYS, which the project file is not allowed to set at all, and
@@ -740,7 +742,7 @@ def load_file_config(root: str, user_path: Path = USER_CONFIG_PATH) -> dict:
     project = {
         key: value
         for key, value in raw.items()
-        if key not in USER_ONLY_KEYS and key not in _USER_SESSION_ONLY_KEYS
+        if not user_only(key) and key not in _USER_SESSION_ONLY_KEYS
     }
     if isinstance(raw.get("provider"), str) and raw["provider"].strip():
         project["_project_provider"] = raw["provider"].strip()
@@ -1012,16 +1014,16 @@ def mem_root(cfg) -> str:
 
 
 def notes_in_home() -> bool:
-    """The terminal keeps each project's notes in MinniCode's home; a fleet or run child keeps
+    """The terminal keeps each project's notes in MinniCode's home; a child agent or a run keeps
     its parent's layout, the project's own folder."""
-    return not (os.environ.get("MINNI_FLEET_CHILD") or os.environ.get("MINNI_RUN_PARENT"))
+    return not (child_agent.is_child() or os.environ.get("MINNI_RUN_PARENT"))
 
 
 def load_config(
     args, user_config_path: Optional[Path] = None, notes_in_home: bool = False
 ) -> Config:
     """`notes_in_home`: the terminal (__main__) passes notes_in_home(); `minnicode serve` keeps
-    the project's notes in the project, as Desktop's workspace design has them."""
+    the project's notes in the project, as an app's workspace design has them."""
     root = working_root()
     _refuse_reparse(root, "MinniCode's working root")
     if not root_is_allowed(root):
@@ -1101,8 +1103,8 @@ def load_config(
                 openrouter_api_key, openrouter_from = brought["openrouter_api_key"], PLUGGED_IN
     if not CLAUDE_PLAN and not source.claude_key():
         use_claude = False
-        # A fleet's child keeps the model its plan pinned: it is refused, never moved to another.
-        if pinned_provider == "claude" and not os.getenv("MINNI_FLEET_CHILD"):
+        # A child agent keeps the model its plan pinned: it is refused, never moved to another.
+        if pinned_provider == "claude" and not child_agent.is_child():
             _warn(f"ignoring provider 'claude'. {CLAUDE_PLAN_OFF}")
             pinned_provider, asked_model = None, None
     start_provider, start_model = default_route(

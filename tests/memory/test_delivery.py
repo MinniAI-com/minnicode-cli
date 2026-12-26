@@ -114,7 +114,7 @@ def test_a_trigger_fires_only_with_all_its_words_and_two_real_ones():
             (["release day"], "what day is it", False),  # every word of the trigger
             (["test"], "run the test", False),  # one real word never fires
             (["the ci"], "set up the CI", False),  # stop words and two-letter words do not count
-            (["ci setup pipeline"], "fix the CI setup of the pipeline", True),
+            (["ci setup steps"], "fix the steps of the CI setup", True),
             ([], "anything at all", False),
         ],
     )

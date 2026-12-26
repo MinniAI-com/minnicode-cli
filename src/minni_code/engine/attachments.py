@@ -521,16 +521,14 @@ def for_display(text: str) -> str:
     return (f"{body}\n\n" if body else "") + display_line(names)
 
 
-# The line the next model message carries after the user put files back or edited them in
-# MinniCode Desktop (its review pane writes it).
-NOTE_PREFIX = "[MinniCode Desktop: "
+# The line an app adds to the next message after the person put files back or edited them in it.
+_APPS_NOTE = re.compile(r"\n\n\[MinniCode [A-Za-z ]+: ")
 
 
 def strip_note(text: str) -> str:
-    """A saved user message without the put-back note (for the transcript)."""
-    marker = "\n\n" + NOTE_PREFIX
-    cut = text.find(marker)
-    return text[:cut] if cut >= 0 else text
+    """A saved user message without the app's note (for the transcript)."""
+    note = _APPS_NOTE.search(text)
+    return text[: note.start()] if note else text
 
 
 def has_images(text: str) -> bool:

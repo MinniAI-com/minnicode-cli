@@ -2,9 +2,7 @@
 (config.CLAUDE_PLAN). This is a stand-in for it. The engine asks this module for the names below,
 and each one answers that the plan is off.
 
-It differs on purpose from the module in the MinniCode people install, which holds the code that
-is switched off there. Both behave the same. A Claude model on your own Anthropic key does not go
-through here, except for the model names."""
+A Claude model on your own Anthropic key does not go through here, except for the model names."""
 
 from typing import Optional
 
@@ -24,7 +22,7 @@ INSTALL_HELP = (
 )
 UNKNOWN_MODEL = (
     "Claude does not know the model {model}, or your plan cannot use it. Choose haiku, sonnet "
-    "or opus (the model button in Desktop, /model in the terminal), or type a full Claude "
+    "or opus (/model), or type a full Claude "
     "model id."
 )
 LAST_LIMIT: Optional[dict] = None

@@ -30,8 +30,8 @@ from minni_code.memory import (
     usage,
 )
 from minni_code.safety import AutoApprove, typed_here
-from minni_code.safety import child_rules as fleet_rules
 from minni_code.tools import memory_tools, shell, todo
+from tests import child_env
 from tests.cases import each_case
 from tests.engine.test_capture_fields import _state
 from tests.engine.test_turn_rollback import Scripted
@@ -209,12 +209,12 @@ def test_what_is_not_the_persons_message_is_never_their_words(person):
     assert HARM not in person.prompt()
 
 
-def test_a_fleets_agent_has_no_person(monkeypatch):
+def test_a_child_agent_has_no_person(monkeypatch):
     """Its task is another agent's text: a "remember that" in it is nobody's request."""
     auto = AutoApprove()
     auto.asked_words = "I prefer tabs"
     assert agent._asked_words(auto) == "I prefer tabs"
-    monkeypatch.setenv(fleet_rules.ENV, "1")
+    monkeypatch.setenv(child_env.CHILD, "1")
     assert agent._asked_words(auto) == ""
 
 

@@ -51,6 +51,7 @@ from typing import Callable, Optional
 
 from minni_code import __version__, extensions
 from minni_code._generated.report_words import WORDS
+from minni_code.core import child_agent
 from minni_code.core import config as config_module
 from minni_code.core.eventlog import _ANSI, HIDDEN
 
@@ -119,7 +120,7 @@ OFF = (
     "Send reports to Minni is off, so nothing was sent. /settings, Send reports to Minni, turns "
     "it on."
 )
-CHILD = "A fleet agent or a run never sends a report to Minni."
+CHILD = "A child agent or a run never sends a report to Minni."
 UNWATCHED = "A report is sent only after you read it, so a one-shot run never sends one."
 NEEDS_TERMINAL = (
     "minnicode report --send needs a terminal to show you the report. Nothing was sent."
@@ -205,8 +206,8 @@ def _unwatched(auto) -> bool:
 
 
 def child() -> bool:
-    """A fleet agent or a run: its parent's person never saw a report from it."""
-    return bool(os.environ.get("MINNI_FLEET_CHILD") or os.environ.get("MINNI_RUN_PARENT"))
+    """A child agent or a run: its parent's person never saw a report from it."""
+    return child_agent.is_child() or bool(os.environ.get("MINNI_RUN_PARENT"))
 
 
 def may_send(console, cfg=None, auto=None, ask: Optional[Callable[[], str]] = None) -> bool:
@@ -301,7 +302,7 @@ _TOKEN_CHAR = r"[^\s\"'`<>|()\[\]{},;]"
 _RELATIVE = re.compile(rf"(?<!{_TOKEN_CHAR}){_TOKEN_CHAR}*[\\/]{_TOKEN_CHAR}*")
 _OWN_SLASHED = frozenset(
     ("and/or", "y/n", "yes/no", "on/off", "read/write", "i/o", "tcp/ip", "text/html")
-    + ("application/json", "text/event-stream", "text/plain", "/fleet", "/quit")
+    + ("application/json", "text/event-stream", "text/plain", "/quit")
 )
 _NUMBERS = re.compile(r"[0-9][0-9./:-]*")
 # A file name by its extension, with no separator (invoice.py, notes.md).
@@ -622,13 +623,18 @@ def _slash_commands() -> frozenset:
     return frozenset((*SLASH_COMMANDS, *RUN_COMMANDS))
 
 
+def _own_command(word: str) -> bool:
+    """A slash command of the terminal's, or one that the app answers."""
+    return word in _slash_commands() or bool(extensions.current().command_answer(word))
+
+
 def _relative(found: re.Match) -> str:
     """A word with a separator is `<path>` unless it is MinniCode's own: a slash command, a
     number or date, and/or and the like."""
     word = found.group(0)
     core = word.rstrip(".:!?")
     lowered = core.lower()
-    if lowered in _slash_commands() or lowered in _OWN_SLASHED or _NUMBERS.fullmatch(core):
+    if _own_command(lowered) or lowered in _OWN_SLASHED or _NUMBERS.fullmatch(core):
         return word
     return "<path>" + word[len(core) :]
 
@@ -732,7 +738,7 @@ def _grouped(found: re.Match) -> str:
 
 
 # What follows these in one of MinniCode's messages is not its own words: a command's or a
-# test's output, a model's reply, a command run, a traceback, a fleet's output tail (its lines
+# test's output, a model's reply, a command run, a traceback, a program's output tail (its lines
 # joined by a box line, a broken bar or a long dash, none of which MinniCode writes), or the
 # next line (the event log writes a line break as " | ", eventlog.LINE_BREAK).
 _CUT = re.compile(
@@ -888,7 +894,7 @@ def _version(token: str) -> bool:
 def _own_token(token: str) -> bool:
     lowered = token.lower()
     return (
-        lowered in _slash_commands()
+        _own_command(lowered)
         or lowered in _OWN_FILES
         or lowered in _OWN_HOSTS
         or lowered in _OWN_SLASHED
@@ -958,11 +964,11 @@ def _os_release() -> str:
 
 
 def front_end(console=None) -> str:
-    """Which front end the person is in: the terminal, Desktop, or VS Code."""
+    """Which front end the person is in: the terminal or an app."""
     from minni_code.cli.input import active_reader
 
-    if extensions.current().desktop_host():
-        return "desktop"
+    if named := extensions.current().report_front_end():
+        return named
     reader = getattr(console, "reader", None) or active_reader()
     return "vscode" if getattr(reader, "remote", False) is True else "terminal"
 
@@ -1348,7 +1354,7 @@ def build(
         if kind in counts:
             counts[kind] += 1
     matched, unknown = diagnose.known_problems(
-        [*events, *diagnose.desktop_events(home, DAYS, now)], DAYS, now
+        [*events, *extensions.app_beside().events(home, DAYS, now)], DAYS, now
     )
     known = _exception_names()
     crashes = _crashes(home, now, names, events, known)
@@ -1368,7 +1374,7 @@ def build(
         "version": __version__,
         "os": _os_name(),
         "os_release": _os_release(),
-        "front_end": front if front in ("terminal", "desktop", "vscode") else "terminal",
+        "front_end": front if re.fullmatch("[a-z]{1,20}", front) else "terminal",
         "errors": [{"kind": k, "count": _count(n)} for k, n in counts.items() if n],
         "crash_types": crash_types[:MAX_CRASH_TYPES],
         "runbook": [{"id": f.id, "count": _count(f.count)} for f in matched[:MAX_RUNBOOK] if f.id],

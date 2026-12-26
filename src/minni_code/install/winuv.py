@@ -1,10 +1,10 @@
 """MinniCode on Windows as a uv tool.
 
-The terminal is a one-line install, and the exe is for MinniCode Desktop only. On Windows the
+The terminal is a one-line install, and the exe is for an app that needs it only. On Windows the
 one-line install (minniai.com's minnicode.ps1) installs uv and MinniCode's wheel, as it does
 on macOS and Linux. `minnicode update`:
 
-- moves an exe install that has no MinniCode Desktop beside it to uv (`move_exe_install`), and
+- moves an exe install that has no app beside it to uv (`move_exe_install`), and
   retires the exe install only once the uv one has started and reported the right version;
 - updates a uv install once every MinniCode window has closed (`update_when_closed`).
 
@@ -564,8 +564,12 @@ def report_last_update(out, home: Optional[Path] = None) -> None:
 
 
 def exe_install_moves(exe: Path) -> bool:
-    """An exe install moves to uv unless MinniCode Desktop lives beside it: Desktop runs that
-    exe as its engine."""
-    from minni_code.install import selfmanage
-
-    return sys.platform == "win32" and not selfmanage.desktop_installed(exe.parent)
+    """An exe install moves to uv unless there is a folder beside the exe. The installer makes
+    none, so one is another program's, which may run this exe as its engine: a move would delete
+    the exe under it. True only when the folder could be read."""
+    if sys.platform != "win32":
+        return False
+    try:
+        return not any(entry.is_dir() for entry in exe.parent.iterdir())
+    except OSError:
+        return False

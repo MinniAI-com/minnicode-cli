@@ -1,5 +1,5 @@
 """The Minni AI logo for the banner, the website's purple brain, as a Sixel image.
-The desktop app's own icon is separate and unchanged by it.
+An app's own icon is separate and unchanged by it.
 
 Sixel is a terminal image format: Windows Terminal 1.22 and later draws it, mapping each cell to
 10 x 20 pixels, so this 79 x 100 image takes 8 columns and 5 rows. Encoded once from

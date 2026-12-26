@@ -18,7 +18,7 @@ import sys
 import textwrap
 
 SCRIPT = textwrap.dedent(r"""
-    import hashlib, io, json, subprocess, sys, zipfile
+    import hashlib, json, subprocess, sys
     from pathlib import Path
 
     import httpx
@@ -28,17 +28,12 @@ SCRIPT = textwrap.dedent(r"""
 
     work = Path(sys.argv[1])
     install = work / "install"
-    (install / "Desktop").mkdir(parents=True)
-    (install / "Desktop" / "MinniCode Desktop.exe").write_bytes(b"old app")
+    install.mkdir()
     exe = install / "MinniCode.exe"
     exe.write_bytes(b"old exe")
 
     version = "99.0.0"
     new_exe = b"new exe"
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w") as z:
-        z.writestr("MinniCode Desktop.exe", b"new app")
-    desktop_zip = buf.getvalue()
 
     def sha(data):
         return hashlib.sha256(data).hexdigest() + "  file\n"
@@ -50,8 +45,6 @@ SCRIPT = textwrap.dedent(r"""
         bodies = {
             "/MinniCode.exe.sha256": sha(new_exe).encode(),
             "/MinniCode.exe": new_exe,
-            "/MinniCode-Desktop.zip.sha256": sha(desktop_zip).encode(),
-            "/MinniCode-Desktop.zip": desktop_zip,
         }
         for end, body in bodies.items():
             if path.endswith(end):
@@ -75,7 +68,7 @@ SCRIPT = textwrap.dedent(r"""
 
     said = []
     code = selfmanage.update(
-        kind="exe", http=http, executable=exe, out=said.append, probe=probe, desktop="swap"
+        kind="exe", http=http, executable=exe, out=said.append, probe=probe
     )
     builtin = set(sys.builtin_module_names)
     late = sorted(m for m in set(sys.modules) - seen.get("at_swap", set()) if m not in builtin)
@@ -85,7 +78,6 @@ SCRIPT = textwrap.dedent(r"""
         "late": late,
         "swapped": "at_swap" in seen,
         "exe": exe.read_bytes().decode(),
-        "app": (install / "Desktop" / "MinniCode Desktop.exe").read_bytes().decode(),
     }))
     """)
 
@@ -105,7 +97,7 @@ def test_update_imports_nothing_after_the_swap(tmp_path):
     result = json.loads(done.stdout.strip().splitlines()[-1])
     assert result["swapped"], result["said"]
     assert result["code"] == 0, result["said"]
-    assert result["exe"] == "new exe" and result["app"] == "new app", result["said"]
+    assert result["exe"] == "new exe", result["said"]
     assert result["late"] == [], (
         "imported for the first time after the exe swap (a frozen exe would read them from "
         f"the new release and roll back): {result['late']}"

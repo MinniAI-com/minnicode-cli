@@ -72,7 +72,6 @@ _SCRIPT_MAY = {
     "/attach": _ANY,
     "/paste": _ANY,
     "/update": _ANY,
-    "/fleet": _ANY,
     "/spawn": _ANY,
     "/exit": _ANY,
     "/quit": _ANY,

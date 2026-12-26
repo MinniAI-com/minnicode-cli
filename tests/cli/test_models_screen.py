@@ -346,7 +346,7 @@ def test_minni_pro_offers_its_three_models_with_flash_preselected(monkeypatch, u
     c, choose, _ = _pro_visit(monkeypatch, user_cfg, [pro.DEFAULT_MODEL])
     rows = choose.calls[-1]["rows"]
     assert [r[0] for r in rows][:3] == list(pro.MODEL_IDS)
-    assert "$20 a month" in choose.calls[-1]["text"]
+    assert "for $19.99 a month." in choose.calls[-1]["text"]
     assert saved(user_cfg)["start_provider"] == "pro"
     assert c.start_provider == "pro"
     assert models_screen.option_label(c, "pro", MISSING).split()[2] == "on"

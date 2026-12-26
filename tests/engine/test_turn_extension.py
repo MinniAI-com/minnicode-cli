@@ -1,5 +1,5 @@
 """What the turn loop asks an extension (minni_code/extensions.py), and what it does with none: a
-terminal session gets no fleet, room or app browser from any environment variable."""
+terminal session gets no app's tool or browser from any environment variable."""
 
 import io
 import json
@@ -17,20 +17,20 @@ from minni_code.mcp import tools as mcp_tools
 from minni_code.memory import loader
 from minni_code.safety import AutoApprove
 from minni_code.safety import child_rules as rules
+from tests import child_env
 
 # What an orchestrator sets for its child agents, all of it at once.
 CHILD = {
-    "MINNI_FLEET_CHILD": "f1",
-    "MINNI_FLEET_ROOM": "1",
-    "MINNI_FLEET_HANDOFF": "1",
-    "MINNI_FLEET_OUTSIDE": "1",
-    "MINNI_FLEET_TASK_LIST": "pytest",
-    "MINNI_FLEET_ALLOWED": json.dumps(["npm run deploy"]),
-    "MINNICODE_DESKTOP": "1",
+    child_env.CHILD: "f1",
+    "MINNI_AGENT_ROOM": "1",
+    "MINNI_AGENT_HANDOFF": "1",
+    child_env.OUTSIDE: "1",
+    child_env.TASK_LIST: "pytest",
+    "MINNI_AGENT_ALLOWED": json.dumps(["npm run deploy"]),
     "MINNICODE_BROWSER_MCP": "http://127.0.0.1:5555/mcp",
     "MINNICODE_BROWSER_TOKEN": "t",
 }
-APP_TOOLS = ("room_", "step_output", "safe_room_", "browser_")
+APP_TOOLS = ("room_", "browser_")
 
 
 def _names(cfg):
@@ -78,11 +78,11 @@ def test_a_terminal_started_with_a_childs_environment_is_only_narrower(every_swi
 
 
 def test_no_setting_gives_the_terminal_the_apps_tools_or_browser(every_switch, monkeypatch, cfg):
-    monkeypatch.delenv("MINNI_FLEET_CHILD")
+    monkeypatch.delenv(child_env.CHILD)
     assert not [n for n in _names(cfg) if n.startswith(APP_TOOLS)]
     assert "browser" not in servers.Registry(cfg.root).names()
     block = loader.environment_block(cfg, time.gmtime(0))
-    assert "MinniBrowser" not in block and "safe room:" not in block
+    assert "browser:" not in block
     said = agent._execute_tool(_console(), cfg, AutoApprove(), "room_post", {"text": "x"})
     assert said == "Unknown tool: room_post"
 
@@ -129,7 +129,7 @@ def test_an_extensions_tools_go_around_the_mcp_tools_and_run_in_it(monkeypatch, 
 def test_an_extensions_refusal_holds_before_its_tool_runs(monkeypatch, cfg):
     app = App()
     extensions.plug_in(app)
-    monkeypatch.setenv(rules.ENV, "f1")
+    monkeypatch.setenv(child_env.CHILD, "f1")
     said = agent._execute_tool(_console(), cfg, AutoApprove(), "first", {})
     assert said == "Tool error: not now" and app.ran == []
 

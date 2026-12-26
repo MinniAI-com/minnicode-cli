@@ -55,7 +55,7 @@ def test_every_record_is_whole():
         records.OUTSIDE,
         records.SESSION,
     }
-    fleet = (records.REFUSED, records.HELP, records.ALWAYS, records.BY_GRANT)
+    childs = (records.REFUSED, records.HELP, records.ALWAYS, records.BY_GRANT)
     wrong = (
         _wrong(lambda t: not t.description or not t.line, "no description or line")
         + _wrong(
@@ -91,8 +91,8 @@ def test_every_record_is_whole():
             "delegate_task's helper only reads",
         )
         + _wrong(
-            lambda t: t.child not in fleet and not isinstance(t.child, records.Group),
-            "say who has it in a fleet",
+            lambda t: t.child not in childs and not isinstance(t.child, records.Group),
+            "say whether a child agent has it",
         )
         + _wrong(
             lambda t: isinstance(t.child, records.Group) and t.child.name not in agents.GROUP_ORDER,

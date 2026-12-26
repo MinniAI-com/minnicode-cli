@@ -1,4 +1,4 @@
-"""What a fleet child may do unasked, enforced in the child, not the prompt."""
+"""What a child agent may do unasked, enforced in the child, not the prompt."""
 
 import io
 import json
@@ -12,19 +12,20 @@ from minni_code.cli.commands import SessionState, handle_command
 from minni_code.engine import agent
 from minni_code.mcp import session as mcp_session
 from minni_code.safety import child_rules as rules
+from tests import child_env
 from tests.cases import each_case
 
 
 @pytest.fixture
 def child(monkeypatch):
-    monkeypatch.setenv(rules.ENV, "f1")
+    monkeypatch.setenv(child_env.CHILD, "f1")
 
 
 def console():
     return Console(file=io.StringIO(), width=120)
 
 
-def test_outside_a_fleet_nothing_changes():
+def test_outside_a_plan_nothing_changes():
     assert not rules.is_child()
 
 
@@ -76,11 +77,11 @@ def test_the_schemas_leave_the_refused_tools_out(child, tmp_path):
     assert not names & rules.REFUSED_TOOLS
 
 
-def test_a_fleet_child_counts_as_a_spawn_child(child):
+def test_a_child_agent_counts_as_a_spawn_child(child):
     assert mcp_session.is_spawn_child()
 
 
-# MCP in fleets: refused without a grant, not always.
+# MCP in a child agent: refused without a grant, not always.
 def _granted(monkeypatch, tmp_path, key=None, name="fake"):
     import sys
 
@@ -93,7 +94,7 @@ def _granted(monkeypatch, tmp_path, key=None, name="fake"):
     )
     key = key or servers.spec_key(servers.parse_spec("fake", entry, "user"))
     grant = {"task": "a", "servers": [{"server": name, "tools": None, "key": key}]}
-    monkeypatch.setenv(mcp_session.GRANT_ENV, json.dumps(grant))
+    monkeypatch.setenv(child_env.MCP, json.dumps(grant))
     mcp_session.reset()
 
 
@@ -129,7 +130,7 @@ def test_the_browser_is_never_granted(child, tmp_path, monkeypatch):
 
 def test_a_spawn_child_keeps_no_mcp(tmp_path, monkeypatch):
     monkeypatch.setenv("MINNI_RUN_PARENT", "run-1")
-    monkeypatch.setenv(rules.ENV, "f1")
+    monkeypatch.setenv(child_env.CHILD, "f1")
     _granted(monkeypatch, tmp_path)
     assert mcp_session.grant() is None and mcp_session.available(str(tmp_path)) == []
     mcp_session.reset()
@@ -146,14 +147,14 @@ def _case_a_child_refuses_the_command(command, child, tmp_path):
         session_usage={},
     )
     assert handle_command(f"{command} x", state) is True
-    assert f"{command} is not available to a fleet child" in out.file.getvalue()
+    assert f"{command} is not available to a child agent" in out.file.getvalue()
 
 
-def test_a_child_refuses_fleet_and_spawn_commands(child, tmp_path):
+def test_a_child_refuses_spawn_commands(child, tmp_path):
     each_case(
         _case_a_child_refuses_the_command,
         "command",
-        ["/fleet", "/spawn", "/approve", "/worktree", "/mcp", "/cd"],
+        ["/spawn", "/approve", "/worktree", "/mcp", "/cd"],
         child=child,
         tmp_path=tmp_path,
     )
@@ -222,7 +223,7 @@ def test_read_only_git_still_runs_in_a_child(child):
     )
 
 
-def test_shell_dash_c_outside_a_fleet_is_unchanged(tmp_path):
+def test_shell_dash_c_outside_a_plan_is_unchanged(tmp_path):
     assert safety.careful_mode_asks(str(tmp_path), "run_shell", {"command": "bash -c x"}) is None
 
 
@@ -242,7 +243,7 @@ def test_run_tests_checks_the_configured_command_in_a_child(child, monkeypatch):
     assert rules.refused("run_tests", {}) is None
 
 
-def test_a_fleet_child_refuses_a_command_with_a_hidden_character(monkeypatch):
+def test_a_child_agent_refuses_a_command_with_a_hidden_character(monkeypatch):
     for command in ("npm install\r", "npm​ install", "npm install\x1b[2K"):
         assert rules.refused("run_shell", {"command": command}) == rules.HIDDEN_IN_COMMAND
     assert rules.refused("run_shell", {"command": "npm install\tx"}) is None

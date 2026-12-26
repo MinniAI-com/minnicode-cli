@@ -22,6 +22,8 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
+from minni_code import extensions
+
 KINDS = ("setting", "identity", "instruction", "skill", "profile", "role", "hook", "tool")
 ACTIONS = ("set", "remove", "undo")
 NEVER = frozenset(
@@ -47,7 +49,6 @@ SAFETY_KEYS = frozenset(
         "auto_approve_all",
         "auto_approve_edits",
         "auto_approve_commands",
-        "pipeline_claude",
         "local_cloud_fallback",
         "local_port",
         "use_claude",
@@ -69,7 +70,6 @@ FILE_ONLY_KEYS = frozenset(
         "always_on_budget_tokens",
         "tools_off",
         "admin_mode",
-        "pipeline_claude",
         "github_prompt",
         "helper_reads_errors",
         "helper_fixes",
@@ -79,7 +79,6 @@ FILE_ONLY_KEYS = frozenset(
         "memory_upkeep",
         "memory_delivery",
         "memory_capture",
-        "room_models",
     }
 )
 _INTERNAL = frozenset(
@@ -234,9 +233,15 @@ def undo(force: bool = False) -> str:
 
 
 def user_only(key: str) -> bool:
-    from minni_code.core.config import USER_ONLY_KEYS
+    from minni_code.core import config
 
-    return key in USER_ONLY_KEYS
+    return config.user_only(key)
+
+
+def loosens(key: str) -> bool:
+    """A setting that loosens what MinniCode may do: the engine's own, or the extension's."""
+    own = extensions.current().own_settings().get(key)
+    return key in SAFETY_KEYS or bool(own and own.loosens)
 
 
 def normalize(args) -> Optional[tuple]:
@@ -276,7 +281,7 @@ def needs_yes(args, read_outside: bool, cfg=None, not_asked: Optional[str] = Non
         return "removing a rule MinniCode enforces"
     if scope == "project":
         return "a change for this project: you approve the exact text"
-    if kind == "setting" and name in SAFETY_KEYS:
+    if kind == "setting" and loosens(name):
         return "a setting that changes what MinniCode may do"
     if kind == "tool" and str(args.get("value") or "").strip().lower() == "on":
         return "turning a tool back on"
@@ -318,7 +323,7 @@ def known_setting(key: str) -> bool:
     from minni_code.core.config import USER_ONLY_KEYS, Config
 
     fields = {f.name for f in dataclasses.fields(Config)} - _INTERNAL
-    names = fields | FILE_ONLY_KEYS | set(USER_ONLY_KEYS)
+    names = fields | FILE_ONLY_KEYS | set(USER_ONLY_KEYS) | set(extensions.current().own_settings())
     return key in names and key not in NEVER and not key.endswith(("_saved", "_from"))
 
 
@@ -417,7 +422,6 @@ _FILE_SHAPES = {
     "always_on_budget_tokens": (500, 50_000),
     "tools_off": list,
     "admin_mode": bool,
-    "pipeline_claude": bool,
     "helper_reads_errors": bool,
     "helper_fixes": bool,
     "helper_sends_reports": bool,
@@ -438,6 +442,9 @@ def _shape(key: str):
 
     if key in _FILE_SHAPES:
         return _FILE_SHAPES[key]
+    own = extensions.current().own_settings().get(key)
+    if own is not None:
+        return own.shape
     if key == "theme":
         from minni_code.cli import ui
 
@@ -500,6 +507,7 @@ def setting_names() -> list:
     from minni_code.core.config import USER_ONLY_KEYS, Config
 
     names = {f.name for f in dataclasses.fields(Config)} | FILE_ONLY_KEYS | set(USER_ONLY_KEYS)
+    names |= set(extensions.current().own_settings())
     return sorted(n for n in names if known_setting(n))
 
 

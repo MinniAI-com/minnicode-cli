@@ -12,6 +12,7 @@ import time
 from typing import TYPE_CHECKING, Optional
 
 from minni_code import extensions
+from minni_code.core import child_agent
 from minni_code.llm import anthropic_api, claudecli, providers
 from minni_code.llm import plan as plan_mod
 from minni_code.llm.client import BackendError, MinniClient
@@ -30,7 +31,7 @@ def _http() -> "httpx.Client":
 
 class _LazyHttp:
     """The client's httpx.Client, made on its first use. Making it at once cost every session
-    start httpx's import and an SSL context (about 0.25 s of a Desktop engine's start);
+    start httpx's import and an SSL context (about 0.25 s of an app's start);
     `minnicode serve` makes it on a thread after ready (DirectClient.warm). Every
     attribute is the real client's."""
 
@@ -130,7 +131,7 @@ class DirectClient(MinniClient):
         self._runner.sleep = sleep  # a busy model's one wait (plan.BUSY_RETRY_S)
         self._claude = None  # claudecli.Session, made on the first claude step
         self._claude_effort = ""  # config.claude_effort, passed to every Claude call
-        # A pipeline run's child: its pinned provider alone (plan.ONE_PROVIDER_ENV).
+        # A child agent of a run nobody watches: its pinned provider alone (plan.ONE_PROVIDER_ENV).
         self._one_provider = os.environ.get(plan_mod.ONE_PROVIDER_ENV) == "1"
 
     def warm(self) -> None:
@@ -193,8 +194,8 @@ class DirectClient(MinniClient):
         if payload.get("provider") == "pro":
             from minni_code.llm import pro
 
-            if pro.in_fleet():
-                raise plan_mod.Failed(pro.NO_FLEET, retryable=False, cause="pro_no_fleet")
+            if child_agent.is_child():
+                raise plan_mod.Failed(pro.ONE_SESSION, retryable=False, cause="pro_one_session")
             try:
                 return plan_mod.pro_plan(payload.get("model"), pro.token())
             except pro.SignedOut as e:

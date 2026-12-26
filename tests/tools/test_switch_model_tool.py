@@ -208,7 +208,7 @@ def test_the_tool_index_says_to_look_models_up_not_answer_from_memory():
     assert "person named" in switch and "or confirmed" in switch and "list?" not in switch
 
 
-def test_the_tool_is_catalogued_safe_and_never_a_fleet_childs():
+def test_the_tool_is_catalogued_safe_and_never_a_child_agents():
     names = [s["function"]["name"] for s in TOOL_SCHEMAS]
     assert "switch_model" in names and "switch_model" not in CORE_TOOLS
     assert DANGER_CLASS["switch_model"] == "safe" and "switch_model" in EXECUTORS

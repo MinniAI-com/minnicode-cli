@@ -1,11 +1,12 @@
 """`minnicode update` and `minnicode uninstall`.
 
 Update asks minniai.com for the current release tag and, when it is newer, installs it. On
-Windows the terminal is a uv tool (`winuv.py`): an exe install with no
-MinniCode Desktop beside it moves to uv, and a uv install updates once every MinniCode window
-has closed. The exe that MinniCode Desktop runs as its engine updates itself: it downloads the
-exe and its published SHA-256 from the same service, checks them, swaps the exe in, runs it
-once and puts the old one back on any failure. It starts no PowerShell to download anything:
+Windows the terminal is a uv tool (`winuv.py`): an exe install with nothing else in its folder
+moves to uv, and a uv install updates once every MinniCode window has closed. An exe that another
+program uses as its engine updates itself: it downloads the exe and its published SHA-256 from the
+same service, checks them, swaps the exe in, runs it once and puts the old one back on any
+failure. The program beside it is then brought to the same version (`extensions.AppBeside`). It
+starts no PowerShell to download anything:
 Defender's machine learning blocks "powershell -Command irm ... | iex"
 started by MinniCode as Trojan:Win32/Commando.A!ml, and a blocked launch can leave no
 exe at all. On macOS and Linux it runs the one-line installer (`uv`). An
@@ -28,13 +29,10 @@ import re
 import shutil
 import subprocess
 import sys
-import time
-import zipfile
 from pathlib import Path
 from typing import Callable, Optional
 
-from minni_code import IS_RELEASE, __version__
-from minni_code.core import pids
+from minni_code import IS_RELEASE, __version__, extensions
 
 UPDATE_HOST = "minniai.com"
 # Every request the update and the start's check make names the installed version (no key, no
@@ -46,14 +44,16 @@ VERSION_URL = f"https://{UPDATE_HOST}/install/minnicode/version"
 RELEASES_URL = f"https://{UPDATE_HOST}/install/minnicode/releases"
 WINDOWS_INSTALL_LINE = f"irm https://{UPDATE_HOST}/install | iex"
 POSIX_INSTALL_LINE = f"curl -fsSL https://{UPDATE_HOST}/install | sh"
-OLDEST_INSTALLABLE = (0, 8, 4)
-# Why nothing older is offered: every release before 0.8.4 updates by starting
-# `powershell ... irm | iex`, which Microsoft Defender blocks as Trojan:Win32/Commando.A!ml, and
-# a blocked update could leave no MinniCode.exe. minniai.com refuses them too (410).
-_TOO_OLD = (
-    "MinniCode {version} is no longer offered: releases before 0.8.4 update through a PowerShell "
-    "line that Microsoft Defender blocks. The oldest you can install is 0.8.4."
+# The oldest release offered. Every one before it can run a program that a downloaded project names
+# in its git settings (our notice GHSA-6qq3-6j9q-256p), so it is no version to go back to.
+# minniai.com refuses them too (410), and its own answer is shown for a newer one it stops offering.
+OLDEST_INSTALLABLE = (0, 24, 0)
+OLDEST = ".".join(map(str, OLDEST_INSTALLABLE))
+TOO_OLD = (
+    f"MinniCode {{version}} is no longer offered: releases before {OLDEST} can run a program that "
+    f"a downloaded project names in its git settings. The oldest you can install is {OLDEST}."
 )
+NEWEST = "For the newest, run: minnicode update"
 VERSION_RE = re.compile(r"\d{1,4}\.\d{1,4}\.\d{1,4}")
 
 
@@ -145,8 +145,32 @@ def latest_tag(http=None) -> str:
 
 
 def release_tag(version: str, http=None) -> str:
-    """The tag of one release by version: the download service confirms it exists."""
-    return _tag_from(_get_json(pinned_version_url(version), http))
+    """The tag of one release by version: the download service confirms it exists. Raises
+    NoLongerOffered with the service's own sentence for one it has stopped offering."""
+    import httpx
+
+    try:
+        return _tag_from(_get_json(pinned_version_url(version), http))
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code == 410:
+            raise NoLongerOffered(_refusal(version, e.response)) from e
+        raise
+
+
+class NoLongerOffered(ValueError):
+    """The download service has stopped offering this release (410); its text is the answer."""
+
+
+def _refusal(version: str, resp) -> str:
+    """The service's own sentence for a release it no longer offers, one clean line, or ours."""
+    from minni_code.cli.ui import sanitize
+
+    try:
+        said = resp.json().get("detail")
+    except (ValueError, AttributeError):
+        said = None
+    said = " ".join(sanitize(said).split()) if isinstance(said, str) else ""
+    return said[:300] or f"MinniCode {version} is no longer offered."
 
 
 def _tag_from(data) -> str:
@@ -250,7 +274,7 @@ def list_releases(http=None, out=print) -> int:
         if version == current:
             note = "  (installed)"
         elif version < OLDEST_INSTALLABLE:
-            note = "  (no longer offered: its update is blocked by Microsoft Defender)"
+            note = "  (no longer offered)"
         out(f"  {'.'.join(map(str, version))}{note}")
     out("Install one with: minnicode update --version <version>")
     return 0
@@ -266,13 +290,14 @@ def update(
     out=print,
     version: Optional[str] = None,
     probe: Callable[[Path], Optional[str]] = probe_version,
-    desktop: str = "swap",
+    app: str = "swap",
     to_uv: Optional[bool] = None,
 ) -> int:
     """Install the latest release, or with `version` exactly that one (forward or back).
-    `desktop` is what to do with an installed MinniCode Desktop: "swap" it in now, "stage" it
-    for the app to restart into, or "skip" it. `to_uv` moves an exe install to uv (None: when
-    `winuv.exe_install_moves` says so); a move happens even when the exe is up to date."""
+    `app` is what to do with a program installed beside the exe (extensions.AppBeside): "swap" it
+    in now, "stage" it for the program to restart into, or "skip" it. `to_uv` moves an exe install
+    to uv (None: when `winuv.exe_install_moves` says so); a move happens even when the exe is up to
+    date."""
     from minni_code.install import winuv
 
     kind = kind or install_kind()
@@ -284,14 +309,19 @@ def update(
     if version is not None:
         version = version.strip().lstrip("v")
         if not VERSION_RE.fullmatch(version):
-            out(f"'{version}' is not a version; use one like 0.8.4 (minnicode update --list).")
+            out(f"'{version}' is not a version; use one like {OLDEST} (minnicode update --list).")
             return 1
         target = parse_tag(version)
         if target < OLDEST_INSTALLABLE:
-            out(_TOO_OLD.format(version=version))
+            out(TOO_OLD.format(version=version))
+            out(NEWEST)
             return 1
         try:
             tag = release_tag(version, http)
+        except NoLongerOffered as e:
+            out(str(e))
+            out(NEWEST)
+            return 1
         except Exception as e:
             out(f"Could not find MinniCode {version} on the download service ({e}).")
             out("See what can be installed: minnicode update --list")
@@ -342,7 +372,7 @@ def update(
     code = _update_exe(http, executable, out, number, probe)
     if code == 0:
         exe = Path(sys.executable if executable is None else executable)
-        _update_desktop(http, exe, out, number, desktop)
+        extensions.app_beside().update(http, exe, out, number, app)
     return code
 
 
@@ -439,7 +469,7 @@ def _load_before_swap() -> None:
     from minni_code.safety import child_rules as rules  # noqa: F401 - tools.shell.child_env
 
     _scrubbed_env()  # whatever else child_env and the probe's environment pull in
-    codecs.lookup("cp437")  # zipfile decodes member names with it (stage_desktop)
+    codecs.lookup("cp437")  # zipfile decodes member names with it (extensions.AppBeside.update)
 
 
 def _update_exe(http, executable, out, version: str, probe=probe_version) -> int:
@@ -515,222 +545,6 @@ def _update_exe(http, executable, out, version: str, probe=probe_version) -> int
     set_setup_version(installed)
     out(f"Updated to {installed}. Start MinniCode again to use the new version.")
     _event("updated", version)
-    return 0
-
-
-# ---- MinniCode Desktop --------------------------------------------------------------------
-
-DESKTOP_DIR = "Desktop"
-DESKTOP_NEW = "Desktop.new"
-DESKTOP_OLD = "Desktop.old"
-DESKTOP_EXE = "MinniCode Desktop.exe"
-DESKTOP_ZIP = "MinniCode-Desktop.zip"
-# Written last into Desktop.new: a folder without it is a half-finished download.
-DESKTOP_MARKER = ".complete"
-MAX_DESKTOP_ZIP_BYTES = 600 * 1024 * 1024
-MAX_DESKTOP_UNPACKED_BYTES = 1500 * 1024 * 1024
-MAX_DESKTOP_ENTRIES = 50_000
-
-
-def _desktop_paths(exe_dir: Path) -> tuple:
-    return exe_dir / DESKTOP_DIR, exe_dir / DESKTOP_NEW, exe_dir / DESKTOP_OLD
-
-
-def desktop_installed(exe_dir: Path) -> bool:
-    return (Path(exe_dir) / DESKTOP_DIR).is_dir()
-
-
-def staged_desktop(exe_dir: Path) -> Optional[str]:
-    """The version waiting in Desktop.new (complete, marker written), or None."""
-    marker = Path(exe_dir) / DESKTOP_NEW / DESKTOP_MARKER
-    try:
-        text = marker.read_text(encoding="utf-8").strip()
-    except OSError:
-        return None
-    return text if VERSION_RE.fullmatch(text) else None
-
-
-def _rmtree_quiet(path: Path) -> None:
-    shutil.rmtree(path, ignore_errors=True)
-
-
-def _safe_unzip(archive: Path, dest: Path) -> None:
-    """Unpack into `dest`, refusing any entry that would land outside it (zip-slip), a link, or
-    an archive larger than a MinniCode Desktop release can be."""
-    dest.mkdir(parents=True)
-    root = os.path.realpath(dest)
-    with zipfile.ZipFile(archive) as z:
-        infos = z.infolist()
-        if len(infos) > MAX_DESKTOP_ENTRIES:
-            raise ValueError("the archive has too many files")
-        if sum(i.file_size for i in infos) > MAX_DESKTOP_UNPACKED_BYTES:
-            raise ValueError("the archive unpacks to more than a release can be")
-        for info in infos:
-            name = info.filename.replace("\\", "/")
-            if not name or name.startswith("/") or re.match(r"^[A-Za-z]:", name):
-                raise ValueError(f"the archive has an absolute path ({info.filename!r})")
-            target = os.path.realpath(os.path.join(root, name))
-            if os.path.commonpath([root, target]) != root:
-                raise ValueError(f"the archive tries to write outside its folder ({name!r})")
-            if (info.external_attr >> 16) & 0o170000 == 0o120000:
-                raise ValueError(f"the archive holds a link ({name!r})")
-            if name.endswith("/"):
-                os.makedirs(target, exist_ok=True)
-                continue
-            os.makedirs(os.path.dirname(target), exist_ok=True)
-            with z.open(info) as src, open(target, "wb") as out_file:
-                shutil.copyfileobj(src, out_file)
-
-
-def stage_desktop(http, exe_dir: Path, version: str, out) -> Optional[bool]:
-    """Download MinniCode-Desktop.zip for `version`, check its published SHA-256 and unpack it
-    into Desktop.new (marker last). True when staged; False after a failure (said in `out`,
-    nothing changed); None when this release has no desktop build (an older release)."""
-    import hashlib
-
-    import httpx
-
-    exe_dir = Path(exe_dir)
-    _, new, _ = _desktop_paths(exe_dir)
-    part = exe_dir / (DESKTOP_ZIP + ".download")
-    client = http or httpx.Client(timeout=httpx.Timeout(60, connect=15), follow_redirects=True)
-    try:
-        sha = client.get(asset_url(version, DESKTOP_ZIP + ".sha256"), headers=_HEADERS)
-        if sha.status_code == 404:
-            return None
-        sha.raise_for_status()
-        found = _SHA256.search(sha.text)
-        if not found:
-            raise ValueError("the published checksum file holds no SHA-256")
-        expected = found.group(0).lower()
-        out(f"Downloading MinniCode Desktop {version} ...")
-        digest, size = hashlib.sha256(), 0
-        with client.stream("GET", asset_url(version, DESKTOP_ZIP), headers=_HEADERS) as resp:
-            if resp.status_code == 404:
-                return None
-            resp.raise_for_status()
-            with open(part, "wb") as f:
-                for chunk in resp.iter_bytes():
-                    size += len(chunk)
-                    if size > MAX_DESKTOP_ZIP_BYTES:
-                        raise ValueError(
-                            f"the download is over {MAX_DESKTOP_ZIP_BYTES // 2**20} MB"
-                        )
-                    digest.update(chunk)
-                    f.write(chunk)
-        if digest.hexdigest() != expected:
-            raise ValueError(f"the download does not match the published checksum ({expected})")
-        _rmtree_quiet(new)
-        _safe_unzip(part, new)
-        (new / DESKTOP_MARKER).write_text(version, encoding="utf-8")
-        return True
-    except Exception as e:  # noqa: BLE001 - any failure leaves the installed app alone
-        _rmtree_quiet(new)
-        out(f"MinniCode Desktop was not updated ({e}). The installed app is unchanged.")
-        _event("desktop_stage_failed", version, str(e))
-        return False
-    finally:
-        _remove(part)
-        if http is None:
-            client.close()
-
-
-def swap_desktop(exe_dir: Path, out) -> str:
-    """Desktop to Desktop.old, Desktop.new to Desktop; on any failure Desktop.old goes back.
-    Returns "done", "locked" (the app is running and holds its folder), "failed" or "nothing"
-    (no complete Desktop.new)."""
-    exe_dir = Path(exe_dir)
-    current, new, old = _desktop_paths(exe_dir)
-    version = staged_desktop(exe_dir)
-    if version is None:
-        return "nothing"
-    try:
-        _rmtree_quiet(old)
-        if current.exists():
-            current.rename(old)
-    except OSError:
-        # Windows refuses to rename a folder with a running program in it.
-        return "locked"
-    try:
-        (new / DESKTOP_MARKER).unlink()
-        new.rename(current)
-    except OSError as e:
-        out(f"Could not put MinniCode Desktop {version} in place ({e}).")
-        try:
-            if current.exists() and old.exists():
-                _rmtree_quiet(current)
-            if old.exists() and not current.exists():
-                old.rename(current)
-            (new / DESKTOP_MARKER).write_text(version, encoding="utf-8")
-        except OSError:
-            out(f'Rename "{old}" to "{current}" to get the previous app back.')
-        _event("desktop_rolled_back", version, str(e))
-        return "failed"
-    _rmtree_quiet(old)
-    _event("desktop_updated", version)
-    return "done"
-
-
-def _update_desktop(http, exe: Path, out, version: str, mode: str) -> None:
-    """After the exe is updated: bring the Desktop folder to the same version, when one exists.
-    mode "swap" (the terminal) swaps at once; "stage" (the app) only downloads, and the app
-    asks the user to restart; "skip" does nothing."""
-    exe_dir = exe.parent
-    if mode == "skip" or not desktop_installed(exe_dir):
-        return
-    staged = stage_desktop(http, exe_dir, version, out)
-    if staged is None:
-        out("This release has no MinniCode Desktop build; the app was left as it is.")
-        return
-    if not staged or mode == "stage":
-        if staged:
-            out(f"MinniCode Desktop {version} is ready. Restart the app to finish.")
-        return
-    result = swap_desktop(exe_dir, out)
-    if result == "done":
-        out(f"MinniCode Desktop updated to {version}.")
-    elif result == "locked":
-        out(
-            "Close MinniCode Desktop to finish the update; it finishes the next time you run "
-            "`minnicode update` or open the app."
-        )
-
-
-def finish_desktop(
-    executable=None,
-    wait_pid: Optional[int] = None,
-    relaunch: bool = False,
-    out=print,
-    alive: Callable[[int], bool] = pids.running,
-    sleep: Callable[[float], None] = time.sleep,
-    launch: Optional[Callable[[list], None]] = None,
-    timeout: float = 60.0,
-) -> int:
-    """`minnicode update --finish-desktop`: wait for the app to exit, swap in the staged
-    Desktop.new, and with `relaunch` start the new app. The app starts this and quits."""
-    exe_dir = Path(sys.executable if executable is None else executable).parent
-    if wait_pid is not None:
-        waited = 0.0
-        while alive(wait_pid):
-            if waited >= timeout:
-                out("MinniCode Desktop is still running; the update will finish next time.")
-                return 1
-            sleep(0.2)
-            waited += 0.2
-    result = swap_desktop(exe_dir, out)
-    if result == "nothing":
-        out("There is no MinniCode Desktop update waiting.")
-    elif result == "locked":
-        out("MinniCode Desktop is still running; the update will finish next time.")
-        return 1
-    elif result == "failed":
-        return 1
-    else:
-        out("MinniCode Desktop is updated.")
-    if relaunch:
-        app = exe_dir / DESKTOP_DIR / DESKTOP_EXE
-        if app.is_file():
-            (launch or _spawn_hidden)([str(app)])
     return 0
 
 
@@ -941,11 +755,7 @@ def _uninstall_exe(exe: Path, out) -> int:
             pass
         except OSError as e:
             out(f"Could not delete {folder / name}: {e}")
-    for name in (DESKTOP_DIR, DESKTOP_NEW, DESKTOP_OLD):
-        if (folder / name).exists():
-            shutil.rmtree(folder / name, ignore_errors=True)
-            if (folder / name).exists():
-                out(f"Could not delete all of {folder / name}: close MinniCode Desktop first.")
+    extensions.app_beside().remove(folder, out)
     removed = _remove_from_user_path(folder)
     if removed:
         out(f"Removed {folder} from your user PATH.")
@@ -1043,16 +853,9 @@ def build_parser() -> argparse.ArgumentParser:
     pick.add_argument(
         "--version",
         metavar="X.Y.Z",
-        help="Install exactly this release, newer or older (a rollback); 0.8.4 is the oldest",
+        help=f"Install exactly this release, newer or older (a rollback); {OLDEST} is the oldest",
     )
     pick.add_argument("--list", action="store_true", help="List the releases that can be installed")
-    up.add_argument(
-        "--finish-desktop",
-        action="store_true",
-        help="Swap in a downloaded MinniCode Desktop update (the app starts this when it quits)",
-    )
-    up.add_argument("--wait-pid", type=int, help="With --finish-desktop: wait for this process")
-    up.add_argument("--relaunch", action="store_true", help="With --finish-desktop: start the app")
     un = sub.add_parser("uninstall", help="Remove MinniCode from this computer")
     un.add_argument("--yes", action="store_true", help="Do not ask to confirm the removal")
     data = un.add_mutually_exclusive_group()
@@ -1070,8 +873,6 @@ def main(argv: list) -> int:
     if args.command == "update":
         if args.list:
             return list_releases()
-        if args.finish_desktop:
-            return finish_desktop(wait_pid=args.wait_pid, relaunch=args.relaunch)
         return update(check_only=args.check, force=args.force, version=args.version)
     purge = True if args.purge else False if args.keep_data else None
     return uninstall(yes=args.yes, purge=purge)

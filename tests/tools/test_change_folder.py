@@ -150,7 +150,7 @@ def test_no_approval_mode_answers_an_unnamed_move(tmp_path):
     assert safety.confirm_action(console, "change_folder", args, "", auto) is False
 
 
-def test_an_app_a_p_run_and_a_fleet_child_refuse(monkeypatch):
+def test_an_app_a_p_run_and_a_child_agent_refuse(monkeypatch):
     cfg = _cfg()
     monkeypatch.setattr(shell_tool, "ONE_SHOT", True)
     result, _ = _run(cfg, {"path": "../experimentsoftware"}, said="experimentsoftware")
