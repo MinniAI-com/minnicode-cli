@@ -512,6 +512,9 @@ def _started(person, tmp_path, argv, typed="", window=""):
     """MinniCode started as a project's script would: its own process, its input a pipe."""
     env = {k: v for k, v in os.environ.items() if k != typed_here.IN_A_WINDOW}
     env.update({typed_here.IN_A_WINDOW: window} if window else {})
+    # A real start sets a pipe to UTF-8 on Windows (__main__.prepare). This one goes past it, and
+    # the banner cannot be printed there in cp1252.
+    env["PYTHONIOENCODING"] = "utf-8"
     code = (
         "import sys\n"
         "from minni_code.core.config import load_config\n"
