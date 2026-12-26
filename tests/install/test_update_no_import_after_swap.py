@@ -28,7 +28,8 @@ SCRIPT = textwrap.dedent(r"""
 
     work = Path(sys.argv[1])
     install = work / "install"
-    install.mkdir()
+    # An exe with an app's folder beside it updates itself. Alone, on Windows, it moves to uv.
+    (install / "app").mkdir(parents=True)
     exe = install / "MinniCode.exe"
     exe.write_bytes(b"old exe")
 

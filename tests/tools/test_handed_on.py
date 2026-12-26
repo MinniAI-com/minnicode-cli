@@ -451,6 +451,8 @@ SKIPS_IT = [
     "grep -rln k .",
     "ls -la conf",
 ]
+# Windows' shells read a command in another way, so there the name is refused, left out or not.
+WINDOWS_REFUSES = ["find . -type f ! -name credentials.json -exec cat {} +"]
 
 
 def test_a_file_that_is_only_ever_a_secret_is_held_to_the_env_rule(tmp_path):
@@ -468,12 +470,19 @@ def test_a_file_that_is_only_ever_a_secret_is_held_to_the_env_rule(tmp_path):
     ):
         (tmp_path / other).write_text("k\n", encoding="utf-8")
     root = str(tmp_path)
-    for command in PRINTS_ALL + SKIPS_IT:
-        assert shell.command_escape_reason(root, command) is None, command
+    stricter = WINDOWS_REFUSES if os.name == "nt" else []
+
+    def refused(commands):
+        reasons = {c: _reason(root, c) for c in commands}
+        return {c: reason for c, reason in reasons.items() if reason is not None}
+
+    with_no_secret_there = refused(PRINTS_ALL + SKIPS_IT)
+    assert list(with_no_secret_there) == stricter
+    for reason in with_no_secret_there.values():
+        assert "'credentials.json' is a secrets file" in reason
     for secret in ("credentials.json", "id_rsa", "service-account-prod.json", "x.tfstate"):
         (tmp_path / "conf" / secret).write_text("k CANARY\n", encoding="utf-8")
-        for command in PRINTS_ALL:
-            assert secret in (shell.command_escape_reason(root, command) or ""), command
-        for command in SKIPS_IT if secret == "credentials.json" else ():
-            assert shell.command_escape_reason(root, command) is None, command
+        assert [c for c in PRINTS_ALL if secret not in (_reason(root, c) or "")] == []
+        if secret == "credentials.json":
+            assert list(refused(SKIPS_IT)) == stricter
         (tmp_path / "conf" / secret).unlink()

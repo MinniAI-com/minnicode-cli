@@ -62,6 +62,8 @@ READS = [
     "minnicode --help > help.txt",
     "make -C .minnicode/worktrees/a",
 ]
+# Windows' shells read a command in another way, so there these two reads ask as well.
+WINDOWS_ASKS = ["git diff MINNI.md", "git add MINNI.md"]
 SH_READS = [
     "grep -nE 'mine|yours' MINNI.md",
     "grep -nE 'mine|yours' MINNI.md 2>&1",
@@ -96,11 +98,14 @@ def _asks(cfg, tool, args, outside=True):
 
 def test_a_command_that_writes_the_notes_asks_after_an_outside_read(app):
     posix = os.name != "nt"
-    for command in WRITES + (SH_WRITES if posix else []):
-        assert _asks(app, "run_shell", {"command": command}), command
-        assert not _asks(app, "run_shell", {"command": command}, outside=False), command
-    for command in READS + (SH_READS if posix else []):
-        assert not _asks(app, "run_shell", {"command": command}), command
+
+    def asking(commands, outside=True):
+        return [c for c in commands if _asks(app, "run_shell", {"command": c}, outside)]
+
+    writes = WRITES + (SH_WRITES if posix else [])
+    assert asking(writes) == writes
+    assert asking(writes, outside=False) == []
+    assert asking(READS + (SH_READS if posix else [])) == ([] if posix else WINDOWS_ASKS)
     assert _asks(app, "run_shell", {"command": "echo x >> *", "cwd": "."})
     assert not _asks(app, "run_shell", {"command": "sed -i s/a/b/ *", "cwd": "sub"})
 

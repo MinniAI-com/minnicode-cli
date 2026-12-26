@@ -212,9 +212,16 @@ def test_a_folder_with_many_files_is_looked_at_once(tmp_path, monkeypatch):
 
     monkeypatch.setattr(fs, "_minni_homes_real", lambda: asked.append(1) or homes())
     monkeypatch.setattr(shell, "location_judge", counted)
-    assert shell.command_escape_reason(str(tmp_path), "cat data/*.json") is None
-    assert len(looked) == 40
-    assert len(asked) < 20
+    for command in ("cat data/f*", "cat data/*.json"):
+        asked.clear(), looked.clear()
+        reason = shell.command_escape_reason(str(tmp_path), command)
+        if os.name == "nt" and command.endswith(".json"):
+            # On Windows a wildcard that could be a secrets file is refused by its name alone.
+            assert "could stand for a secrets file" in reason and not looked
+            continue
+        assert reason is None
+        assert len(looked) == 40, command
+        assert len(asked) < 20, command
 
 
 def test_a_wildcard_in_the_folder_part_is_judged_when_the_end_is_cut_off(tmp_path):

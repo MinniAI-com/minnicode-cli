@@ -149,9 +149,15 @@ REFUSED_COMMANDS = [
 
 def _case_test_no_command_writes_a_record_by_name(project, command):
     reason = shell.command_escape_reason(str(project), command)
-    assert reason == shell.RECORD_WRITE, reason
-    with pytest.raises(ToolError, match="only in its own folders"):
+    if sys.platform == "win32" and command.endswith("\\;"):
+        # There a `\` alone is the drive's root. Where that holds a credential place, the refusal
+        # for reading it comes first.
+        assert reason == shell.RECORD_WRITE or "would read everything under '\\'" in reason, reason
+    else:
+        assert reason == shell.RECORD_WRITE, reason
+    with pytest.raises(ToolError) as refused:
         shell.check_command(str(project), command)
+    assert reason in str(refused.value)
 
 
 def test_no_command_writes_a_record_by_name(project):

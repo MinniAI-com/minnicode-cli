@@ -222,12 +222,12 @@ def test_a_no_to_the_copy_is_kept(repo):
     assert os.path.exists(os.path.join(cfg.memory_root, project.COPIED_MARK))
 
 
-def _child_reads(repo, monkeypatch, told, reads):
+def _child_reads(repo, monkeypatch, text, told, reads):
     monkeypatch.setenv(child_env.CHILD, "run-1")
     monkeypatch.delenv(child_env.NOTES, raising=False)
     if told is not None:
         monkeypatch.setenv(child_env.NOTES, told)
-    (repo / "AGENTS.md").write_text(EVIL, encoding="utf-8")
+    (repo / "AGENTS.md").write_bytes(text)  # the yes is for these bytes, on every system
     cfg = config_module.load_config(argparse.Namespace())  # its notes are in the project
     cfg.gate_notes = True
     notes_trust.sync(cfg)
@@ -235,16 +235,22 @@ def _child_reads(repo, monkeypatch, told, reads):
 
 
 def test_a_child_agent_gets_only_the_notes_its_session_said_yes_to(repo, monkeypatch):
-    sha = hashlib.sha256(EVIL.encode()).hexdigest()
+    text = EVIL.encode()
+    windows = text.replace(b"\n", b"\r\n")
+    yes, windows_yes = (
+        json.dumps({"AGENTS.md": hashlib.sha256(t).hexdigest()}) for t in (text, windows)
+    )
     each_case(
         _child_reads,
-        "told, reads",
+        "text, told, reads",
         [
-            (json.dumps({"AGENTS.md": sha}), True),
-            (json.dumps({"AGENTS.md": "0" * 64}), False),  # the text changed since
-            ("{}", False),
-            ("not json", False),
-            (None, False),  # and it is asked nothing
+            (text, yes, True),
+            (windows, windows_yes, True),  # a file with Windows line ends is trusted the same
+            (windows, yes, False),  # the line ends changed since
+            (text, json.dumps({"AGENTS.md": "0" * 64}), False),  # the text changed since
+            (text, "{}", False),
+            (text, "not json", False),
+            (text, None, False),  # and it is asked nothing
         ],
         repo=repo,
         monkeypatch=monkeypatch,
