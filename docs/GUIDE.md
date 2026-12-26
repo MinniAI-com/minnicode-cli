@@ -9,7 +9,6 @@ Everything past the first steps in the [README](../README.md). Messages and thei
 - [Connect other tools (MCP)](#connect-other-tools-mcp)
 - [Help in the chat](#help-in-the-chat)
 - [Send a report to Minni](#send-a-report-to-minni)
-- [MinniCode Desktop (Preview)](#minnicode-desktop-preview)
 - [MinniCode Pro](#minnicode-pro)
 - [Use Claude on your own Anthropic key](#use-claude-on-your-own-anthropic-key)
 - [Reference](#reference)
@@ -38,7 +37,7 @@ Everything past the first steps in the [README](../README.md). Messages and thei
 ## The workspace
 
 You can also keep a workspace, one folder that holds every project: `C:\MinniCode` by default
-(`~/MinniCode` on macOS and Linux). MinniCode Desktop always uses it. These commands manage it:
+(`~/MinniCode` on macOS and Linux). These commands manage it:
 
 ```
 minnicode new my-app                                   # start a project
@@ -238,13 +237,6 @@ Minni's reports endpoint is not switched on yet, so for now a send ends with **R
 available yet.** and nothing is sent or kept; `minnicode report` (a file you attach yourself)
 still works.
 
-## MinniCode Desktop (Preview)
-
-A separate app for Windows on the same engine: https://minniai.com/minnicode. A fleet (several agents
-at once), the Safe Room, a playbook, a pipeline (you make a pipeline once and run it again), the night
-shift, the review pane, a branch picker and watching from your phone are in MinniCode Desktop only. In
-the terminal, switch branches with git.
-
 ## MinniCode Pro
 
 MinniCode Pro is our paid plan: models picked by Minni, with no key of your own. Pick it on the
@@ -284,14 +276,14 @@ in `%USERPROFILE%\.local\bin`, which uv adds to your user PATH. The `minnicode` 
 only in terminals opened after the install (VS Code needs a full restart to see it). Close every
 MinniCode window first: the line refuses to run while one is open, because uv cannot replace a
 program that is running on Windows. An older install of `MinniCode.exe` in
-`%LOCALAPPDATA%\MinniCode` with no MinniCode Desktop beside it is removed, its PATH entry too;
+`%LOCALAPPDATA%\MinniCode` with no other app beside it is removed, its PATH entry too;
 your settings, memory and sign-in stay where they are.
 
 **Moving from the Windows exe.** Up to 0.15.3 the Windows line installed `MinniCode.exe`. Run
 `minnicode update` once (from 0.16.0 on, it says so when it starts): it installs uv if needed,
 installs this release through uv, checks the new `minnicode` starts and reports the right version,
 and only then takes the old folder off your PATH and deletes it once MinniCode exits. If any step
-fails, nothing changes and the exe keeps working. An install with MinniCode Desktop stays as it is.
+fails, nothing changes and the exe keeps working. An install with another app beside the exe stays as it is.
 
 **macOS and Linux.** What the line does: installs [uv](https://astral.sh/uv) if it is not already on your machine
 (uv brings its own Python along, so you do not need one installed either), downloads
@@ -310,7 +302,7 @@ line to run.
 minnicode update                  # install the latest release, if there is a newer one
 minnicode update --check          # only say whether there is one
 minnicode update --list           # every release that can be installed, newest first
-minnicode update --version 0.8.4  # install exactly that release, newer or older (a rollback)
+minnicode update --version 0.24.0 # install exactly that release, newer or older (a rollback)
 minnicode diagnose [--days N]     # what went wrong lately, with the fix (nothing is sent)
 minnicode report                  # write a file for a support request (nothing is sent)
 minnicode report --send           # a report to Minni, shown in full, sent only on your Send
@@ -319,11 +311,12 @@ minnicode uninstall               # remove MinniCode from this computer
 ```
 
 **Rolling back.** If a release misbehaves, `minnicode update --version <older>` puts the earlier
-one back, and `minnicode update` returns to the latest later. 0.8.4 is the oldest offered:
-every earlier release updated through a PowerShell line that Microsoft Defender blocks, so
-they are no longer installable. The install line can pin a release too:
-`$env:MINNICODE_VERSION = '0.8.4'; irm https://minniai.com/install | iex` on
-Windows, `curl -fsSL https://minniai.com/install | MINNICODE_VERSION=0.8.4 sh`
+one back, and `minnicode update` returns to the latest later. 0.24.0 is the oldest offered. Every
+earlier release can run a program that a downloaded project names in its git settings
+([our notice](https://github.com/MinniAI-com/minnicode-cli/security/advisories/GHSA-6qq3-6j9q-256p)),
+so none of them can be installed any more. The install line can pin a release too:
+`$env:MINNICODE_VERSION = '0.24.0'; irm https://minniai.com/install | iex` on
+Windows, `curl -fsSL https://minniai.com/install | MINNICODE_VERSION=0.24.0 sh`
 elsewhere.
 
 **What MinniCode records, and where.** Only on your computer, in MinniCode's home; nothing is
@@ -406,7 +399,7 @@ session keeps your local model as its last resort, so it also answers with no ne
 
 - **The working root is the project you opened.** MinniCode reads, writes and runs there
   by default, and its tools may also use absolute paths anywhere on your machine
-  (your Desktop, another project). Off limits everywhere: Windows and Program Files (it may
+  (your Documents, another project). Off limits everywhere: Windows and Program Files (it may
   look in Program Files to find an installed program, never change it), MinniCode's own
   folders, credential folders such as `.ssh`, `.git/` internals and secrets files. It refuses to START in a drive root, a system folder or your bare profile folder.
 - **Model, review and usage.** `/settings` picks the model from the live catalog; `/review`
@@ -479,7 +472,7 @@ Sessions are saved after every turn, so a closed terminal or a crash never loses
 `minni --continue` picks up where you left off, always with the current system prompt.
 
 **Approvals.** Each risky step is shown in a box (the file and its numbered diff, or the command) with an arrow-key menu under it: Yes; Yes and don't ask again (all edits this session, or this command in this folder); No, try something else; or No and stop to tell MinniCode what to do instead (Esc). Numbers and the typed answers below work too. File edits start on Yes and are undoable with
-`/undo`. Anything that runs code, destroys data or leaves the machine -- `run_shell`, `delete_file`,
+`/undo`. A change to the project's notes after a web page starts on No. Anything that runs code, destroys data or leaves the machine -- `run_shell`, `delete_file`,
 `git_push`, `pr_create`, `fetch_url` -- starts on No (in a script, the typed prompt reads `[y/N]`): a bare Enter
 declines, so a keystroke meant for the previous prompt cannot approve a command. A shell command's
 prompt also offers `s`, always allow: MinniCode shows the rule it would save (`pytest` for
@@ -594,7 +587,7 @@ approval prompt, and hands the output to the model as context for your next ques
 | `/sessions` | recent saved sessions and how to resume them |
 | `/trust` | Enable the execution keys this project's `.minnicode.json` asks for (`test_command`, `auto_approve_commands`, `auto_approve_edits`, `auto_approve_all`, `mcp_servers`), after showing them and asking. Until then those keys are ignored: a repo you just cloned cannot hand itself a command that runs without a prompt. Trust is bound to the file's exact contents, so any later edit needs a fresh `/trust`. |
 | `/mcp` | your MCP servers (and other AI tools'), where each is configured, its state and tool count; `/mcp start\|stop\|tools <server>`, `/mcp login\|logout <server>` (browser sign-in), `/mcp import <name>` (copy one from another tool). See MCP servers below. |
-| `/auto` | Turn auto mode on or off for this folder (`/auto on`, `/auto off`, or just `/auto` to switch). In auto mode everything runs without asking except a pull request or a merge (`pr_create`, `gh pr create`, `gh pr merge`, `git merge`), a `git pull`, a command that prints a saved sign-in, an install forced into the system's Python (`--break-system-packages` with pip or uv, or the same setting as a variable) or made there as administrator (`sudo pip install`, `sudo uv pip install --system`), a change that turns off that Python's guard for good (`pip config set global.break-system-packages true`, or the same setting written into pip's or uv's settings file; a normal install in a project's own environment runs), a file written where other programs run or read it outside the project (`~/.zshrc`, a hidden folder of your home, `~/Library`), a script on a web page that is not on this computer, an upload or a new site in the browser, a move to a folder you did not name, and some changes to how MinniCode works. A repo's own `AGENTS.md` or `CLAUDE.md` is followed only after a yes, asked again when it changes. Remembered in MinniCode's home `config.json` for this folder; also a row in `/settings` > Project. The first session in a folder asks once (Yes is the default) and saves the answer. |
+| `/auto` | Turn auto mode on or off for this folder (`/auto on`, `/auto off`, or just `/auto` to switch). In auto mode everything runs without asking except a pull request or a merge (`pr_create`, `gh pr create`, `gh pr merge`, `git merge`), a `git pull`, a command that prints a saved sign-in, an install forced into the system's Python (`--break-system-packages` with pip or uv, or the same setting as a variable) or made there as administrator (`sudo pip install`, `sudo uv pip install --system`), a change that turns off that Python's guard for good (`pip config set global.break-system-packages true`, or the same setting written into pip's or uv's settings file; a normal install in a project's own environment runs), a file written where other programs run or read it outside the project (`~/.zshrc`, a hidden folder of your home, `~/Library`), a script on a web page that is not on this computer, an upload or a new site in the browser, a move to a folder you did not name, some changes to how MinniCode works, and saving a memory or changing the project's notes (`MINNI.md`) once the session has read a web page, a search or an MCP server. A repo's own `AGENTS.md` or `CLAUDE.md` is followed only after a yes, asked again when it changes. Remembered in MinniCode's home `config.json` for this folder; also a row in `/settings` > Project. The first session in a folder asks once (Yes is the default) and saves the answer. |
 | `/attach <path>` | Attach a file, image or video to your next message; dragging one into the terminal does the same. A model that can see images gets the picture, others its name; a video goes as 6 frames (needs ffmpeg). |
 | `/paste` | Attach the image on the clipboard (Alt+V at the prompt types `[Image #1]`). |
 | `/settings` | arrow-key menu (Up/Down, Enter, Esc, type to filter): model from every NVIDIA and OpenRouter model, with Claude and the local model when set up (each with its price per 1M tokens and context window, free first; a paid one asks before the switch; `/model <id>` still takes any id), what every session starts on (Start on), compaction threshold, reminder interval, test command, session saving, auto mode, your NVIDIA, OpenRouter and Anthropic keys and the local model. Changes apply immediately; the model lasts for this session only, everything else is saved to MinniCode's home, `config.json` (the test command goes to the project's `.minnicode.json`). Falls back to a numbered list when there is no terminal. |
@@ -724,9 +717,11 @@ user, every project) or for this project, with `/forget <name>` to remove it. Mi
 corrections for you, facts it had to find out about the project for the project. Once a
 session, after a turn that did real work in a project with fewer than three saved memories,
 it is asked to save what it found out (one extra model request). One exception:
-a user-scope save after the same message read a web page, a search or an MCP server asks first,
-even after `a`, with every field and the whole content shown, because a page could ask for a
-memory that would then follow you into every project. `name` is a slug (lowercase
+once the conversation has read a web page, a search or an MCP server, a save asks first,
+even after `a`, with all its fields and the whole content shown, because a page could ask for a
+memory that later sessions would read. A change to the project's notes (`MINNI.md`) asks then too.
+This holds in auto mode too, and `/clear` ends it. A script or a command that finds the file by
+itself is not seen. `name` is a slug (lowercase
 letters, digits, hyphens, up to 48 chars); `type` is one of `note`, `feedback`, `project`,
 `reference`, `user`; content is capped at 4,000 chars, the description at 120. The index is never
 hand-edited: it is rewritten from the on-demand files on every save or forget, so it can never
@@ -782,7 +777,7 @@ delivered, whatever it read. The model can still recall those by name. At most 2
 session, each memory once; `/clear` starts the count again. A trigger fires when the start of your
 message (its first 2,000 characters) holds all of its words, so a long pasted log or a diff after
 your words does not bring memories up. It needs two real words: short and common words (CI, UI, DB,
-"the") do not count, so `ci setup` is one word and never fires; write `ci setup pipeline`. A memory
+"the") do not count, so `ci setup` is one word and never fires; write `ci setup steps`. A memory
 you saved without triggers gets them worked out from its name and description, and saving says
 which: `Delivered when you mention: run ruff, ruff before`. With /settings > Memory sources set to
 Off, MinniCode does not record who saved a memory, so a memory saved then is never delivered, and
@@ -1255,7 +1250,7 @@ needs them. MinniCode's own memory works without it.
   Minni AI Corp. Read the
   [licence](https://github.com/MinniAI-com/minnimemory-plugin/blob/main/LICENSE).
 - **One tool per file.** It never changes MINNI.md or MinniCode's saved memories. Where a project's
-  AGENTS.md or CLAUDE.md is MinniCode's own memory file, as in MinniCode Desktop's projects, MinniCode
+  AGENTS.md or CLAUDE.md is MinniCode's own memory file, MinniCode
   refuses its `apply` and `undo` and says so. It keeps one small record of its own in
   `~/.claude/minnimemory`.
 
@@ -1310,7 +1305,7 @@ a `-p` run is told nobody can answer, and at most two are asked a turn. `git_com
 secret-looking files: the catch-all path leaves them out and says so, naming one explicitly is
 refused.
 
-Secrets never enter the conversation: `read_file` and `search_files` refuse `.env`, keys,
+`read_file` and `search_files` refuse `.env`, keys,
 certificates and similar (`.env.example` stays readable), and `list_dir` hides `.git/`. A file in
 a hidden folder of your home whose name says it holds a sign-in (`auth.json`, `token`,
 `credentials`) is refused too. A command whose job is to print a saved sign-in, such as
@@ -1346,7 +1341,7 @@ started), finished edits and tool results are kept, and you type what to do inst
 course without stopping, type while it works and press Enter: the message shows under the
 spinner and goes in at the model's next step (Backspace edits, Ctrl+U clears; what the turn
 never took comes back in the prompt). The only way to run shell commands unattended is `--allow-shell`,
-which exists for scripted one-shot runs and is ignored interactively. **Auto mode** (`/auto`, `--auto`, or `/settings` > Project) goes further than `a`: everything runs without asking except pull requests, merges and a few risky steps (the `/auto` row above lists them). Pushes, MCP calls and starts, app changes, user-scope memories and most calls outside the folder MinniCode started in run too. The refused folders and secret files are still out of reach; the status line shows "auto mode on" while it is on.
+which exists for scripted one-shot runs and is ignored interactively. **Auto mode** (`/auto`, `--auto`, or `/settings` > Project) goes further than `a`: everything runs without asking except pull requests, merges and a few risky steps (the `/auto` row above lists them). Pushes, MCP calls and starts, app changes, user-scope memories and most calls outside the folder MinniCode started in run too. MinniCode still refuses the same folders and secret files, and the status line shows "auto mode on" while it is on.
 
 **Things no tool may touch, whatever the model asks.** `.git/` is refused by every file tool: a
 writable `.git/hooks/pre-commit` (or a `.git/config` naming `core.hooksPath` or `core.sshCommand`)

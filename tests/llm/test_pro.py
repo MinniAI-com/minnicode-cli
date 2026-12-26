@@ -343,7 +343,7 @@ def test_no_pro_message_says_free():
         pro.BUSY,
         pro.NO_PLAN,
         pro.USED_UP,
-        pro.NO_FLEET,
+        pro.ONE_SESSION,
         *pro._WINDOW_WORDS.values(),
         *pro._ACTION_WORDS.values(),
     ]
@@ -411,7 +411,7 @@ def test_the_status_line_shows_the_allowance_used(monkeypatch):
 
 
 def test_a_status_is_sent_again_only_when_the_allowance_changed(monkeypatch):
-    """Desktop has no redraw of its own: the figure after a turn came with the next message."""
+    """An app has no redraw of its own: the figure after a turn came with the next message."""
     answers = [10, 10, 20]
 
     def usage():
@@ -512,7 +512,7 @@ def test_the_concurrency_wait_says_it_is_pro():
 
 def test_a_held_token_is_dropped_when_another_account_signs_in_or_out(monkeypatch):
     """A running session went on billing the old account for up to 10 minutes after
-    a sign-out or a switch, done in that session, Desktop or another terminal."""
+    a sign-out or a switch, done in that session, an app or another terminal."""
 
     def signed_in_as(email):
         found = {"email": email, "refresh_token": "r"} if email else None

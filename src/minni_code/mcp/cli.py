@@ -7,7 +7,7 @@ import argparse
 import json
 import os
 
-from minni_code.mcp.external import mask_args, mask_url
+from minni_code.mcp.external import shown_args, shown_url
 from minni_code.mcp.servers import load_specs
 
 
@@ -17,8 +17,8 @@ def _row(spec) -> dict:
         "source": spec.source,
         "kind": spec.kind,
         "command": spec.command,
-        "args": mask_args(spec.args),
-        "url": mask_url(spec.url) if spec.url else "",
+        "args": shown_args(spec.args),
+        "url": shown_url(spec.url) if spec.url else "",
         "description": spec.description,
         "env": sorted(spec.env),
         "headers": sorted(spec.headers),

@@ -17,7 +17,7 @@ from minni_code.custom import instructions, levels
 from minni_code.engine import agent
 from minni_code.memory import notes_trust
 from minni_code.safety import AutoApprove
-from minni_code.safety import child_rules as fleet_rules
+from minni_code.safety import child_rules as rules
 from minni_code.tools import instruction_tools
 from minni_code.tools.schemas import TOOL_SCHEMAS
 
@@ -119,7 +119,7 @@ def test_save_instruction_asks_for_the_project_never_auto_and_never_in_a_child()
     assert safety.customize_asks("save_instruction", {"text": "t", "scope": "user"}, auto) is None
     assert "save_instruction" in safety.NEVER_AUTO_TOOLS
     assert "save_instruction" in safety.EXPLICIT_YES_TOOLS
-    assert "save_instruction" in fleet_rules.REFUSED_TOOLS
+    assert "save_instruction" in rules.REFUSED_TOOLS
     assert "save_instruction" in {t["function"]["name"] for t in TOOL_SCHEMAS}
 
 

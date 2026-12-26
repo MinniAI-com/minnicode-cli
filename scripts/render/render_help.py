@@ -14,7 +14,7 @@ What is left out, by rule, because it is for MinniCode's developers and not its 
    with box characters.
 3. In the rest, a reference into the source: a backticked path into the repository's code
    (src/minni_code/, tests/, scripts/ ...), a source file (.py, .ts, .tsx ...), a test
-   name (test_...) or a name in one of MinniCode's own modules (host.desktop_host; a git or
+   name (test_...) or a name in one of MinniCode's own modules (config.load_config; a git or
    editor setting such as core.hooksPath or minnicode.enginePath is not one). A parenthesis
    holding one is dropped whole, as "(`tests/safety/test_keys.py`)" says nothing to a
    user, with the line break before it when punctuation follows; a sentence of prose still
@@ -91,7 +91,7 @@ _FILE_EXTS = {
     "dmg",
     "app",
 }
-# Only the repository's own code folders: `memory/`, `fleet/<id>` and `desktop/logs` are things a
+# Only the repository's own code folders: `memory/` and `projects/<slug>` are things a
 # user sees, and a source file elsewhere is caught by its extension.
 _CODE_DIRS = (
     "src/minni_code/",

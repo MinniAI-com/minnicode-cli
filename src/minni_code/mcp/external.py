@@ -14,7 +14,7 @@ argument hidden.
 
 `/mcp import` copies one server into MinniCode's own config. A file inside the project comes
 from the repo, so its servers are shown but never imported: the person copies one by hand after
-reading it, as they would any command a repo asks them to run. A fleet or run child reads none
+reading it, as they would any command a repo asks them to run. A child agent or a run reads none
 of these files (it gets only the user's own MinniCode servers)."""
 
 import os
@@ -22,7 +22,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 from urllib.parse import parse_qsl, urlsplit
 
 from minni_code.core import config as config_module
@@ -107,8 +107,8 @@ class ExternalServer:
     def target(self) -> str:
         """The command line or URL, with anything that looks like a credential hidden."""
         if self.url:
-            return mask_url(self.url)
-        return " ".join([self.command, *mask_args(self.args)])
+            return shown_url(self.url)
+        return " ".join([self.command, *shown_args(self.args)])
 
 
 @dataclass(frozen=True)
@@ -178,6 +178,168 @@ def mask_url(url: str) -> str:
         f"{k}={HIDDEN if is_secret_name(k) or looks_secret(v) else v}" for k, v in query
     )
     return f"{parts.scheme}://{parts.netloc}{parts.path}?{shown}"
+
+
+# For the screen a credential is hidden on less than the shapes above, which also decide what an
+# import refuses: a database's address with its password is the only way some servers take it.
+_NAMES_ONE = tuple("key pwd pat token pass cookie bearer session secretid accesskeyid".split())
+_LONG_RANDOM = re.compile(r"(?=[^/]*\d)(?=[^/]*[A-Za-z])[A-Za-z0-9_~+=-]{20,}")
+_ADDRESS = re.compile(r"([\"']?)(?<![\w+.-])([a-z][a-z0-9+.-]*)://", re.IGNORECASE)
+_WEB = ("http", "https", "ws", "wss", "ssh")
+_HOST = re.compile(r"(?:(?:[\w-]+\.)+[\w-]+|localhost|\[[^\]]*\])(?::\d*)?")
+# Each finds a name and ends where its value starts, so a name inside another's value is found too.
+_QUOTED_NAME = re.compile(r"(\\*[\"'])(?P<name>[\w. -]+)\1\s*[:=]\s*(?=\S)")  # "password": "x"
+_NAMED = re.compile(r"(?<![\w.-])(?P<name>[\w.-]+)=(?=\S)")
+_HEADER = re.compile(r"(?P<before>(?<![^=\s\"'])[=\s\"']?)(?P<name>[\w.-]+)\s*:(?=\s*\S)(?!//)")
+_WORDS_NAMED = re.compile(r"(?<![\w .-])(?P<name>[\w .-]+)=")  # Shared Access Key=
+_FIRST_NAMED = re.compile(r"\s*(?P<name>[\w.-]+)=(?=[\s\S])")
+_QUOTE = re.compile(r"\\*[\"']")
+_BARE_VALUE = re.compile(  # up to a space, a `;`, a quote that ends a word, or the next `&name=`
+    r"(?:[^;&\s\"']|&(?![\w.%-]+=)|[\"'](?![\s,)\]};&|]|$))+"
+)
+_JSON_VALUE = re.compile(r"[\[{][\s\S]*|[^,}\]\s]+")
+_HEADER_WORD = re.compile(r"\s*(?:(?:Bearer|Basic|Token)\s+)?\S+", re.IGNORECASE)
+_PIECE = re.compile(r"(?:[^;\"']|\"[^\"]*(?:\"|$)|'[^']*(?:'|$))+|;")
+_RUNS_A_LINE = re.compile(r"-\w*c|/[ck]|-command", re.IGNORECASE)  # sh -c, cmd /c
+_LOGIN_FLAGS = frozenset({"-u", "--user", "--proxy-user"})
+
+
+def _hides(name: str) -> bool:
+    flat = re.sub(r"[_\-. ]", "", name).lower()
+    return is_secret_name(name) or flat.endswith(_NAMES_ONE)
+
+
+def _without_login(scheme: str, body: str) -> str:
+    """What follows `scheme://`, without its password. One that is not written as an address asks
+    (a `/` or an `@` in it) ends at the last `@` before the host; where the host cannot be told,
+    nothing after the name is shown. The host shown is always the one that is called."""
+    main = re.split(r"[?#][\w.%\[\]-]+=", body, maxsplit=1)[0]
+    if "@" not in main:
+        return body
+    end = re.search(r"[/?#\s]|$", main).start()
+    authority, rest = main[:end], main[end:]
+    name, colon, port = re.fullmatch(r"(\[[^\]]*\]|[^:]*)(:?)(.*)", authority, re.DOTALL).groups()
+    web = scheme.lower().rpartition("+")[2] in _WEB
+    login, at, host = authority.rpartition("@")
+    if at:
+        name, colon, _ = login.partition(":")
+        if "@" not in rest or (web and _HOST.fullmatch(host)):
+            return f"{name + colon if colon else ''}{HIDDEN}@{host}{body[end:]}"
+    elif colon and port and not port.isdigit():
+        return f"{name}:{HIDDEN}@{body[main.rindex('@') + 1 :]}"
+    elif web:
+        return body  # https://host:80/@scope/name
+    return f"{name + colon if colon else ''}{HIDDEN}"
+
+
+def _without_logins(text: str) -> str:
+    out, at = [], 0
+    for m in _ADDRESS.finditer(text):
+        if m.start() < at:
+            continue
+        end = len(text)
+        if m[1]:
+            end = text.find(m[1], m.end())
+            end = len(text) if end < 0 else end
+        elif text[: m.start()].strip() and text[m.start() - 1 : m.start()] != "=":
+            space = re.search(r"\s", text[m.end() :])
+            end = m.end() + space.start() if space else end
+        out += [text[at : m.end()], _without_login(m[2], text[m.end() : end])]
+        at = end
+    return "".join([*out, text[at:]])
+
+
+def _without_values(text: str, names: re.Pattern, value: Callable) -> str:
+    """`value` says from where to where the value after a found name goes."""
+    out, at = [], 0
+    for m in names.finditer(text):
+        if m.start() >= at and _hides(m["name"]):
+            start, end = value(m)
+            out += [text[at:start], HIDDEN]
+            at = end
+    return "".join([*out, text[at:]])
+
+
+def _value(m, bare: re.Pattern) -> tuple[int, int]:
+    """In its quotes, to the one that closes them (`"a b"`, `'NAME=a b'`), or as `bare` reads it."""
+    before = m.string[m.start() - 1 : m.start()]
+    if before in ("'", '"') and before in m.string[m.end() :] and before:
+        return m.end(), m.string.index(before, m.end())
+    quote = _QUOTE.match(m.string, m.end())
+    if quote:
+        inside = re.compile(rf"(?:(?!{re.escape(quote[0])})(?:\\.|[^\\]))*", re.DOTALL)
+        return quote.end(), inside.match(m.string, quote.end()).end()
+    found = bare.match(m.string, m.end())
+    return m.end(), found.end() if found else m.end()
+
+
+def _without_pairs(text: str) -> Optional[str]:
+    """`Server=db;Password=hunter 2;` without the password, or None when it is no such list."""
+    pieces = _PIECE.findall(text)
+    if ";" not in pieces or not all(
+        p == ";" or not p.strip() or _WORDS_NAMED.match(p) for p in pieces[1:]
+    ):
+        return None
+    return "".join(
+        _without_values(p, _WORDS_NAMED, lambda m: (m.end(), len(m.string))) for p in pieces
+    )
+
+
+def _without_first(text: str) -> str:
+    """An argument that is `NAME=value`, or `--env=NAME=value`: the value goes to its end."""
+    m = _FIRST_NAMED.match(text)
+    while m and not _hides(m["name"]):
+        m = _FIRST_NAMED.match(text, m.end())
+    return text[: m.end()] + HIDDEN if m else text
+
+
+def _header_value(m, line: bool) -> tuple[int, int]:
+    """To the end of the argument or of its quotes, or one word of a longer line."""
+    text, start = m.string, m.end() + len(m.string[m.end() :]) - len(m.string[m.end() :].lstrip())
+    if m["before"] in ("'", '"') and m["before"]:
+        end = text.find(m["before"], start)
+        return start, len(text) if end < 0 else end
+    if not line and m["before"] in ("", "="):
+        return start, len(text)
+    return start, _HEADER_WORD.match(text, start).end()
+
+
+def _shown(text: str, line: bool = False) -> str:
+    """One argument or address, with the password in an address and each value under a name that
+    says a credential hidden. `line`: it is a command line for a shell, whose other words show."""
+    text = _without_logins(text)
+    text = _without_values(text, _QUOTED_NAME, lambda m: _value(m, _JSON_VALUE))
+    pairs = _without_pairs(text)
+    text = pairs if pairs is not None else text if line else _without_first(text)
+    text = _without_values(text, _NAMED, lambda m: _value(m, _BARE_VALUE))
+    return _without_values(text, _HEADER, lambda m: _header_value(m, line))
+
+
+def shown_args(args) -> list:
+    """A server's arguments for the screen."""
+    args = list(args)
+    out = []
+    for n, arg in enumerate(mask_args(args)):
+        before = args[n - 1] if n else ""
+        after_name = before.startswith("-") and "=" not in before and _hides(before.lstrip("-"))
+        if after_name and not arg.startswith("-"):
+            out.append(HIDDEN)
+        elif before in _LOGIN_FLAGS and re.fullmatch(r"[^:/]*:(?!\d+$).+", arg, re.DOTALL):
+            out.append(f"{arg.partition(':')[0]}:{HIDDEN}")
+        else:
+            out.append(_shown(arg, line=bool(_RUNS_A_LINE.fullmatch(before))))
+    return out
+
+
+def shown_url(url: str) -> str:
+    """A server's address for the screen: a long random part of its path is a key too."""
+    url = mask_url(url)
+    address = re.match(r"([^/?#]*//[^/?#]*)([^?#]*)(.*)", url, re.DOTALL)
+    if not address:
+        return url
+    place, path, rest = address.groups()
+    path = "/".join(HIDDEN if _LONG_RANDOM.fullmatch(p) else p for p in path.split("/"))
+    return _shown(place + path + rest)
 
 
 def _strings(value) -> tuple:
@@ -455,7 +617,7 @@ def _has_toml() -> bool:
 def scan(root: str, claude_path: Optional[Path] = None) -> Scan:
     """Every other tool's servers for this project: each tool's user file in TOOLS order (with
     Claude Code's servers kept for this project), then each tool's file in the project. A
-    missing or broken file gives none; a fleet or run child reads nothing."""
+    missing or broken file gives none; a child agent or a run reads nothing."""
     from minni_code.safety import child_rules as rules
 
     if rules.is_child():
@@ -741,53 +903,3 @@ def is_new(row: Found, known) -> bool:
         return False
     known = set(known)
     return any(fingerprint(s) not in known for s in row.servers)
-
-
-def new_tools(rows, known) -> list:
-    """The tools the new rows are set up in, by label, each once, in TOOLS order."""
-    known = set(known)
-    labels = {label for r in rows if is_new(r, known) for label in r.tools}
-    return [t.label for t in TOOLS if t.label in labels]
-
-
-def entry_digest(server: ExternalServer, name: str, entry: dict) -> str:
-    """What the Tools tab's card was drawn from: the tool, its name for the server, and the
-    entry that would be written (references only, never a value). mcp_import sends it back,
-    and a server that changed since is refused, not written."""
-    import hashlib
-    import json
-
-    body = json.dumps(
-        {"tool": server.tool, "from": server.name, "name": name, "entry": entry},
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    return hashlib.sha256(body.encode("utf-8")).hexdigest()
-
-
-def card(server: ExternalServer) -> dict:
-    """The Tools tab's import card for one server: the MinniCode name, the exact entry that
-    Import writes (as JSON text, every env and header value a `${NAME}`), each variable it
-    names with whether it is set in MinniCode's environment now (yes or no, never the value),
-    and its digest; or why it cannot be imported."""
-    import json
-
-    try:
-        name, entry, names = import_entry(server)
-    except ImportRefused as e:
-        return {
-            "tool": server.tool,
-            "new_name": "",
-            "entry": "",
-            "variables": [],
-            "refused": str(e),
-            "digest": "",
-        }
-    return {
-        "tool": server.tool,
-        "new_name": name,
-        "entry": json.dumps({name: entry}, indent=2),
-        "variables": [{"name": n, "set": n in os.environ} for n in names],
-        "refused": "",
-        "digest": entry_digest(server, name, entry),
-    }

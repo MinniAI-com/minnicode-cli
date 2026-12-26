@@ -1,6 +1,6 @@
 """A saved conversation's messages as the person would know them: what they typed, without what
 MinniCode wrote around it, and the title a session gets from its first one. The saved sessions'
-list and search (sessions.py), memory capture and Desktop's transcript read them."""
+list and search (sessions.py), memory capture and an app's transcript read them."""
 
 from __future__ import annotations
 

@@ -73,8 +73,7 @@ def test_upkeep_keeps_its_names():
     )
 
 
-# A memory's `by` compared anywhere but the rulebook. `by` also names who answered a fleet's
-# question (fleet/), which is not a memory, so the folders below are the ones that hold memories.
+# A memory's `by` compared anywhere but the rulebook, in the folders that hold memories.
 _BY = re.compile(
     r"""(\.get\(\s*["']by["']\s*\)|\[\s*["']by["']\s*\])\s*(==|!=|\bin\b|\bis\b)"""
     r"""|\bnot\s+[\w.]+\.get\(\s*["']by["']\s*\)"""

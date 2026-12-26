@@ -137,7 +137,6 @@ def test_every_row_off_the_allowlist_is_refused(tmp_path, asked):
             "allowed",
             "auto_mode",
             "auto_mode_guard",
-            "pipeline_claude",
             "memory_sources",
             "memory_upkeep",
             "memory_delivery",
@@ -163,7 +162,7 @@ def test_an_unknown_kind_is_refused(tmp_path):
     each_case(
         _case_test_an_unknown_kind_is_refused,
         "kind",
-        ["delete", "shell", "SETTINGS_SET", "fleet_resume", ""],
+        ["delete", "shell", "SETTINGS_SET", "plan_resume", ""],
         tmp_path=tmp_path,
         autouse=("_clean_state",),
     )
@@ -179,7 +178,7 @@ def test_a_proposal_carrying_a_secret_or_too_much_or_no_why_is_refused(tmp_path)
     assert _propose(_console(), cfg, {**COMPACT, "why": "  "}) == fix_tools.NEEDS_WHY
 
 
-def test_the_tool_is_never_an_approval_and_a_fleet_child_never_gets_it():
+def test_the_tool_is_never_an_approval_and_a_child_agent_never_gets_it():
     from minni_code.tools.schemas import DANGER_CLASS
 
     assert DANGER_CLASS["minnicode_propose"] == "safe"

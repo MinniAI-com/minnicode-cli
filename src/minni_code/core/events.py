@@ -4,7 +4,7 @@ The turn loop's lifecycle as typed events.
 agent.py emits one event per step of a turn: a model step starting and finishing, each tool call
 starting and finishing, a steering message delivered, a nudge, a summary, the turn's end. Nothing
 subscribes by default, so the terminal is unchanged; tests subscribe to check the loop's order,
-and the Desktop app's serve protocol is the intended consumer.
+and an app's serve protocol is the intended consumer.
 
 Names, counts and timings only: never a prompt, a reply, a tool argument or a result's text.
 Emitted from the main thread only.

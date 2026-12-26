@@ -142,7 +142,7 @@ def _read(root: str, path: str) -> tuple[str, str]:
     """(the file's real path, its text). Raises ToolError with why it is left out."""
     if fs.is_secret_path(path):
         raise ToolError(SECRET)
-    if path.split("/")[0] == fs.FLEET_STATE[0]:
+    if path.split("/")[0] == fs.MINNICODE_DIR:
         raise ToolError(OWN)
     if os.path.islink(os.path.join(root, *path.split("/"))):
         raise ToolError(LINK)
@@ -176,8 +176,8 @@ def asked(name: str, args) -> bool:
 
 def spread(root: str, args: dict, refuses: Optional[Callable] = None) -> dict:
     """multi_edit's arguments with the files its pattern matches as `edits`. `refuses(path)` is why
-    a rule of the person's or of a fleet keeps this file out, or None. Raises ToolError when the
-    call does not say one change, or no file would change."""
+    a rule of the person's or of a child agent's keeps this file out, or None. Raises ToolError when
+    the call does not say one change, or no file would change."""
     patterns, new, old, at = (args.get(k) for k in ("files", "new_text", "old_text", "at"))
     patterns = [str(p).strip() for p in (patterns if isinstance(patterns, list) else [patterns])]
     if args.get("edits"):

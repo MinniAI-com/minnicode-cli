@@ -273,14 +273,14 @@ def test_session_prune_keeps_newest(tmp_path, monkeypatch):
     ]
 
 
-def test_fleet_agents_sessions_are_not_the_developers(tmp_path, monkeypatch):
-    # Nine fleet agents filled Desktop's "Earlier" list and the Safe Room folder list, and
-    # each pushed one of the developer's own sessions out of the kept 50.
+def test_an_agents_sessions_are_not_the_developers(tmp_path, monkeypatch):
+    # Nine agents filled the list of earlier sessions, and each pushed one of the developer's
+    # own sessions out of the kept 50.
     monkeypatch.setattr(sessions, "MAX_SESSIONS_KEPT", 2)
     sdir = tmp_path / "s"
     mine = _cfg(tmp_path)
     agent = _cfg(tmp_path)
-    agent.root = str(tmp_path / "p" / ".minnicode" / "worktrees" / "fleet-x-a")
+    agent.root = str(tmp_path / "p" / ".minnicode" / "worktrees" / "r_0a1b2c3d")
     usage = {"input_tokens": 0, "output_tokens": 0}
     sessions.save("20260820-000000", mine, [], usage, sdir)
     sessions.save("20260821-000000", mine, [], usage, sdir)

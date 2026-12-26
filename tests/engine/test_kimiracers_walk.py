@@ -23,6 +23,7 @@ from minni_code.memory import loader as memory_loader
 from minni_code.safety import AutoApprove
 from minni_code.tools import look as look_tool
 from minni_code.tools import shell, todo
+from tests import child_env
 from tests.cases import each_case
 
 MEMORY_DIR = pathlib.Path(memory_loader.__file__).parent
@@ -131,7 +132,7 @@ def test_no_look_nudge_when_it_cannot_help(tmp_path, monkeypatch):
                 lambda mp: mp.setattr(attachments, "model_sees_images", lambda p, m: False),
             ),
             ("a one-shot run", lambda mp: mp.setattr(shell, "ONE_SHOT", True)),
-            ("a fleet child", lambda mp: mp.setenv("MINNI_FLEET_CHILD", "1")),
+            ("a child agent", lambda mp: mp.setenv(child_env.CHILD, "1")),
         ],
     )
 
@@ -191,7 +192,7 @@ def test_no_frame_nudge_when_the_reply_does_not_say_so_or_it_cannot_help(tmp_pat
                 lambda mp: mp.setattr(attachments, "model_sees_images", lambda p, m: False),
             ),
             ("a one-shot run", said, lambda mp: mp.setattr(shell, "ONE_SHOT", True)),
-            ("a fleet child", said, lambda mp: mp.setenv("MINNI_FLEET_CHILD", "1")),
+            ("a child agent", said, lambda mp: mp.setenv(child_env.CHILD, "1")),
         ],
     )
 

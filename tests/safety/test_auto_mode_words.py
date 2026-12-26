@@ -13,7 +13,7 @@ from minni_code.cli import commands
 
 def test_every_place_says_a_few_risky_steps_ask_too(tmp_path):
     """Printing a saved sign-in asks in auto mode, and so does a startup file: "except pull
-    requests and merges" was false in the terminal, Desktop and README."""
+    requests and merges" was false in the terminal, an app and README."""
     root = Path(__file__).resolve().parents[2]
     places = [root / "README.md", *(root / "docs").glob("*.md")]
     places += (root / "src").rglob("*.py")

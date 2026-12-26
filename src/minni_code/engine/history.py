@@ -134,7 +134,7 @@ class FileHistory:
         self._turns = [_Turn(0)]
         # The steps of files an undo left alone, each with the position it was taken back to.
         self._left: list[tuple[int, Change]] = []
-        # The Desktop app's review (review.Review): told of every path just before it changes.
+        # An app's review (review.Review): told of every path just before it changes.
         self.review = None
         # What a command changes (command_changes.Watch), from the first one on.
         self.watch = None
@@ -270,7 +270,7 @@ class FileHistory:
         return True
 
     def forget(self) -> None:
-        """Drop every step and keep positions (Desktop's branch switch): the bytes
+        """Drop every step and keep positions (an app's branch switch): the bytes
         recorded belong to the other branch, and putting them back would write that branch over
         this one. Every mark taken before now is no longer available."""
         self.trimmed += len(self._stack)

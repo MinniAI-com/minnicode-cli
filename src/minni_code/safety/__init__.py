@@ -30,44 +30,106 @@ _AUTO_APPROVABLE = tool_records.names(lambda tool: tool.with_edits)
 
 
 # Tools that bring text from outside this computer into the turn: a web page, a search result,
-# an MCP server's answer (Desktop's browser included), or a helper that may have read one.
+# an MCP server's answer (an app's own browser included), or a helper that may have read one.
 # After one of these, this message's user-scope saves ask (below).
 OUTSIDE_TOOLS = tool_records.doing(tool_records.OUTSIDE)
-# minnicode_state's records count too: the event log holds provider replies and command output,
-# and a fleet's records hold what its agents wrote. A sent report's copy holds error lines read
-# from that log, so it counts the same way.
-OUTSIDE_STATES = frozenset({"problems", "fleet", "reports"})
+# minnicode_state's records count too, each but the session's own setup: the event log holds
+# provider replies and command output, a sent report's copy holds error lines read from that log,
+# and what an app adds (extensions.Extension.helper_states) can hold what its agents wrote.
+INSIDE_STATES = frozenset({"", "setup"})
 
 
 def reads_outside(tool_name: str, args=None, refused: bool = False) -> bool:
     """Whether a call brings outside text into the conversation. A minnicode_state call that was
-    `refused` ("Read my errors" off or Not now, "fleet" outside Desktop) read nothing; when that
-    is not known (a session saved before MinniCode kept it) it counts."""
+    `refused` ("Read my errors" off or Not now, a state this front end does not have) read
+    nothing; when that is not known (a session saved before MinniCode kept it) it counts."""
     if tool_name == "minnicode_state":
         what = args.get("what") if isinstance(args, dict) else None
-        return str(what or "").strip().lower() in OUTSIDE_STATES and not refused
+        return str(what or "").strip().lower() not in INSIDE_STATES and not refused
     return tool_name in OUTSIDE_TOOLS
 
 
-def outside_save(tool_name: str, auto) -> bool:
+def outside_save(tool_name: str, auto, args=None) -> bool:
     """A save_memory after this session read outside text (AutoApprove.read_outside): it asks in
-    every mode, and in a fleet it asks the developer, never auto mode (otherwise a fleet
-    child's save after a fetch would be approved by the orchestrator's auto mode)."""
-    return tool_name == "save_memory" and bool(getattr(auto, "read_outside", False))
+    every mode, auto mode too, and in a child agent it asks the developer, never auto mode (or its
+    save after a fetch would be approved by the auto mode of what started it). A change to the
+    project's notes is such a save too, by a file tool or by a command that names them
+    (tools/note_writes.py): they are in every later session's prompt."""
+    if not getattr(auto, "read_outside", False):
+        return False
+    root = getattr(auto, "root", None)
+    if tool_name == "run_shell" and isinstance(args, dict):
+        from minni_code.tools import note_writes
+
+        cwd = os.path.join(root or os.getcwd(), str(args.get("cwd") or "."))
+        return note_writes.may_write(str(args.get("command") or ""), cwd)
+    return tool_name == "save_memory" or (
+        tool_name in _WRITES and _in_own_notes(call_paths(args), root)
+    )
 
 
-# A fleet child's MCP call off the user's own auto_approve list, and a start Start did not
-# cover: only the developer approves it; fleet auto mode and the Safe Room Agent may refuse it.
+OUTSIDE_SAVE_WHY = (
+    "this session read a web page or another outside text, and every later session would read "
+    "what is saved here"
+)
+
+
+def call_paths(args) -> list[str]:
+    """The paths a file tool's call names, as it wrote them."""
+    if not isinstance(args, dict):
+        return []
+    paths = [args.get(k) for k in _PATH_ARGS if args.get(k)]
+    edits = args.get("edits")
+    for edit in edits if isinstance(edits, list) else []:
+        if isinstance(edit, dict) and edit.get("path"):
+            paths.append(edit["path"])
+    return [str(p) for p in paths]
+
+
+def _in_own_notes(paths, root: Optional[str]) -> bool:
+    """One of `paths` is in the project's own notes (MINNI.md, its modules), wherever they are."""
+    from minni_code.memory import notes_trust
+    from minni_code.tools import fs
+
+    for path in paths:
+        try:
+            real = os.path.realpath(os.path.join(root or os.getcwd(), os.path.expanduser(path)))
+        except (OSError, ValueError):
+            continue
+        if fs.in_notes(real) or notes_trust.is_own(real):
+            return True
+    return False
+
+
+def notes_refusal(tool_name: str, args, root: Optional[str]) -> Optional[str]:
+    """Why a change to the project's own notes is not made: a key in them would go to the model in
+    every session, so they are held to a saved memory's check (memorydir.credential_reason)."""
+    if tool_name not in _WRITES or not _in_own_notes(call_paths(args), root):
+        return None
+    from minni_code.memory import memorydir
+
+    edits = args.get("edits")
+    parts = [args, *(e for e in (edits if isinstance(edits, list) else []) if isinstance(e, dict))]
+    # Not what is taken out: a key that is there may go.
+    texts = [str(v) for part in parts for k, v in part.items() if k not in ("old_text", "edits")]
+    secret = memorydir.credential_reason(*texts)
+    return f"not saved: {secret}" if secret else None
+
+
+# A child agent's MCP call off the user's own auto_approve list, and a start Start did not
+# cover: only the developer approves it. Whatever answers for the developer may only refuse it.
 DEVELOPER_ONLY_TOOLS = frozenset({"mcp_call", "mcp_start"})
 
 
 def asks_the_developer(request: dict) -> bool:
-    """A fleet child's approval_request that only the developer may answer: a save it marked
-    explicit because it read outside text (save_memory is not in EXPLICIT_YES_TOOLS, so explicit
-    on it means only that), or an MCP call (DEVELOPER_ONLY_TOOLS)."""
+    """A child agent's approval_request that only the developer may answer: a save it marked
+    explicit because it read outside text (save_memory and the file tools are not in
+    EXPLICIT_YES_TOOLS, so explicit on them means only that), or an MCP call
+    (DEVELOPER_ONLY_TOOLS)."""
     if request.get("tool") in DEVELOPER_ONLY_TOOLS:
         return True
-    return request.get("tool") == "save_memory" and bool(request.get("explicit"))
+    saves = request.get("tool") == "save_memory" or request.get("tool") in _WRITES
+    return saves and bool(request.get("explicit"))
 
 
 def silent_save(auto, args) -> bool:
@@ -87,7 +149,7 @@ def silent_save(auto, args) -> bool:
 # git's config, programs on PATH, and other tools' settings (hooks, MCP servers). Writing one is
 # running a command with a step in between, so 'a', --yes and auto mode's file tools ask. Every
 # hidden folder or file of the home and ~/Library ask too (_programs_place). Everything else in
-# the profile, the Desktop among it, is treated as usual.
+# the profile, the Documents folder among it, is treated as usual.
 _STARTUP_FILES = (
     ".zshrc",
     ".zshenv",
@@ -208,11 +270,7 @@ def startup_file(tool_name: str, args, root: str = None) -> Optional[str]:
     if tool_name not in _WRITES or not isinstance(args, dict):
         return None
     root = root or os.getcwd()
-    paths = [args.get(k) for k in _PATH_ARGS if args.get(k)]
-    edits = args.get("edits")
-    for edit in edits if isinstance(edits, list) else []:
-        if isinstance(edit, dict) and edit.get("path"):
-            paths.append(edit["path"])
+    paths = call_paths(args)
     home = os.path.realpath(os.path.expanduser("~"))
     for path in paths:
         try:
@@ -511,7 +569,7 @@ def task_main_folder(root: str, tool_name: str, args) -> Optional[str]:
     """The main checkout when this call, in a branch task's worktree, changes something in the
     main folder outside the task's own folder, else None. A file write or delete by its paths;
     run_shell by its cwd and command text (_shell_main_folder). None outside a branch task, so a
-    normal session and a fleet agent are judged as before. Paths are judged by their real path, so
+    normal session and a child agent are judged as before. Paths are judged by their real path, so
     a different letter case on Windows, a `..` or a link inside the task's folder does not hide
     the main folder. Not seen: a path a command works out only when it runs
     (_shell_main_folder), and what an MCP server's own tool does with its arguments, which the
@@ -659,6 +717,11 @@ NOBODY_ASKED = (
     "in other words, so do not send it again. Go on without it. In your reply say what you did "
     "and what you could not check because of this."
 )
+OUTSIDE_NOT_ASKED = (
+    "Not run: nobody is here to say yes to this save, and after a web page or another outside text "
+    "every save needs a person's yes. Do not send it again, in these words or others. Say in your "
+    "reply what you wanted to save, so the person can save it."
+)
 _NOT_ASKED = NOBODY_ASKED.split(":", 1)[0] + ": nobody is here"
 
 
@@ -668,7 +731,9 @@ def declined_text(auto, tool_name: str, args) -> str:
     the stop line: named to the model, it was tried in a command and saved as a memory."""
     if forced_install(tool_name, args):
         return FORCED_INSTALL_DECLINED
-    return NOBODY_ASKED if getattr(auto, "nobody_asked", False) else USER_DECLINED
+    if not getattr(auto, "nobody_asked", False):
+        return USER_DECLINED
+    return OUTSIDE_NOT_ASKED if outside_save(tool_name, auto, args) else NOBODY_ASKED
 
 
 def was_declined(result) -> bool:
@@ -728,7 +793,7 @@ DESTRUCTIVE = re.compile(
 _PUSH_MAIN = re.compile(r"\bgit\b[^|;&]*\bpush\b[^|;&]*[\s:](?:main|master)\b", re.IGNORECASE)
 
 
-# Desktop's browser: local
+# An app's browser: local
 # pages open freely, any other host asks once per host per session, in every mode, auto
 # included (a boundary, like the refused folders, not an approval mode).
 BROWSER_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "[::1]"})
@@ -745,7 +810,7 @@ def browser_url_check(root: str, url) -> tuple[str, str]:
     text = url.strip()
     # Python and the browser parse some addresses differently (a backslash, a tab, an escaped
     # character in the host): refuse those before the host is read, and accept only a plain
-    # host. Desktop checks again with the browser's own parser (browserMcp.agentMayOpen).
+    # host. An app checks again with the browser's own parser (browserMcp.agentMayOpen).
     if any(c in text for c in "\\\t\r\n ") or any(ord(c) < 32 or ord(c) > 126 for c in text):
         return "refuse", "that is not a valid address"
     try:
@@ -1195,7 +1260,7 @@ MAIN_FOLDER_WARNING = " It is in the main folder, outside this task's branch fol
 
 def _question(tool_name: str, args: dict, preview: str, root: str = None) -> str:
     """The approval's question. In a branch task, a call that lands in the main folder says so
-    (task_main_folder), in the terminal's box and on Desktop's card alike."""
+    (task_main_folder), in the terminal's box and on an app's card alike."""
     question = _plain_question(tool_name, args, preview)
     if task_main_folder(root, tool_name, args):
         question += MAIN_FOLDER_WARNING
@@ -1380,14 +1445,19 @@ def _shown_path(path: str) -> str:
     return path
 
 
-def one_shot_flag(tool_name: str, args=None, root: str = None) -> str:
+def one_shot_flag(tool_name: str, args=None, root: str = None, outside: bool = False) -> str:
     """The `minnicode -p` flag that lets this call run unasked, or "" when none does (a pull
     request or a merge asks even in auto mode)."""
     from minni_code.tools.shell import app_manager
     from minni_code.tools.sign_ins import prints_sign_in
 
     args = args if isinstance(args, dict) else {}
-    if auto_mode_asks(root or os.getcwd(), tool_name, args):
+    # A save asks only after the run read outside text (`outside`), and then in every mode.
+    if (
+        outside
+        or tool_name == "save_memory"
+        or auto_mode_asks(root or os.getcwd(), tool_name, args)
+    ):
         return ""
     if tool_name in _AUTO_APPROVABLE and not always_asks(tool_name, args, root):
         return "--yes"
@@ -1406,7 +1476,8 @@ def _stopped(console, auto=None, tool_name: str = "", args=None) -> None:
     from minni_code.cli import ui
 
     if getattr(auto, "one_shot", False) and tool_name:
-        flag = one_shot_flag(tool_name, args, getattr(auto, "root", None))
+        outside = outside_save(tool_name, auto, args)
+        flag = one_shot_flag(tool_name, args, getattr(auto, "root", None), outside)
         how = f"Add {flag} to allow it, or run" if flag else "Run"
         ui.print_outcome(
             console,
@@ -1430,8 +1501,10 @@ def _menu_answer(
     if choose is None or not getattr(reader, "can_choose", lambda: False)():
         return None
     options = [("yes", "Yes")]
-    if tool_name in _AUTO_APPROVABLE and not always_asks(
-        tool_name, args, getattr(auto, "root", None)
+    if (
+        tool_name in _AUTO_APPROVABLE
+        and not explicit
+        and not always_asks(tool_name, args, getattr(auto, "root", None))
     ):
         options.append(("all_edits", "Yes, allow all edits this session"))
     rule = suggest_rule(command, getattr(auto, "root", None)) if savable else ""
@@ -1483,7 +1556,7 @@ _KINDS = {**tool_records.each(lambda tool: tool.card), "mcp_start": "mcp"}
 
 
 def approval_kind(tool_name: str) -> str:
-    """The Desktop app's name for what a tool does, to pick the approval card."""
+    """An app's name for what a tool does, to pick the approval card."""
     return _KINDS.get(tool_name, "other")
 
 
@@ -1516,15 +1589,17 @@ def _remote_preview(preview) -> str:
 
 
 def _remote_answer(console, auto, tool_name, args, preview, explicit, savable, command, approve):
-    """confirm_action for the Desktop app: the same choices as the arrow-key menu, offered as
-    the Desktop protocol's answers and decided by the same branches. `approve` blocks until the
+    """confirm_action for an app: the same choices as the arrow-key menu, offered as
+    the app protocol's answers and decided by the same branches. `approve` blocks until the
     app answers (frontend.EventReader.approve); None means the process ended, which declines."""
     from minni_code.cli import ui
 
     args = args if isinstance(args, dict) else {}
     options = ["yes"]
-    if tool_name in _AUTO_APPROVABLE and not always_asks(
-        tool_name, args, getattr(auto, "root", None)
+    if (
+        tool_name in _AUTO_APPROVABLE
+        and not explicit
+        and not always_asks(tool_name, args, getattr(auto, "root", None))
     ):
         options.append("edits_this_session")
     rule = suggest_rule(command, getattr(auto, "root", None)) if savable else ""
@@ -1600,26 +1675,26 @@ def confirm_action(
     approves and auto-approves further file edits; q declines and stops the turn, never the
     session.
     Anything else re-asks (a few times), then declines."""
-    from minni_code.safety import child_rules as fleet_rules
+    from minni_code.safety import child_rules
 
-    if fleet_rules.is_child():
-        # A fleet child: the plan's approval covers edits in its worktree
+    if child_rules.is_child():
+        # A child agent: the plan's approval covers edits in its worktree
         # and plain commands; the rest is asked of the orchestrator, never auto-approved.
         root = getattr(auto, "root", None) or os.getcwd()
         decided = extensions.current().decide(root, tool_name, args)
         if decided == "run":
-            console.print(f"[dim](fleet: {clean(tool_name)})[/dim]")
+            console.print(f"[dim](plan: {clean(tool_name)})[/dim]")
             return True
         if decided == "ticked":
-            # The orchestrator records it from this line (scheduler.TICKED_MARK).
-            console.print(f"[dim](fleet: ticked at Start: {clean(str(args.get('command')))})[/dim]")
+            # The program that started the child records it from this line.
+            console.print(f"[dim](plan: ticked at Start: {clean(str(args.get('command')))})[/dim]")
             return True
         reader = active_reader()
         if getattr(reader, "remote", False) is True:
             command = str(args.get("command", "")) if tool_name == "run_shell" else ""
             # A save after this child read the web is marked explicit, which the orchestrator
-            # sends to the developer, never to auto mode or the Safe Room Agent (outside_save).
-            explicit = tool_name in EXPLICIT_YES_TOOLS or outside_save(tool_name, auto)
+            # sends to the developer, never to what answers for them (outside_save).
+            explicit = tool_name in EXPLICIT_YES_TOOLS or outside_save(tool_name, auto, args)
             return _remote_answer(
                 console, auto, tool_name, args, preview, explicit, False, command, reader.approve
             )
@@ -1651,12 +1726,15 @@ def confirm_action(
 
         manager = app_manager(str(args.get("command", "")))
         printer = prints_sign_in(str(args.get("command", "")))
+    outside = outside_save(tool_name, auto, args)
     if printer:
         console.print(f"[dim]({printer} can print a saved sign-in: it asks every time)[/dim]")
     elif getattr(auto, "auto_mode", False) and not main_folder:
         why = auto_mode_asks(
             getattr(auto, "root", None), tool_name, args, getattr(auto, "guard", False)
         )
+        if not why and outside:
+            why = OUTSIDE_SAVE_WHY
         if not why:
             # Nothing printed: the step's own line follows at once and the status bar says auto
             # mode is on, so a note here would repeat the command shown just below it.
@@ -1668,7 +1746,7 @@ def confirm_action(
     chrome_why = chrome_always_asks(tool_name, args)
     if chrome_why and not getattr(auto, "auto_mode", False):
         console.print(f"[dim]({chrome_why})[/dim]")
-    every_time = manager or printer or chrome_why or main_folder
+    every_time = manager or printer or chrome_why or main_folder or outside
     if auto.full_auto and tool_name not in NEVER_AUTO_TOOLS and not every_time:
         console.print(f"[dim](auto-approved by auto_approve_all: {clean(tool_name)})[/dim]")
         return True
@@ -1676,7 +1754,7 @@ def confirm_action(
         tool_name in _AUTO_APPROVABLE
         and auto.files
         and not always_asks(tool_name, args, getattr(auto, "root", None))
-        and not outside_save(tool_name, auto)  # after a web or MCP read a save asks, even after 'a'
+        and not outside  # after a web or MCP read a save asks, even after 'a'
     ):
         console.print(f"[dim](auto-approved: {clean(tool_name)})[/dim]")
         return True
@@ -1705,7 +1783,11 @@ def confirm_action(
     if startup and not getattr(auto, "auto_mode", False):
         console.print(f"[dim]({clean(_startup_why(startup))}: it asks)[/dim]")
     explicit = (
-        tool_name in EXPLICIT_YES_TOOLS or bool(startup) or bool(chrome_why) or bool(main_folder)
+        tool_name in EXPLICIT_YES_TOOLS
+        or bool(startup)
+        or bool(chrome_why)
+        or bool(main_folder)
+        or outside  # in auto mode nobody waits for a question: a stray Enter may not save
     )
     prompt = EXPLICIT_PROMPT if explicit else PROMPT
     from minni_code.tools.shell import has_shell_operators
@@ -1725,7 +1807,7 @@ def confirm_action(
     root = getattr(auto, "root", None)
     reader = active_reader()
     if getattr(reader, "remote", False) is True:
-        # The Desktop app answers: checked
+        # An app answers: checked
         # before the terminal menu, which would draw ANSI text the app cannot show.
         return _remote_answer(
             console, auto, tool_name, args, preview, explicit, savable, command, reader.approve
@@ -1781,6 +1863,7 @@ def confirm_action(
         if (
             choice == "a"
             and tool_name in _AUTO_APPROVABLE
+            and not explicit
             and not always_asks(tool_name, args, getattr(auto, "root", None))
         ):
             auto.files = True

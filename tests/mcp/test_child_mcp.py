@@ -1,7 +1,7 @@
-"""MCP servers in fleets (M1 to M8, the sections below): a fleet
-agent uses only the developer's own servers its agent names, as Start pinned them; every call off
-the user's own auto_approve list asks the developer, never fleet auto mode or the Safe Room Agent.
-The servers are real processes (tests/fixtures/mcp_fake_server.py); nothing leaves the machine."""
+"""MCP servers in a child agent (M1 to M8, the sections below): it uses only the developer's own
+servers its agent names, as Start pinned them; every call off the user's own auto_approve list asks
+the developer, never what answers for them. The servers are real processes
+(tests/fixtures/mcp_fake_server.py); nothing leaves the machine."""
 
 import io
 import json
@@ -24,6 +24,7 @@ from minni_code.mcp import tools as mcp_tools
 from minni_code.memory import loader
 from minni_code.safety import AutoApprove
 from minni_code.safety import child_rules as rules
+from tests import child_env
 from tests.cases import each_case
 
 FAKE = str(Path(__file__).parent.parent / "fixtures" / "mcp_fake_server.py")
@@ -46,10 +47,10 @@ def _key(name, raw):
 
 
 def _grant(monkeypatch, *entries, task="load"):
-    """The orchestrator's MINNI_FLEET_MCP for this process, as a child gets it."""
-    monkeypatch.setenv(rules.ENV, "fleet-1")
+    """The grant for this process, as a child gets it."""
+    monkeypatch.setenv(child_env.CHILD, "run-1")
     listed = [{"server": n, "tools": t, "key": k} for n, t, k in entries]
-    monkeypatch.setenv(mcp_session.GRANT_ENV, json.dumps({"task": task, "servers": listed}))
+    monkeypatch.setenv(child_env.MCP, json.dumps({"task": task, "servers": listed}))
 
 
 @pytest.fixture(autouse=True)
@@ -95,7 +96,7 @@ def _offered(cfg):
 
 def test_a_child_whose_agent_names_no_server_has_no_mcp(tmp_path, monkeypatch):
     _user_config({"fake": _fake()})
-    monkeypatch.setenv(rules.ENV, "fleet-1")
+    monkeypatch.setenv(child_env.CHILD, "run-1")
     assert mcp_session.available(str(tmp_path)) == []
     assert not {"mcp_tools", "mcp_call"} & _offered(_cfg(tmp_path))
     assert "not available" in rules.refused("mcp_call", {"server": "fake"})
@@ -141,8 +142,8 @@ def test_a_spawn_child_keeps_no_mcp_even_with_a_grant(tmp_path, monkeypatch):
 
 def _case_test_a_garbled_grant_grants_nothing(tmp_path, monkeypatch, value):
     _user_config({"fake": _fake()})
-    monkeypatch.setenv(rules.ENV, "fleet-1")
-    monkeypatch.setenv(mcp_session.GRANT_ENV, value)
+    monkeypatch.setenv(child_env.CHILD, "run-1")
+    monkeypatch.setenv(child_env.MCP, value)
     assert mcp_session.grant() is None
     assert mcp_session.available(str(tmp_path)) == []
 
@@ -205,7 +206,7 @@ def test_a_changed_env_value_is_no_change_but_a_new_variable_name_is(monkeypatch
 
 # -- M5: every call through the approval rules ------------------------------------------------
 # With nothing plugged in, starting a granted server is asked too: the person's Start, which
-# covers it in a fleet (M4), is Desktop's.
+# covers it (M4), is the app's.
 
 
 @pytest.fixture
@@ -295,7 +296,7 @@ def test_a_server_needing_a_browser_sign_in_is_refused_in_a_child(tmp_path, monk
 
 def test_a_child_never_starts_the_github_server_at_launch(tmp_path, monkeypatch):
     _user_config({"github": {"url": "https://api.githubcopilot.com/mcp/", "auth": "github"}})
-    monkeypatch.setenv(rules.ENV, "fleet-1")
+    monkeypatch.setenv(child_env.CHILD, "run-1")
     started = []
     monkeypatch.setattr(commands, "mcp_registry", lambda state: started.append(state))
     commands.start_github(object())
@@ -313,8 +314,8 @@ def test_a_childs_server_logs_apart(tmp_path, monkeypatch):
     raw = _fake()
     _user_config({"fake": raw})
     _grant(monkeypatch, ("fake", None, _key("fake", raw)), task="load")
-    assert servers.log_path("fake").name == "mcp-fake-fleet-1-load.log"
-    monkeypatch.delenv(rules.ENV)
+    assert servers.log_path("fake").name == "mcp-fake-run-1-load.log"
+    monkeypatch.delenv(child_env.CHILD)
     assert servers.log_path("fake").name == "mcp-fake.log"
 
 

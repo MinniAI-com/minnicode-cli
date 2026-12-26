@@ -1,4 +1,4 @@
-"""The rules for Desktop's built-in browser that hold without Desktop plugged in: a fleet child is
+"""The rules for an app's built-in browser that hold without an app plugged in: a child agent is
 refused its tools by name, a local host is free and another site asks once per host, javascript:
 and data: are refused, and a credential is never typed."""
 
@@ -7,25 +7,26 @@ import pytest
 from minni_code import safety
 from minni_code.mcp import secrets
 from minni_code.mcp import session as mcp_session
-from minni_code.safety import child_rules as fleet_rules
+from minni_code.safety import child_rules as rules
+from tests import child_env
 from tests.cases import each_case
 
 
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch):
-    for name in (fleet_rules.ENV, "MINNI_RUN_PARENT"):
+    for name in (child_env.CHILD, "MINNI_RUN_PARENT"):
         monkeypatch.delenv(name, raising=False)
     mcp_session.reset()
     yield
     mcp_session.reset()
 
 
-# --- a fleet child ---
+# --- a child agent ---
 
 
-def test_the_browser_tools_are_refused_to_a_fleet_child_by_name():
-    for name in fleet_rules.BROWSER_TOOLS:
-        assert name in fleet_rules.REFUSED_TOOLS
+def test_the_browser_tools_are_refused_to_a_child_agent_by_name():
+    for name in rules.BROWSER_TOOLS:
+        assert name in rules.REFUSED_TOOLS
 
 
 # --- the host rule ---

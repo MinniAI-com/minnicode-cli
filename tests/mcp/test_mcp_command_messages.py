@@ -1,4 +1,4 @@
-"""/mcp says what is wrong in plain words (`/mcp add notion` in Desktop's chat used to print
+"""/mcp says what is wrong in plain words (`/mcp add notion` in an app's chat used to print
 every form of the command instead of saying what could not be found). Each mistake
 gets one line on what is wrong and the next step; every form is shown only when asked for.
 Everything runs in conftest's temp home, with the other tools' files written there."""

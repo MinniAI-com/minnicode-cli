@@ -1,4 +1,4 @@
-"""Desktop notices: one line on the screen outside the terminal, for work nobody is watching. The
+"""Notices: one line on the screen outside the terminal, for work nobody is watching. The
 system's own calls; the words go in the environment or as one argument, never into a command
 line."""
 
@@ -43,8 +43,8 @@ def notice_command(title: str, body: str, platform: Optional[str] = None):
     return ["notify-send", "--", title, body], None, None
 
 
-# Set by the test suite and the smoke rigs (and inherited by every engine they start, fleet
-# children included): no desktop notice is ever shown, so test runs never pop notices on the
+# Set by the test suite and the smoke rigs (and inherited by every engine they start, child
+# agents included): no notice is ever shown, so test runs never pop one up on the
 # screen of the person running them.
 NO_NOTICES_ENV = "MINNICODE_NO_NOTICES"
 

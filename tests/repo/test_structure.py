@@ -29,6 +29,7 @@ TEST_HELPERS = {
     "__init__.py",
     "conftest.py",
     "cases.py",
+    "child_env.py",
     "waits.py",
     "fake_keys.py",
     "gateways.py",

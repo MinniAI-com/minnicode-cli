@@ -1,6 +1,6 @@
 """The commands in a reply that the person can run with /run.
 
-Desktop draws a Run button on such a block. The
+An app draws a Run button on such a block. The
 terminal cannot draw a button, so it prints a line under the reply naming /run, and /run runs
 the command. The rules for which block counts are the same in both: one line, in a shell
 language this computer runs, not too long, and no character the person cannot see. Nothing

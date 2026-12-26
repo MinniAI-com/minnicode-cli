@@ -1,6 +1,6 @@
 """Admin mode: elevated runs whose only approval is Windows' own UAC prompt.
 
-A user-only setting, off by default, turned on in /settings (or Desktop's Settings) after a
+A user-only setting, off by default, turned on in /settings (or an app's Settings) after a
 warning. With it on:
 
 - the tools and shell commands reach the OS and program folders, and the machine-level
@@ -13,7 +13,7 @@ What stays refused with it on: credential folders and files (.ssh, .aws, browser
 model could switch its own guard off), secrets files, network and device paths, `.git/`.
 
 Read from the user's own config on each call (cached on the file's mtime and size), so a
-change in Settings reaches an open session, the terminal's and Desktop's, at once. A
+change in Settings reaches an open session, the terminal's and an app's, at once. A
 repository's .minnicode.json can never set it (config.USER_ONLY_KEYS).
 """
 

@@ -20,7 +20,7 @@ from minni_code.custom import changes, hooks, instructions, levels, profiles
 from minni_code.engine import agent, nudges, session_life
 from minni_code.memory import notes_trust
 from minni_code.safety import AutoApprove
-from minni_code.safety import child_rules as fleet_rules
+from minni_code.safety import child_rules as rules
 from minni_code.tools import instruction_tools
 from minni_code.tools.schemas import TOOL_SCHEMAS
 
@@ -315,8 +315,8 @@ def test_the_view_lists_this_sessions_changes_and_slash_undo_reverts(monkeypatch
     assert "reminder_every" not in user_config()
 
 
-def test_a_fleet_child_never_has_customize():
-    assert "customize" in fleet_rules.REFUSED_TOOLS
+def test_a_child_agent_never_has_customize():
+    assert "customize" in rules.REFUSED_TOOLS
     assert "customize" in {t["function"]["name"] for t in TOOL_SCHEMAS}
 
 

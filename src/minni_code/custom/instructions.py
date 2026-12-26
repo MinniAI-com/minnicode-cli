@@ -241,7 +241,7 @@ def duplicate(cfg, text: str, replacing: str = "", level: str = "") -> Optional[
 
 def check(cfg, text: str, scope: str, load_as: str, words, replacing: str = "") -> Optional[str]:
     """Why this instruction cannot be saved, or None. `replacing`: the name an edit writes over
-    (Desktop's Memory section), which is not a duplicate of itself."""
+    (an app's Memory section), which is not a duplicate of itself."""
     from minni_code.memory.memorydir import credential_reason
 
     text = (text or "").strip()
@@ -283,7 +283,7 @@ def save(
     replacing: str = "",
 ) -> Instruction:
     """Write one instruction file. Raises ValueError with MinniCode's reason when refused.
-    `replacing`: an edit's name, written over in place (Desktop's Memory section); otherwise a
+    `replacing`: an edit's name, written over in place (an app's Memory section); otherwise a
     name already used gets a number."""
     from minni_code.core import atomic
     from minni_code.memory import loader

@@ -5,7 +5,6 @@ caps."""
 
 import pytest
 
-from minni_code.core import config as config_module
 from minni_code.custom import instructions
 from minni_code.memory import delivery, manage, memorydir, upkeep
 from tests.cases import each_case
@@ -225,15 +224,6 @@ def test_keep_is_only_for_this_projects_memories(tmp_path):
     assert "keep" not in _meta(root, "x")[0] and "keep" not in _meta(root, "x", "user")[0]
 
 
-def test_the_switch_writes_the_same_setting_the_settings_row_reads(tmp_path):
-    assert manage.listing(None)["upkeep"] is True
-    assert manage.set_upkeep(False) == "Memory upkeep is off for new sessions."
-    assert config_module.memory_upkeep() is False
-    assert manage.listing(None)["upkeep"] is False
-    manage.set_upkeep(True)
-    assert config_module.memory_upkeep() is True
-
-
 def test_without_a_project_only_the_persons_own_are_listed(tmp_path):
     root = _root(tmp_path)
     manage.write(root, "Project fact about ports 8080.", "project", False)
@@ -251,17 +241,6 @@ def test_the_index_line_is_the_one_slash_remember_writes():
 
 
 # --- memory delivery (memory/delivery.py) ------------------------------------------------------
-
-
-def test_the_delivery_switch_writes_the_same_setting_the_settings_row_reads(tmp_path):
-    assert manage.listing(None)["delivery"] == "mine"
-    assert manage.set_delivery("off").startswith("Memory delivery is off")
-    assert delivery.mode() == "off" and manage.listing(None)["delivery"] == "off"
-    assert manage.set_delivery("mine").startswith("Memory delivery is on")
-    for refused in ("all", "on", ""):
-        with pytest.raises(manage.Refused):
-            manage.set_delivery(refused)
-    assert delivery.mode() == "mine"
 
 
 def test_each_memory_row_says_what_brings_it_up(tmp_path):
@@ -355,21 +334,6 @@ def test_the_listing_shows_a_line_only_where_the_terminal_does(tmp_path):
     lines = {i["name"]: i["delivery_line"] for i in _items(root, kind="memory")}
     covered = {m["name"] for m in memorydir.list_memories(root) if delivery.eligible(m)}
     assert {name for name, line in lines.items() if line} == covered == {"we-deploy-on-thursday"}
-
-
-def test_desktops_lines_name_desktops_controls_never_a_terminal_command(tmp_path):
-    from minni_code.memory import delivery, memory_sources
-
-    root = _root(tmp_path)
-    said = manage.write(root, "Thursday.", "project", False, triggers=[])
-    assert "its Triggers field" in said and "/memory" not in said
-    delivery.set_mode("off")
-    said = manage.write(root, "We deploy on Friday.", "project", False, triggers=["deploy day"])
-    assert "the switch at the top of this section" in said and "/settings" not in said
-    delivery.set_mode("mine")
-    memory_sources.set_level("off")
-    said = manage.write(root, "We ship on Monday.", "project", False, triggers=["ship day"])
-    assert "Turn Memory sources on in Settings" in said and "/remember" not in said
 
 
 def test_the_same_trigger_twice_is_one(tmp_path):

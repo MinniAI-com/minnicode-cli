@@ -1,5 +1,5 @@
 """`minnicode new`, `import`, `list`, `remove`, and where the terminal works: the folder it is
-typed in, sharing its git repo's memory (MinniCode Desktop works in the workspace instead)."""
+typed in, sharing its git repo's memory (an app works in the workspace instead)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Optional
 
 from minni_code import workspace
+from minni_code.core import child_agent
 from minni_code.workspace import WorkspaceError
 
 COMMANDS = ("new", "import", "list", "remove", "workspace")
@@ -32,8 +33,8 @@ def _show(ws: Path) -> list[workspace.Project]:
 def _hint(ws: Path) -> None:
     here = Path.cwd()
     if (here / ".git").exists() and workspace.project_for(str(here), ws) is None:
-        # The terminal works in any folder; importing is for Desktop's list.
-        print("This list is MinniCode Desktop's. To work in this folder, type minnicode here.")
+        # The terminal works in any folder; importing is for an app's list.
+        print("The terminal needs no list: to work in this folder, type minnicode here.")
         print(f'To add it to the list: minnicode import "{here}"')
 
 
@@ -114,14 +115,14 @@ def run(argv: list[str]) -> "int | Path":
 
 PAST_HEAD = "Workspaces you used before, with MinniCode's files still in them:"
 PAST_HOW = (
-    "To remove MinniCode's files from one, use MinniCode Desktop's Settings > Workspace, or "
-    "delete its .minni_code folder yourself. Your own files there stay either way."
+    "To remove MinniCode's files from one, delete its .minni_code folder yourself. Your own files "
+    "there stay either way."
 )
 
 
 def _show_past() -> None:
     """The workspaces left behind that still hold a `.minni_code`. The terminal removes nothing:
-    it has no Recycle Bin to send one to (Desktop's main process does that)."""
+    it has no Recycle Bin to send one to (an app's main process does that)."""
     try:
         found = workspace.past()
     except OSError:
@@ -300,10 +301,10 @@ def enter(name: str, one_shot: bool) -> None:
     place MinniCode's home lives (an old home is offered the move only in the workspace folder
     itself, _move_old_home), but the terminal is not sent into it. Only `minnicode <name>`
     opens a workspace project by name, and only typed in the workspace folder itself does it
-    offer the list. A rig or a fleet child is left alone
+    offer the list. A rig or a child agent is left alone
     (workspace.exempt)."""
     if workspace.exempt():
-        child = any(os.environ.get(n) for n in ("MINNI_FLEET_CHILD", "MINNI_RUN_PARENT"))
+        child = child_agent.is_child() or bool(os.environ.get("MINNI_RUN_PARENT"))
         if name and not child:
             # No workspace to look the name up in (MINNI_CODE_HOME set: a portable copy, a
             # rig): refused, rather than ignoring the word and opening a session (e.g.
@@ -333,7 +334,7 @@ def enter(name: str, one_shot: bool) -> None:
         # (config.load_config, fs.project_top).
         here = workspace.project_for(repo_top(os.getcwd()) or os.getcwd(), ws)
         if here is not None:
-            workspace.touch(here, ws)  # a workspace project still shows in Desktop's Recent
+            workspace.touch(here, ws)  # a workspace project still shows in an app's Recent
         return  # here: config.load_config refuses a drive root or a system folder itself
     if project is None:
         if one_shot:
@@ -365,7 +366,7 @@ def leave_refused_folder(one_shot: bool) -> None:
 
     if one_shot or not (sys.stdin.isatty() and sys.stdout.isatty()):
         return
-    if os.environ.get("MINNI_FLEET_CHILD") or os.environ.get("MINNI_RUN_PARENT"):
+    if child_agent.is_child() or os.environ.get("MINNI_RUN_PARENT"):
         return
     here = os.path.realpath(os.getcwd())
     if root_is_allowed(here):

@@ -128,8 +128,8 @@ LOCAL_CUT_RATIO = 0.5
 LOCAL_CUT_MIN_TOKENS = 2_000
 
 
-# A scheduled run's child: its pinned provider alone, never
-# the other key, never the local model's cloud fallback. Set only by the fleet for its children.
+# A scheduled run's child: its pinned provider alone, never the other key, never the local model's
+# cloud fallback. Set only by the program that starts a child agent.
 ONE_PROVIDER_ENV = "MINNI_ONE_PROVIDER"
 
 
@@ -563,7 +563,7 @@ class Pace:
 
     With a `path`, the last minute's request times live in a small file under the user's
     MinniCode home, behind a file lock, so every MinniCode process on the machine (the terminal,
-    each Desktop session) paces the same key together. The file holds a short fingerprint of a
+    each app session) paces the same key together. The file holds a short fingerprint of a
     key, never the key. A file that cannot be read or written falls back to this process's own
     memory: pacing is a courtesy and never stops a turn."""
 

@@ -50,6 +50,15 @@ ENTRY = {
 }
 
 
+def is_its_url(url: str) -> bool:
+    """An address on GitHub's MCP host, or below its domain, in any case of letters."""
+    try:
+        host = (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return False
+    return host == "githubcopilot.com" or host.endswith(".githubcopilot.com")
+
+
 def url_ok(url: str) -> bool:
     """Whether `url` is GitHub's hosted MCP server, the only place the token may go."""
     try:

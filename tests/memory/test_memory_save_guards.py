@@ -1,7 +1,7 @@
 """What the model's save_memory may not do (memorydir.model_save_refusal):
 rewrite a memory the person saved,
 or save a name that exists only in the other tier. Both are refusals in the one writer, with the
-files byte-identical afterwards, and never a question. The person's own saves (/remember, Desktop's
+files byte-identical afterwards, and never a question. The person's own saves (/remember, an app's
 Memory section) do both as before."""
 
 import io
@@ -16,6 +16,7 @@ from minni_code.memory import manage, memorydir, signing, upkeep
 from minni_code.safety import AutoApprove
 from minni_code.tools import memory_tools
 from minni_code.tools.fs import ToolError
+from tests import child_env
 from tests.cases import each_case
 from tests.memory.test_auto_save import _call, _Script
 
@@ -23,7 +24,7 @@ MODEL = memorydir.Origin(by="model", model="nvidia:some/model", session="2026121
 YOU = memorydir.Origin(by="you")
 WAYS = {
     "model": MODEL,
-    "fleet child": memorydir.Origin(by="model", fleet=True),
+    "child agent": memorydir.Origin(by="model", agent=True),
     "after outside reading": memorydir.Origin(by="model", outside=True),
     "an origin MinniCode does not know": memorydir.Origin(by="someone"),
     "no origin": None,
@@ -77,7 +78,7 @@ def _over_a_persons(tmp_path, first, level, way, refused):
         _write(root, "port", "9090", WAYS[way], level=level)
     said = str(refusal.value)
     assert said == memorydir.PERSONS.format(name="port", where="for this project")
-    assert "Settings > Memory" in said and "/remember" in said and "8080" not in said
+    assert "/remember" in said and "8080" not in said
     assert _files(root) == before  # byte-identical: the memory, its index, nothing new
 
 
@@ -241,14 +242,13 @@ def test_in_a_turn_the_refusal_is_a_message_and_never_a_question(tmp_path):
         assert _files(root) == before
 
 
-def test_a_fleet_child_and_a_spawn_child_are_refused_the_same(tmp_path, monkeypatch):
-    from minni_code.safety import child_rules as fleet_rules
+def test_a_child_agent_and_a_spawn_child_are_refused_the_same(tmp_path, monkeypatch):
 
     root = tmp_path / "proj"
     root.mkdir()
     _write(root, "port", "8080", YOU)
     before = _files(root)
-    for env in (fleet_rules.ENV, "MINNI_RUN_PARENT"):
+    for env in (child_env.CHILD, "MINNI_RUN_PARENT"):
         monkeypatch.setenv(env, "1")
         cfg = Config(provider="nvidia", model=None, root=str(root))
         origin = agent_mod._memory_origin(cfg, AutoApprove(), None)
@@ -283,7 +283,7 @@ def test_a_save_the_message_ties_to_this_project_still_updates_one_about_the_per
     assert memorydir._memory_path(str(root), "indent", "project").is_file()
 
 
-def test_desktops_edit_of_the_persons_memory_and_of_the_models_still_works(tmp_path, monkeypatch):
+def test_an_apps_edit_of_the_persons_memory_and_of_the_models_still_works(tmp_path, monkeypatch):
     monkeypatch.setattr(config_module, "USER_CONFIG_PATH", tmp_path / "home" / "config.json")
     root = tmp_path / "proj"
     root.mkdir()
@@ -317,7 +317,7 @@ def _over_a_put_away(tmp_path, way):
         _write(root, "entry-point", "The entry point is src/old_main.py.", WAYS[way])
     said = str(refusal.value)
     assert said == memorydir.PUT_AWAY.format(name="entry-point")
-    assert "/memory keep entry-point" in said and "Bring back" in said
+    assert "/memory keep entry-point" in said
     assert memory_tools.save_refusal(str(root), "entry-point") == said  # before any approval
     assert _files(root) == before  # byte-identical: nothing saved, the put-away one untouched
     assert upkeep.keep(str(root), "entry-point").startswith("brought back entry-point")
@@ -379,7 +379,7 @@ def test_a_changed_name_never_writes_over_a_memory_that_is_there(tmp_path):
         "exists,sent,scope,way",
         [
             ("c", "c++", "project", "model"),
-            ("hello-py", "hello.py", "project", "fleet child"),
+            ("hello-py", "hello.py", "project", "child agent"),
             ("hello-py", "hello.py", "user", "no origin"),
             ("a" * 48, "a" * 49, "project", "model"),
         ],

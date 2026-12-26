@@ -14,12 +14,12 @@ MAX_SERVERS = mcp_session.MAX_GRANTED
 MAX_TOOLS = mcp_session.MAX_TOOLS
 TOOL = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 BROWSER_NAME = "browser"  # an app's own browser takes this name, so no agent may name it
-BROWSER = "browser is Desktop's own MinniBrowser, which no fleet agent uses"
+BROWSER = "browser is the name of an app's own browser, which no child agent uses"
 
 
 def user_servers() -> dict:
     """The user's own servers by name, from their config.json alone: never a project's
-    .minnicode.json, a repo's .mcp.json, Claude Code's list or Desktop's browser."""
+    .minnicode.json, a repo's .mcp.json, Claude Code's list or an app's browser."""
     from minni_code.mcp import servers
 
     return {s.name: s for s in servers.user_specs() if s.name != BROWSER_NAME}
@@ -83,13 +83,6 @@ def entries(value) -> tuple:
         tools = item.get("tools")
         out.append((item["server"], None if tools is None else tuple(tools)))
     return tuple(out)
-
-
-def as_list(pairs) -> list[dict]:
-    """The message's and the snapshot's form: tools null for every tool."""
-    return [
-        {"server": name, "tools": None if tools is None else list(tools)} for name, tools in pairs
-    ]
 
 
 def to_file(pairs) -> list[dict]:

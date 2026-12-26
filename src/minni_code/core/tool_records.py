@@ -60,7 +60,7 @@ WHOLE = "whole"  # the file named by `path`, from the first byte to the last
 LINES = "lines"  # the lines of `path` picked by number, `start_line` to `end_line`
 PART = "part"  # text it must find in the file first
 
-# `child`: who has it in a fleet, where each agent is a child engine (safety/child_rules.py).
+# `child`: which child agent has it (safety/child_rules.py).
 REFUSED = "refused"  # no child
 HELP = "help"  # no child: MinniCode's help is for the person's own session
 ALWAYS = "always"  # every child, whatever its agent leaves out
@@ -112,7 +112,7 @@ class Tool:
     summary: Optional[tuple] = None  # the arguments in its one-line summary; None: the first two
     folded: bool = False  # a call and its result are one line in the terminal
     box: str = ""  # the approval box's title, "" for the label
-    card: str = "other"  # which approval card Desktop shows
+    card: str = "other"  # which approval card an app shows
 
     @property
     def schema(self) -> dict:
@@ -1274,7 +1274,7 @@ TOOLS = (
         name="save_memory",
         # Always declared: as a one-line catalogue entry a -p run on Nemotron called it in only 3 of
         # 12 first-session runs of the memory benchmark. Who may save is unchanged: a role,
-        # tools_off or a fleet child's refusals take it out of the list first
+        # tools_off or a child agent's refusals take it out of the list first
         # (agent.session_tool_schemas), and safety.silent_save still decides.
         line=IN_FULL,
         runner="tools.memory_tools:save_memory",

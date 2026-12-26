@@ -20,6 +20,7 @@ from minni_code.safety import AutoApprove
 from minni_code.tools import fs
 from minni_code.tools.fs import ToolError
 from minni_code.tools.memory_tools import recall_memory
+from tests import child_env
 
 SPLIT_STUB = (
     "<!-- minnimemory:stub v1 -->\n# Demo\n\n## Commands\n- test: pytest\n\n"
@@ -66,9 +67,9 @@ def test_serve_and_a_hand_built_config_keep_the_notes_in_the_project(tmp_path, m
     assert cfg.memory_root == "" and config_module.mem_root(cfg) == cfg.root
 
 
-def test_a_fleet_or_run_child_keeps_its_parents_layout(monkeypatch):
+def test_a_child_agent_or_run_child_keeps_its_parents_layout(monkeypatch):
     assert config_module.notes_in_home()
-    monkeypatch.setenv("MINNI_FLEET_CHILD", "1")
+    monkeypatch.setenv(child_env.CHILD, "1")
     assert not config_module.notes_in_home()
 
 
@@ -98,7 +99,7 @@ def test_a_repo_minni_md_and_its_split_are_copied_home_once(tmp_path, monkeypatc
     assert "REPO ONLY" not in memory.load_system_prompt(cfg)
 
 
-def test_desktops_agents_md_stub_is_copied_home_with_its_source_renamed(tmp_path, monkeypatch):
+def test_an_apps_agents_md_stub_is_copied_home_with_its_source_renamed(tmp_path, monkeypatch):
     from minni_code import workspace
 
     root = _project(tmp_path)

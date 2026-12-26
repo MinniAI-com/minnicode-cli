@@ -3,7 +3,7 @@
 Delivery trusts a memory's `by: you` line (memory/delivery.py), and a file's lines can be
 written by anything that runs as the person: a command they approved, a repo's `npm test`, any
 command in auto mode. The model's own tools cannot reach the memory folders (tools/fs.py
-refused_location), but a program can. So the person's own writers (/remember, Desktop's Memory
+refused_location), but a program can. So the person's own writers (/remember, an app's Memory
 section, /memory triggers, /memory keep) sign the file with a key kept where the model keys are
 (core/keys.py: the OS credential store, or the home's own file when the run has a home of its
 own), and delivery takes only a `by: you` file whose signature matches its text, byte for byte.

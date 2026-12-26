@@ -12,7 +12,7 @@ no argument holds a secret. Then it is previewed and needs a typed y, unless the
 user's own auto_approve list and has not changed. No other auto-approval covers it. The result
 is fenced as data from an external program.
 
-In a fleet child only the servers and tools its agent's grant names are seen or called
+In a child agent only the servers and tools its agent's grant names are seen or called
 (session.refusal, session.tool_allowed); Start approved starting them; every call off the user's
 auto_approve list is asked of the developer with its full arguments, and a server that needs a
 browser sign-in is refused."""
@@ -66,9 +66,9 @@ def offered(cfg) -> bool:
     return bool(session.available(cfg.root))
 
 
-# A fleet child never opens a browser: the developer signs in from the Tools tab first.
+# A child agent never opens a browser: the developer signs in from the Tools tab first.
 SIGN_IN_FIRST = (
-    "MCP server {name} needs a sign-in in a browser, and a fleet agent never opens one: the "
+    "MCP server {name} needs a sign-in in a browser, and a child agent never opens one: the "
     "developer signs in to {name} in the Tools tab first"
 )
 ARGUMENTS_TOO_LONG = (
@@ -78,7 +78,7 @@ ARGUMENTS_TOO_LONG = (
 
 
 def _granted_tools(name: str, tools: list) -> list:
-    """The tools of a server this process may see: all of them outside a fleet child."""
+    """The tools of a server this process may see: all of them outside a child agent."""
     return [t for t in tools if session.tool_allowed(name, t.get("name"))]
 
 
@@ -238,7 +238,7 @@ def _ensure_running(console: Console, auto: AutoApprove, registry, server) -> No
     try:
         server.start()
     except oauth.NeedsSignIn:
-        if session.fleet_child():
+        if session.child_agent():
             raise McpError(SIGN_IN_FIRST.format(name=spec.name)) from None
         _sign_in(console, spec)
         server.start()
@@ -354,11 +354,11 @@ def argument_lines(arguments: dict) -> str:
 
 def too_long_to_show(label: str, preview: str) -> Optional[str]:
     """The refusal of a call that could not be shown whole, or None. The app's card takes
-    MAX_BODY characters and no more, and a fleet agent's calls are asked there too; the
+    MAX_BODY characters and no more, and a child agent's calls are asked there too; the
     terminal's v shows any length."""
     from minni_code.cli.input import active_reader
 
-    on_a_card = session.fleet_child() or getattr(active_reader(), "remote", False) is True
+    on_a_card = session.child_agent() or getattr(active_reader(), "remote", False) is True
     if on_a_card and len(ui.reveal(preview)) > MAX_BODY:
         return toolresult.Failure(ARGUMENTS_TOO_LONG.format(label=label))
     return None
@@ -390,7 +390,7 @@ def _call(console, cfg, auto, args: dict, on_send: Optional[Callable] = None) ->
             console.print(why, markup=False, highlight=False)
             return toolresult.Failure(f"Refused: {why}")
     _ensure_running(console, auto, registry, server)
-    # A pipeline run: the tool as the running server lists it
+    # A run nobody watches: the tool as the running server lists it
     # now must be the one approved, or nothing is sent.
     live = next((t for t in server.tools if t.get("name") == tool_name), {"name": tool_name})
     changed = session.tool_changed(name, live)
@@ -405,7 +405,7 @@ def _call(console, cfg, auto, args: dict, on_send: Optional[Callable] = None) ->
         console.print(f"[dim](auto-approved by your auto_approve list: {ui.clean(label)})[/dim]")
     else:
         preview = f"{label}\n{argument_lines(arguments)}"
-        if session.fleet_child():
+        if session.child_agent():
             # The developer reads the whole call, server.tool and every argument as JSON.
             preview = f"{label}\n{json.dumps(arguments, indent=2, ensure_ascii=False)}"
         refused = too_long_to_show(label, preview)
@@ -484,7 +484,7 @@ def entry_lines(name: str, entry: dict) -> str:
 def _add(console, cfg, auto, args: dict) -> str:
     """mcp_add: a new server in the user's own config.json after a typed y; never a project
     file, never an existing name. Starting it asks again, like any server (mcp_start)."""
-    from minni_code.mcp import servers
+    from minni_code.mcp import github, servers
 
     name = args.get("name")
     entry = new_entry(args)
@@ -492,7 +492,7 @@ def _add(console, cfg, auto, args: dict) -> str:
         servers.parse_spec(name, entry, "user")
     except servers.McpConfigError as e:
         raise McpError(str(e)) from None
-    if entry.get("auth") == "github" or "githubcopilot.com" in entry.get("url", ""):
+    if entry.get("auth") == "github" or github.is_its_url(entry.get("url", "")):
         raise McpError("GitHub has its own setup: ask the user to type /mcp add github")
     if minnimemory.is_it(entry.get("command", ""), entry.get("args")):
         raise McpError(minnimemory.OWN_SETUP)
@@ -655,9 +655,9 @@ def execute(
     conversation. `on_send` is called when a call was allowed, just before it leaves."""
     if session.is_run_child():
         return toolresult.Failure("MCP servers are not available in this session (a /spawn run).")
-    if session.fleet_child() and (name not in ("mcp_tools", "mcp_call") or not session.grant()):
+    if session.child_agent() and (name not in ("mcp_tools", "mcp_call") or not session.grant()):
         return toolresult.Failure(
-            f"MCP servers are not available here: {name} is not one a fleet agent may use."
+            f"MCP servers are not available here: {name} is not one a child agent may use."
         )
     loaded = loaded if loaded is not None else set()
     try:

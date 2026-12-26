@@ -9,7 +9,7 @@ and message positions are gone from the messages afterwards.
   it stays true. Wider than the rule a save follows (safety.reads_outside). It also counts a
   clone, GitHub and the web reached through a shell command (gh issue, gh pr, gh api, curl,
   wget), a look at a picture or a screen, a picture or video attached to a message, and another
-  agent's words (a handoff, a step's output, the Safe Room). A session resumed from a file saved
+  agent's words (an app's own tools). A session resumed from a file saved
   before these fields existed counts as well: what it read before cannot be known. A file
   read from outside the project does not count (one system file would bar the whole session
   for good).
@@ -33,7 +33,7 @@ and message positions are gone from the messages afterwards.
   from the messages just before and just after each replacement, so it does not depend on when
   the session was last saved, or on saving at all.
 
-Nothing here is sent to the model, Desktop, a phone or a report: only sessions.save writes it,
+Nothing here is sent to the model, an app, a phone or a report: only sessions.save writes it,
 and a folder move hands it to the session's next start (session_life.run_session).
 """
 
@@ -43,7 +43,7 @@ import os
 import re
 from dataclasses import dataclass, field
 
-from minni_code import safety
+from minni_code import extensions, safety
 from minni_code.core import crashreport, tool_records
 from minni_code.tools import ran
 
@@ -56,10 +56,9 @@ NAME_MAX = 60
 CUT = " [...]"
 PERSON_RAN = "!"  # the log's tool name for a command the person ran themselves
 
-# Beyond safety.OUTSIDE_TOOLS: another agent's words, and pictures and screens.
-OUTSIDE_TOO = frozenset(
-    {"look", "step_output", "room_ask", "room_reply", "safe_room_status", "safe_room_export"}
-)
+# Beyond safety.OUTSIDE_TOOLS: pictures and screens, and the tools of an app that hand on another
+# agent's words (extensions.outside_tools).
+OUTSIDE_TOO = frozenset({"look"})
 # A shell command that brings a stranger's text in: a clone, GitHub's issues, pull requests,
 # comments and API, and a fetch from the web.
 _OUTSIDE_COMMAND = re.compile(
@@ -127,7 +126,7 @@ class CaptureFields:
         command = str(args.get("command") or "") if name == "run_shell" else ""
         if (
             safety.reads_outside(name, args, failed)
-            or name in OUTSIDE_TOO
+            or name in OUTSIDE_TOO | extensions.current().outside_tools()
             or _OUTSIDE_COMMAND.search(command)
         ):
             self.read_outside = True
@@ -454,26 +453,23 @@ def _real(path: str) -> str:
 # --- how the session ran -----------------------------------------------------------------
 
 RUN_KEY = "run"  # in the saved session file
-CHAT = "chat"  # the person in the terminal or in Desktop
+CHAT = "chat"  # the person in the terminal or in an app
 ONE_SHOT_RUN = "one-shot"  # `minnicode -p`
 PIPED = "piped"  # a terminal session a program feeds (safety/typed_here.py)
-FLEET = "fleet"  # a fleet's child engine
-PIPELINE = "pipeline"  # a pipeline run's child: a fleet child on its pinned provider alone
-TASK_LIST = "task list"  # a task list's builder
+CHILD = "child"  # a child agent, unless what started it has a word of its own for it
 SPAWNED = "spawned"  # a /spawn child
+PERSONS = (CHAT, ONE_SHOT_RUN, PIPED)  # started by a person or a script of theirs
 
 
 def run_kind(typed_here: bool = True) -> str:
     """How this process's session runs, from what started it, never from the model: capture
-    learns only from a chat: not a fleet child, a pipeline run, a `-p` run or a piped one."""
-    from minni_code.llm import plan
-    from minni_code.safety import child_rules as rules
+    learns only from a chat: not a child agent, a `-p` run or a piped one."""
+    from minni_code import extensions
+    from minni_code.core import child_agent
     from minni_code.tools import shell
 
-    if os.environ.get(rules.ENV):
-        if os.environ.get(rules.TASK_LIST_ENV) is not None:
-            return TASK_LIST
-        return PIPELINE if os.environ.get(plan.ONE_PROVIDER_ENV) == "1" else FLEET
+    if child_agent.is_child():
+        return extensions.current().run_kind() or CHILD
     if os.environ.get("MINNI_RUN_PARENT"):
         return SPAWNED
     if shell.ONE_SHOT:

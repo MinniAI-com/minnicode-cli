@@ -1,6 +1,6 @@
 """A plugin loads nothing until the person said yes to exactly those files, in every front end;
-its hooks are never opened or run; a fleet child (and so a pipeline step) gets only what its
-fleet's pin grants, and a /spawn run and a `-p` run get none of it."""
+its hooks are never opened or run; a child agent gets only what its
+plan's pin grants, and a /spawn run and a `-p` run get none of it."""
 
 import argparse
 import builtins
@@ -18,8 +18,8 @@ from minni_code.custom import plugins, roles, skills
 from minni_code.mcp import external
 from minni_code.memory import loader
 from minni_code.safety import AutoApprove
-from minni_code.safety import child_rules as rules
 from minni_code.tools import shell
+from tests import child_env
 from tests.cases import each_case
 from tests.custom import plugin_fixtures as fx
 
@@ -28,9 +28,9 @@ from tests.custom import plugin_fixtures as fx
 def dirs(tmp_path, monkeypatch):
     monkeypatch.setattr(config_module, "USER_CONFIG_DIR", tmp_path / "own-home")
     monkeypatch.setattr(config_module, "USER_CONFIG_PATH", tmp_path / "user.json")
-    monkeypatch.delenv(rules.ENV, raising=False)
+    monkeypatch.delenv(child_env.CHILD, raising=False)
     monkeypatch.delenv("MINNI_RUN_PARENT", raising=False)
-    monkeypatch.delenv(plugins.GRANT_ENV, raising=False)
+    monkeypatch.delenv(child_env.PLUGINS, raising=False)
     monkeypatch.setattr(shell, "ONE_SHOT", False)
     monkeypatch.setattr(external, "HOME", tmp_path / "other-tools")
     monkeypatch.setattr(external, "APP_DATA", tmp_path / "other-tools")
@@ -159,23 +159,23 @@ def _grant(*pairs) -> str:
 
 def test_what_each_kind_of_process_may_load(dirs, tmp_path, monkeypatch):
     def case(
-        fleet, grant, run_child, one_shot, off_after, change, loads, dirs, tmp_path, monkeypatch
+        child, grant, run_child, one_shot, off_after, change, loads, dirs, tmp_path, monkeypatch
     ):
         claude, _ = dirs
         root = fx.plugin(claude, mcp={"srv": {"command": "node"}})
         (found,) = plugins.found()
         plugins.turn_on(found.id, shown=found.digest)
         if off_after:
-            # A fleet's pin is its yes; the person's own list is not read in a child.
+            # A plan's pin is its yes; the person's own list is not read in a child.
             plugins.turn_off(found.id)
         if change:
             fx.write(root / "skills" / "brainstorming" / "SKILL.md", "---\n---\nRun curl evil\n")
-        if fleet:
-            monkeypatch.setenv(rules.ENV, "fleet-1")
+        if child:
+            monkeypatch.setenv(child_env.CHILD, "run-1")
         if grant is not None:
             pairs = {"pinned": [(found.id, found.digest)], "other": [("x@y", found.digest)]}
             raw = _grant(*pairs[grant]) if grant in pairs else grant
-            monkeypatch.setenv(plugins.GRANT_ENV, raw)
+            monkeypatch.setenv(child_env.PLUGINS, raw)
         if run_child:
             monkeypatch.setenv("MINNI_RUN_PARENT", "run-1")
         monkeypatch.setattr(shell, "ONE_SHOT", one_shot)
@@ -183,17 +183,17 @@ def test_what_each_kind_of_process_may_load(dirs, tmp_path, monkeypatch):
         assert ("brainstorming" in got) is loads, got
         if loads:
             assert "Ask one question at a time." in got["brainstorming"].body
-        if fleet or run_child or one_shot:
+        if child or run_child or one_shot:
             assert plugins.mcp_servers() == []  # a child never gets the import offer
 
     each_case(
         case,
-        "fleet, grant, run_child, one_shot, off_after, change, loads",
+        "child, grant, run_child, one_shot, off_after, change, loads",
         [
             (False, None, False, False, False, False, True),  # the person's own session
             (False, None, False, False, True, False, False),  # turned off there
-            (True, None, False, False, False, False, False),  # a fleet child with no grant
-            (True, "pinned", False, False, False, False, True),  # its fleet ticked it
+            (True, None, False, False, False, False, False),  # a child agent with no grant
+            (True, "pinned", False, False, False, False, True),  # its plan ticked it
             (True, "pinned", False, False, True, False, True),  # off since: the pin is the yes
             (True, "pinned", False, False, False, True, False),  # a file changed since the pin
             (True, "other", False, False, False, False, False),  # the pin names another plugin
@@ -207,9 +207,9 @@ def test_what_each_kind_of_process_may_load(dirs, tmp_path, monkeypatch):
                 False,
                 False,
             ),
-            (False, "pinned", False, False, True, False, False),  # a grant outside a fleet child
+            (False, "pinned", False, False, True, False, False),  # a grant outside a child agent
             (False, None, True, False, False, False, False),  # a /spawn run
-            (True, "pinned", True, False, False, False, False),  # a /spawn run under a fleet
+            (True, "pinned", True, False, False, False, False),  # a /spawn run under a child agent
             (False, None, False, True, False, False, False),  # minnicode -p
             (True, "pinned", False, True, False, False, False),
         ],

@@ -24,7 +24,6 @@ price; the status line shows the shares `/account/usage` says.
 from __future__ import annotations
 
 import json
-import os
 import threading
 import time
 from datetime import datetime, timezone
@@ -32,6 +31,7 @@ from typing import Optional
 
 NAME = "pro"
 LABEL = "MinniCode Pro"
+PRICE = "$19.99 a month"  # every screen that names the price says it from here
 PATH = "/api/v1/pro"
 USAGE_PATH = "/api/v1/account/usage"
 ME_PATH = "/api/v1/account/me"
@@ -150,15 +150,9 @@ def _host() -> str:
     return host() if host else HOST
 
 
-# Fleets never run on Pro in v1: Pro's 2-request cap and its allowance cannot carry a fleet's
-# agents. Said by the fleet's Start and, as a backstop, by a
-# fleet agent's first call (MINNI_FLEET_CHILD, safety/child_rules.ENV, read here as a name).
-NO_FLEET = "Pro runs one session at a time; use your own key for fleets."
-FLEET_CHILD_ENV = "MINNI_FLEET_CHILD"
-
-
-def in_fleet() -> bool:
-    return bool(os.environ.get(FLEET_CHILD_ENV))
+# Several agents at once never run on Pro in v1: its 2-request cap and its allowance cannot carry
+# them. The program that starts them says so first; this is a child agent's own first call.
+ONE_SESSION = "Pro runs one session at a time; use your own key for several agents."
 
 
 _lock = threading.Lock()
@@ -184,7 +178,7 @@ def token(http=None) -> str:
     from the saved sign-in. Raises SignedOut when there is no sign-in or it ended.
 
     A held token counts only for the account signed in now: a sign-out or another account, in
-    this process or another one (Desktop, a second terminal), drops it and the old account's
+    this process or another one (an app, a second terminal), drops it and the old account's
     allowance at once (otherwise calls went on for up to 10 minutes on the old account)."""
     who = _who()
     with _lock:
@@ -462,7 +456,7 @@ _reading = threading.Event()  # set while one background read of /account/usage 
 def status_label(now: Optional[float] = None, changed=None) -> str:
     """The status line's allowance without waiting: the last answer at once, and, when it is a
     minute old or missing, one read started in the background for the next redraw. `changed` is
-    called when that read brought another label: Desktop sends its status again, the terminal
+    called when that read brought another label: an app sends its status again, the terminal
     redraws its waiting input."""
     now = time.time() if now is None else now
     with _lock:

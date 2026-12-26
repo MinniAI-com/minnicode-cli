@@ -1,4 +1,4 @@
-"""An agent only narrows a fleet child's tools: the child gets what every fleet child has today,
+"""An agent only narrows a child agent's tools: the child gets what every child agent has today,
 minus the groups its agent leaves out, never more. The orchestrator sets the groups in the child's
 environment."""
 
@@ -7,6 +7,7 @@ import itertools
 from minni_code.custom import agents
 from minni_code.engine import agent as agent_mod
 from minni_code.safety import child_rules as rules
+from tests import child_env
 from tests.cases import each_case
 
 
@@ -18,12 +19,11 @@ class FakeCfg:
 
 def offered(monkeypatch, groups):
     """Every tool name a child sees, full schema or one line in load_tools."""
-    monkeypatch.setenv(rules.ENV, "f1")
-    monkeypatch.delenv("MINNI_FLEET_ROOM", raising=False)
+    monkeypatch.setenv(child_env.CHILD, "f1")
     if groups is None:
-        monkeypatch.delenv(agents.TOOLS_ENV, raising=False)
+        monkeypatch.delenv(child_env.TOOLS, raising=False)
     else:
-        monkeypatch.setenv(agents.TOOLS_ENV, groups)
+        monkeypatch.setenv(child_env.TOOLS, groups)
     text = str(agent_mod.session_tool_schemas(FakeCfg()))
     every = {t["function"]["name"] for t in agent_mod.TOOL_SCHEMAS}
     return {name for name in every if f"'{name}'" in text or f"{name}(" in text}
@@ -82,8 +82,8 @@ def test_a_reviewer_reads_edits_and_tests_but_runs_no_command(monkeypatch):
 
 
 def test_a_tool_the_role_lacks_is_refused_even_when_called_by_name(monkeypatch):
-    monkeypatch.setenv(rules.ENV, "f1")
-    monkeypatch.setenv(agents.TOOLS_ENV, "read")
+    monkeypatch.setenv(child_env.CHILD, "f1")
+    monkeypatch.setenv(child_env.TOOLS, "read")
     why = rules.refused("write_file", {"path": "x", "content": "y"})
     assert why and "your role" in why
     assert rules.refused("run_shell", {"command": "echo hi"})
@@ -93,11 +93,11 @@ def test_a_tool_the_role_lacks_is_refused_even_when_called_by_name(monkeypatch):
 
 def test_a_tester_calling_run_shell_is_pointed_at_run_tests(monkeypatch):
     # A tester that called run_shell for the tests three times was stopped.
-    monkeypatch.setenv(rules.ENV, "f1")
-    monkeypatch.setenv(agents.TOOLS_ENV, "read,edit,tests")
+    monkeypatch.setenv(child_env.CHILD, "f1")
+    monkeypatch.setenv(child_env.TOOLS, "read,edit,tests")
     why = rules.refused("run_shell", {"command": "python -m unittest"})
     assert why and rules.USE_RUN_TESTS in why
-    monkeypatch.setenv(agents.TOOLS_ENV, "read")  # no tests group: no pointer to a tool it lacks
+    monkeypatch.setenv(child_env.TOOLS, "read")  # no tests group: no pointer to a tool it lacks
     assert rules.USE_RUN_TESTS not in rules.refused("run_shell", {"command": "x"})
 
 
@@ -112,9 +112,9 @@ def test_refused_tools_stay_refused_whatever_the_agent_says(monkeypatch):
     assert not names & rules.REFUSED_TOOLS
 
 
-def test_a_session_outside_a_fleet_is_not_narrowed_by_the_variable(monkeypatch):
-    monkeypatch.delenv(rules.ENV, raising=False)
-    monkeypatch.setenv(agents.TOOLS_ENV, "read")
+def test_a_session_outside_a_plan_is_not_narrowed_by_the_variable(monkeypatch):
+    monkeypatch.delenv(child_env.CHILD, raising=False)
+    monkeypatch.setenv(child_env.TOOLS, "read")
     full = str(agent_mod.session_tool_schemas(FakeCfg()))
     assert "write_file" in full and "run_shell" in full
 
@@ -131,8 +131,8 @@ def test_a_single_tool_gives_that_tool_and_nothing_else_of_its_group(monkeypatch
     names = offered(monkeypatch, "read,edit_file,run_tests")
     assert {"read_file", "edit_file", "run_tests"} <= names
     assert not {"write_file", "delete_file", "run_shell", "fetch_url"} & names
-    monkeypatch.setenv(rules.ENV, "f1")
-    monkeypatch.setenv(agents.TOOLS_ENV, "read,edit_file")
+    monkeypatch.setenv(child_env.CHILD, "f1")
+    monkeypatch.setenv(child_env.TOOLS, "read,edit_file")
     why = rules.refused("delete_file", {"path": "x"})
     assert why and "your role" in why
 

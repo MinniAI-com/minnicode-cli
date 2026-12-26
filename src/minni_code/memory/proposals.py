@@ -329,7 +329,7 @@ def _run(root: str, sessions: Reader, test_command: str, now: float) -> list:
     every = list(sessions(root))
     ids = {s.id for s in every}
     # Only the person's own clean chats confirm a project check: never a session that read
-    # outside text, a fleet's, a `-p` run's or one on a provider capture does not read.
+    # outside text, a child agent's, a `-p` run's or one on a provider capture does not read.
     history = [s for s in every if capture.skip_reason(s, now) in _CONFIRMS]
     read = {k: v for k, v in state["read"].items() if k in ids}
     due = [

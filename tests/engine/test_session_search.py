@@ -1,4 +1,4 @@
-"""sessions.search: Desktop's Ctrl+K palette finds saved sessions by title and by what was said."""
+"""sessions.search: An app's Ctrl+K palette finds saved sessions by title and by what was said."""
 
 import json
 
@@ -107,7 +107,7 @@ def test_tool_calls_results_and_the_environment_turn_are_never_searched(tmp_path
     assert ids(sessions.search("config", 5, tmp_path)) == ["20261001-100000-aaaa1111"]
 
 
-def test_a_fleet_agents_session_is_left_out_and_newest_comes_first(tmp_path):
+def test_an_agents_session_is_left_out_and_newest_comes_first(tmp_path):
     said = [{"role": "user", "content": "rename the module"}]
     write(tmp_path, "20261001-100000-aaaa1111", said)
     write(tmp_path, "20261003-100000-cccc3333", said)
@@ -115,7 +115,7 @@ def test_a_fleet_agents_session_is_left_out_and_newest_comes_first(tmp_path):
         tmp_path,
         "20261002-100000-bbbb2222",
         said,
-        root="C:/work/app/.minnicode/worktrees/fleet-abc123-t1",
+        root="C:/work/app/.minnicode/worktrees/r_0a1b2c3d",
     )
     assert ids(sessions.search("rename", 5, tmp_path)) == [
         "20261003-100000-cccc3333",

@@ -31,6 +31,7 @@ from minni_code.cli import onboarding, settings
 from minni_code.cli.settings import Chooser, Texter
 from minni_code.core import claude_host
 from minni_code.core import config as config_module
+from minni_code.llm.pro import PRICE as PRO_PRICE
 
 TITLE = "Models"
 INTRO = (
@@ -85,7 +86,7 @@ CLAUDE_CONNECTED = (
 
 PRO_ABOUT = (
     "MinniCode Pro runs Kimi K3.1 Pro, DeepSeek V4 Pro and DeepSeek V4.1 Flash with no key of your "
-    "own, for $20 a month. Your prompts go through Minni AI's LLMService to the model; Minni "
+    f"own, for {PRO_PRICE}. Your prompts go through Minni AI's LLMService to the model; Minni "
     "keeps usage counts and cost only, never your prompts."
 )
 PRO_SIGN_IN = "MinniCode Pro uses your minniai.com account. Sign in first."
@@ -162,7 +163,7 @@ def option_label(cfg, provider: str, claude: tuple[str, str]) -> str:
     if provider == "pro":
         if pro_is_on(cfg):
             return _row(name, "on", "Change")  # the model is on the Model row
-        return _row(name, "$20 a month", "Set up")
+        return _row(name, PRO_PRICE, "Set up")
     if getattr(cfg, "local_port", 0) and getattr(cfg, "local_model", ""):
         model = cfg.local_model if len(cfg.local_model) <= 17 else cfg.local_model[:16] + "~"
         return _row(name, model, "Change")

@@ -19,6 +19,7 @@ from minni_code.cli import ui, workspace_cli
 from minni_code.core import interrupt
 from minni_code.engine import agent, session_life, sessions
 from minni_code.tools import todo
+from tests import child_env
 from tests.cases import each_case
 from tests.waits import DONE_S
 
@@ -33,7 +34,7 @@ def at_home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.chdir(home)
-    monkeypatch.delenv("MINNI_FLEET_CHILD", raising=False)
+    monkeypatch.delenv(child_env.CHILD, raising=False)
     monkeypatch.delenv("MINNI_RUN_PARENT", raising=False)
     monkeypatch.setattr(workspace_cli.workspace, "exempt", lambda: True)
     monkeypatch.setattr(sessions, "list_sessions", lambda *a, **k: [])

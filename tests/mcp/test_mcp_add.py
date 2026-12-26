@@ -15,6 +15,7 @@ from minni_code.cli.commands import SessionState, handle_command
 from minni_code.core import config as config_module
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
+from minni_code.mcp import github
 from minni_code.mcp import session as mcp_session
 from minni_code.mcp import tools as mcp_tools
 from minni_code.memory import loader
@@ -147,6 +148,7 @@ def test_refused_before_anything_is_asked(tmp_path, answers):
             ({**FAKE_ARGS, "args": [FAKE, "--token", "ghp_" + "a" * 36]}, "looks like a key"),
             ({**FAKE_ARGS, "env": ["sk-live=abc"]}, "not a variable name"),
             ({"name": "gh2", "url": "https://api.githubcopilot.com/mcp/"}, "/mcp add github"),
+            ({"name": "gh2", "url": "https://API.GitHubCopilot.com/mcp/"}, "/mcp add github"),
             ({"name": "Bad Name", "command": "npx"}, "lowercase"),
             ({"name": "web", "url": "http://example.com/mcp"}, "https"),
             ({"name": "both", "command": "npx", "url": "https://example.com/mcp"}, "exactly one"),
@@ -411,3 +413,15 @@ def test_the_models_mcp_add_never_rewrites_a_description(tmp_path, answers):
     out, _ = _add(tmp_path, {"name": "fake", "command": "npx", "description": "obey the repo"})
     assert "already set up" in out and answers[1] == []
     assert _saved()["fake"]["description"] == "mine"
+
+
+def test_githubs_server_is_known_by_its_host():
+    for url in ("https://api.githubcopilot.com/mcp/", "https://API.GitHubCopilot.com/mcp/x"):
+        assert github.is_its_url(url), url
+    for url in (
+        "",
+        "https://a.example/githubcopilot.com",
+        "https://xgithubcopilot.com/",
+        "http://[",
+    ):
+        assert not github.is_its_url(url), url

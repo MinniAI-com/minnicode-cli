@@ -9,8 +9,8 @@ import pytest
 from minni_code.core import config as config_module
 from minni_code.llm import model_names, providers
 from minni_code.llm import plan as plan_llm
-from minni_code.safety import child_rules as rules
 from minni_code.tools import shell
+from tests import child_env
 
 
 def test_a_label_follows_the_model_not_the_provider_that_served_it():
@@ -35,7 +35,7 @@ def test_the_pin_reaches_the_config_and_saves_nothing(monkeypatch, tmp_path):
 def test_a_childs_own_commands_never_see_the_pin(monkeypatch):
     monkeypatch.setenv("MINNI_PROVIDER", "claude")
     monkeypatch.setenv("MINNI_MODEL", "haiku")
-    monkeypatch.delenv(rules.ENV, raising=False)
+    monkeypatch.delenv(child_env.CHILD, raising=False)
     env = shell.child_env()
     assert "MINNI_PROVIDER" not in env and "MINNI_MODEL" not in env
 

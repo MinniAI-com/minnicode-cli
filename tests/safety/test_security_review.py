@@ -18,6 +18,7 @@ from minni_code.mcp import oauth
 from minni_code.memory import engine_layout
 from minni_code.safety import child_rules as rules
 from minni_code.tools import fs, shell
+from tests import child_env
 from tests.cases import each_case
 
 windows = pytest.mark.skipif(os.name != "nt", reason="Windows permissions")
@@ -75,7 +76,7 @@ def test_a_home_another_account_planted_is_never_read(tmp_path, monkeypatch):
 def test_the_terminal_stops_at_a_foreign_workspace(tmp_path, monkeypatch):
     target = tmp_path / "Theirs"
     target.mkdir()
-    for name in ("MINNI_CODE_HOME", "MINNICODE_ANY_ROOT", "MINNI_FLEET_CHILD", "MINNI_RUN_PARENT"):
+    for name in ("MINNI_CODE_HOME", "MINNICODE_ANY_ROOT", child_env.CHILD, "MINNI_RUN_PARENT"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv(workspace.ENV, str(target))
     foreign(monkeypatch, target)
@@ -138,7 +139,7 @@ def test_a_copied_home_is_private_before_any_key_lands(ws, tmp_path, monkeypatch
     assert (target / "config.json").is_file()
 
 
-# --- what a fleet child may run unasked
+# --- what a child agent may run unasked
 
 
 # A child's command the plan's approval never covers, and the work it does.
@@ -339,7 +340,7 @@ class Quiet:
 
 
 def test_the_user_s_own_words_still_load_memory(monkeypatch, tmp_path):
-    monkeypatch.delenv(rules.ENV, raising=False)
+    monkeypatch.delenv(child_env.CHILD, raising=False)
     asked = []
     monkeypatch.setattr(
         agent_mod.memory_loader, "for_message", lambda text, *a: asked.append(text) or ("", [])

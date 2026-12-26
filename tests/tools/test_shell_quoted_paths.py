@@ -128,38 +128,38 @@ def test_the_secret_is_never_printed(root):
 def test_a_long_command_is_judged_quickly(root):
     import time
 
-    started = time.monotonic()
+    started = time.process_time()  # its own work, not what else the computer does
     for text in ("'" * 4000, '"a ' * 2000, "\\" * 4000, "(" * 4000, "a/" * 3000, "*/" * 2000):
         reason(root, "echo " + text)
-    assert time.monotonic() - started < 10
+    assert time.process_time() - started < 10
 
 
-def _case_test_the_desktop_stays_writable(root, command):
-    """The terminal can write to the person's Desktop folder."""
+def _case_test_the_documents_folder_stays_writable(root, command):
+    """The terminal can write to the person's an app folder."""
     assert reason(root, command) is None, command
 
 
 @posix
-def test_the_desktop_stays_writable(root):
+def test_the_documents_folder_stays_writable(root):
     each_case(
-        _case_test_the_desktop_stays_writable,
+        _case_test_the_documents_folder_stays_writable,
         "command",
         [
-            "echo hi > ~/Desktop/a.txt",
-            'echo hi > "$HOME/Desktop/My Notes/a b.txt"',
-            "mkdir -p ~/Desktop/My\\ App && touch ~/Desktop/My\\ App/x",
-            "cat > ~/Desktop/a.txt <<'EOF'\nhi there\nEOF",
-            "mv ~/Desktop/*.txt ~/Desktop/old/",
-            "cd ~/Desktop && ls 'My Notes'",
+            "echo hi > ~/Documents/a.txt",
+            'echo hi > "$HOME/Documents/My Notes/a b.txt"',
+            "mkdir -p ~/Documents/My\\ App && touch ~/Documents/My\\ App/x",
+            "cat > ~/Documents/a.txt <<'EOF'\nhi there\nEOF",
+            "mv ~/Documents/*.txt ~/Documents/old/",
+            "cd ~/Documents && ls 'My Notes'",
         ],
         root=root,
     )
 
 
-def test_the_file_tool_writes_to_the_desktop(root):
+def test_the_file_tool_writes_to_the_documents_folder(root):
     from minni_code.tools import fs
 
-    path = os.path.join(os.path.expanduser("~"), "Desktop", "My Notes", "a b.txt")
+    path = os.path.join(os.path.expanduser("~"), "Documents", "My Notes", "a b.txt")
     fs.write_file(root, path, "hello")
     with open(path, encoding="utf-8") as f:
         assert f.read() == "hello"

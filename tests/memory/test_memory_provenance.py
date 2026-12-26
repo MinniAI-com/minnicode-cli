@@ -19,6 +19,7 @@ from minni_code.memory import memory_sources, memorydir
 from minni_code.safety import AutoApprove
 from minni_code.tools import memory_tools
 from minni_code.tools.fs import ToolError
+from tests import child_env
 from tests.cases import each_case
 from tests.memory.old_notes import saved_before_0_26
 
@@ -58,15 +59,15 @@ def _session_ids(monkeypatch):
 
 
 def test_trimmed_writes_when_who_session_and_the_outside_mark(tmp_path):
-    meta = _save(tmp_path, outside=True, fleet=True)
+    meta = _save(tmp_path, outside=True, agent=True)
     assert set(_fields(meta)) == {"saved", "by", "session", "outside", "said"}
     assert meta["by"] == "model" and meta["session"] == SESSION and meta["outside"] == "yes"
     assert memorydir._parse_stamp(meta["saved"]) is not None
 
 
-def test_full_adds_the_model_the_first_save_and_fleet(tmp_path):
-    first = _save(tmp_path, level="full", fleet=True)
-    assert first["model"] == "nvidia:m" and first["fleet"] == "yes"
+def test_full_adds_the_model_the_first_save_and_agent(tmp_path):
+    first = _save(tmp_path, level="full", agent=True)
+    assert first["model"] == "nvidia:m" and first["agent"] == "yes"
     assert "first_saved" not in first  # a new memory has no earlier save
     again = _save(tmp_path, level="full")
     assert again["first_saved"] == first["saved"]
@@ -251,12 +252,12 @@ def test_the_full_level_records_the_model_that_answered(tmp_path):
     assert meta["model"] == "nvidia:m-1"
 
 
-def test_a_fleet_child_handed_data_saves_marked(monkeypatch, tmp_path):
-    monkeypatch.setenv("MINNI_FLEET_CHILD", "1")
-    monkeypatch.setenv("MINNI_FLEET_OUTSIDE", "1")
+def test_a_child_agent_handed_data_saves_marked(monkeypatch, tmp_path):
+    monkeypatch.setenv(child_env.CHILD, "1")
+    monkeypatch.setenv(child_env.OUTSIDE, "1")
     cfg = Config(provider="nvidia", model="m-1", root=str(tmp_path))
     origin = agent_mod._memory_origin(cfg, AutoApprove(), None)
-    assert origin.outside and origin.fleet and origin.by == "model"
+    assert origin.outside and origin.agent and origin.by == "model"
 
 
 def test_every_save_in_minni_code_says_where_it_came_from():
@@ -329,13 +330,13 @@ def test_closing_the_question_saves_trimmed(can_ask):
     assert memory_sources.is_set() and memory_sources.level() == "trimmed"
 
 
-def test_never_asked_in_a_rig_a_fleet_child_or_a_run_child(monkeypatch, can_ask):
+def test_never_asked_in_a_rig_a_child_agent_or_a_run_child(monkeypatch, can_ask):
     monkeypatch.setenv("MINNICODE_NO_NOTICES", "1")
     assert not memory_sources.due()
     monkeypatch.delenv("MINNICODE_NO_NOTICES")
-    monkeypatch.setenv("MINNI_FLEET_CHILD", "1")
+    monkeypatch.setenv(child_env.CHILD, "1")
     assert not memory_sources.due()
-    monkeypatch.delenv("MINNI_FLEET_CHILD")
+    monkeypatch.delenv(child_env.CHILD)
     monkeypatch.setenv("MINNI_RUN_PARENT", "r1")
     assert not memory_sources.due()
 

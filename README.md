@@ -90,7 +90,7 @@ You can also keep one folder that holds every project: see [The workspace](docs/
 
 The terminal works without an account on your own model key. The first time you start `minnicode`
 it shows the sign-in: press `k` for **Continue without an account (use your own key)**, and it
-does not ask again. MinniCode Pro and MinniCode Desktop need a minniai.com account, and
+does not ask again. MinniCode Pro needs a minniai.com account, and
 `minnicode login` signs in at any time. Your keys and your memory stay on your computer either
 way. A run with `-p` on your own key needs no account.
 
@@ -148,8 +148,8 @@ mode off, writing files, editing files, running shell commands, git commits, bra
 git push show a preview (diff / literal command / branch name / commit list) and ask.
 
 **Auto mode** (`/auto`, `--auto`, or `/settings` > Project) goes further: everything runs without
-asking except pull requests, merges and a few risky steps. The refused folders and secret files are
-still out of reach, and the status line shows "auto mode on" while it is on.
+asking except pull requests, merges and a few risky steps. MinniCode still refuses the same folders and
+secret files, and the status line shows "auto mode on" while it is on.
 
 The whole safety model, with what it does not cover: [Safety](docs/GUIDE.md#safety). To report a
 security problem, see [SECURITY.md](SECURITY.md).
@@ -181,8 +181,9 @@ security problem, see [SECURITY.md](SECURITY.md).
 ### Is MinniCode open source?
 
 Yes. The MinniCode terminal agent is open source under the MIT License, and
-[the code is on GitHub](https://github.com/MinniAI-com/minnicode-cli). MinniCode Desktop, which is
-in development, and MinniCode Pro, our paid plan, are not part of it. To see what other agents'
+[the code is on GitHub](https://github.com/MinniAI-com/minnicode-cli).
+[MinniCode Desktop](https://minniai.com/minnicode), a separate app that is in development, is not.
+MinniCode Pro, our paid plan, is not part of it either. To see what other agents'
 licenses allow, read
 [open source coding agents compared](https://minniai.com/learn/open-source-coding-agents).
 
@@ -201,7 +202,7 @@ works offline once the model is on your computer. The steps are in
 
 Claude Code is Anthropic's agent and is not open source. MinniCode is, and it runs on the model you
 pick. OpenCode is also open source under the MIT License and runs the model you pick. It has
-desktop and phone apps today, and it can start with no key. MinniCode works in the terminal, sends
+an app with windows and a phone app today, and it can start with no key. MinniCode works in the terminal, sends
 a small memory each turn and stops before pull requests and merges. Side by side:
 [MinniCode vs OpenCode](https://minniai.com/learn/minnicode-vs-opencode).
 

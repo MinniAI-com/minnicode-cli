@@ -1,5 +1,5 @@
 """Nothing credential-shaped leaves in a text MinniCode shows, records or sends: the one redaction
-the reports, the helper, the terminal's Chrome, the project memory audit and a fleet's record all
+the reports, the helper, the terminal's Chrome, the project memory audit and an app's records all
 use. `redact` takes a key out of a text; `clean` makes one capped line of it."""
 
 from __future__ import annotations

@@ -340,7 +340,7 @@ def _repo_files(root: str) -> list[str]:
 
 
 def _engine_stub(root: str) -> bool:
-    """A workspace project's AGENTS.md that MinniCode Desktop wrote (memory/engine_layout.py),
+    """A workspace project's AGENTS.md that an app wrote (memory/engine_layout.py),
     with something in it. Any other AGENTS.md is the project's own and only ever read."""
     from minni_code import workspace
     from minni_code.memory import engine_layout
@@ -384,7 +384,7 @@ def copy_home(root: str, notes: str, memory_file: str = "MINNI.md") -> str:
     """Once per project, after a yes (commands.offer_copy_home): the repo's
     own MinniCode notes, copied byte for byte into the notes
     folder in MinniCode's home, once. A MINNI.md and its
-    split, or Desktop's AGENTS.md stub and its split (its manifest names MINNI.md as the source
+    split, or an app's AGENTS.md stub and its split (its manifest names MINNI.md as the source
     from then on). Nothing in the repo changes. The mark file makes it once: a home copy the
     user deletes is not brought back. Returns what happened, or "" when nothing did."""
     from minni_code.memory.compile import _read_bytes, _write, _write_bytes, parse_json

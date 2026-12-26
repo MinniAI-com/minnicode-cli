@@ -41,7 +41,9 @@ def test_each_step_gets_the_flag_that_covers_it(tmp_path):
     assert safety.one_shot_flag("run_shell", {"command": "ls"}, root) == "--allow-shell"
     assert safety.one_shot_flag("run_shell", {"command": "winget install x"}, root) == "--auto"
     assert safety.one_shot_flag("delete_file", {"path": "a"}, root) == "--auto"
-    assert safety.one_shot_flag("save_memory", {"scope": "user"}, root) == "--auto"
+    assert (
+        safety.one_shot_flag("save_memory", {"scope": "user"}, root) == ""
+    )  # it asks only after an outside read, then in every mode
     assert safety.one_shot_flag("pr_create", {}, root) == ""
 
 

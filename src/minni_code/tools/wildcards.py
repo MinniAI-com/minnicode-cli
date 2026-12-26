@@ -77,7 +77,7 @@ _CMD_WORD = re.compile(r"""(?:"[^"]*"?|[^\s"])+""")
 class _Command:
     raw: str
     depth: int  # inside how many ( ) and { }
-    statement: int  # one pipeline with everything nested in it
+    statement: int  # one line of pipes with everything nested in it
     name: str = ""
     rest: str = ""
     var: str = ""  # `$x = ...`

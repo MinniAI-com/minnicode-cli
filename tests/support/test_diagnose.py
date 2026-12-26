@@ -1,5 +1,5 @@
 """`minnicode diagnose`: the runbook's fixes for what went wrong on this computer, and the
-index it matches against (rendered from docs/SUPPORT.md and Desktop's runbook). Nothing
+index it matches against (rendered from docs/SUPPORT.md and an app's runbook). Nothing
 here touches the network."""
 
 import importlib.util
@@ -63,7 +63,7 @@ def _build(
 
 def test_the_shipped_index_is_a_fresh_render_of_the_runbook():
     rendered = render.render()
-    assert "support_index.py" in rendered  # Desktop's too, where its package is
+    assert "support_index.py" in rendered  # An app's too, where its package is
     for name, text in rendered.items():
         shipped = render.target_of(name).read_text(encoding="utf-8")
         assert shipped == text, "run: python scripts/render/render_support.py"

@@ -9,7 +9,7 @@ of the old folder's settings carries over.
 The model's `change_folder` moves at once only when the person's latest message names the
 folder; any other move asks for a typed yes that no approval mode answers (safety), so text
 read from a file, a page or a tool's output cannot move the session somewhere looser. The
-terminal only: Desktop's sessions are its workspace's projects, and a fleet child's folder is
+terminal only: an app's sessions are its workspace's projects, and a child agent's folder is
 its worktree."""
 
 import os

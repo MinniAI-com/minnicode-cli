@@ -143,7 +143,7 @@ class Found:
 
 def skip_reason(s: Session, now: Optional[float] = None) -> str:
     """Why this session is not captured, or "" when it may be.
-    Only a chat: a `-p` run, a fleet's, a pipeline's, a task list's or a /spawn child's session
+    Only a chat: a `-p` run, a child agent's or a /spawn child's session
     is not the person's work in the project, and one saved before the kind was recorded is
     unknown, which never counts."""
     now = time.time() if now is None else now
@@ -460,7 +460,7 @@ def place_refused(path: str, root: str) -> str:
         return "path form"
     if fs.unsafe_name_form(path) or fs.is_secret_path(path) or fs.is_memory_dir_path(path):
         return "refused path"
-    if fs.is_reserved_file(path) or fs.is_fleet_state_path(path):
+    if fs.is_reserved_file(path) or fs.is_record_path(path):
         return "refused path"
     if any(part.lower() == ".git" for part in path.split("/")):
         return "refused path"

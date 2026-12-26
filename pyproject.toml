@@ -1,6 +1,6 @@
 [project]
 name = "minnicode"
-version = "0.26.0"
+version = "0.27.0"
 description = "MinniCode: our own low-cost, open-model coding agent"
 requires-python = ">=3.10"
 license = "MIT"
@@ -40,9 +40,7 @@ minni = "minni_code.__main__:main"
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
-# The wheel is the open terminal alone: MinniCode Desktop's package and Minni's own development
-# one stay out of it (tests/integration/wheel_build.mjs). `pip install -e .` puts src/ itself on
-# the path, so a checkout still runs both.
+# The wheel is the open terminal alone (tests/integration/wheel_build.mjs).
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["minni_code", "minni_code.*"]

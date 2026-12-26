@@ -1,14 +1,12 @@
 """`minnicode diagnose`: what went wrong on this computer, with the support runbook's fix.
 
 It reads only MinniCode's own home: the event log (eventlog.py), the crash reports, the
-settings and, when MinniCode Desktop is used, its logs (desktop/logs). It matches the newest
-errors against the runbook's known messages (support_index.py, rendered from docs/SUPPORT.md by
-scripts/render/render_support.py, and what the app this engine runs in knows besides,
-extensions.support_entries) and runs a few
-setup checks, all local: no request leaves this computer, except a connection to the local
-model server's port on 127.0.0.1. Like `minnicode report`, it works without a key or a
-session. Not "doctor": that is
-`/memory doctor`, the project memory audit.
+settings and, for an exe with an app beside it, that app's logs (extensions.AppBeside). It
+matches the newest errors against the runbook's known messages (support_index.py, rendered from
+docs/SUPPORT.md by scripts/render/render_support.py, and what the app knows besides,
+support_entries) and runs a few setup checks, all local: no request leaves this computer, except
+a connection to the local model server's port on 127.0.0.1. Like `minnicode report`, it works
+without a key or a session. Not "doctor": that is `/memory doctor`, the project memory audit.
 """
 
 from __future__ import annotations
@@ -80,12 +78,11 @@ def problem_message(event: dict) -> Optional[str]:
 
 
 @functools.lru_cache(maxsize=2)
-def _compiled(extension) -> list:
-    """The runbook as (entry, its patterns). The first match wins, so the extension's entries are
-    read with the terminal's as one runbook, in section order."""
-    found = sorted(
-        (*ENTRIES, *extension.support_entries()), key=lambda e: int(e["section"].split(".")[0])
-    )
+def _compiled(extension, app) -> list:
+    """The runbook as (entry, its patterns). The first match wins, so the app's entries are read
+    with the terminal's as one runbook, in section order."""
+    more = extension.support_entries() or app.support_entries()
+    found = sorted((*ENTRIES, *more), key=lambda e: int(e["section"].split(".")[0]))
     return [
         (entry, [re.compile(p, re.IGNORECASE | re.DOTALL) for p in entry["patterns"]])
         for entry in found
@@ -94,11 +91,11 @@ def _compiled(extension) -> list:
 
 def entries() -> list:
     """Every entry this engine knows, in the order they are tried."""
-    return [entry for entry, _ in _compiled(extensions.current())]
+    return [entry for entry, _ in _compiled(extensions.current(), extensions.app_beside())]
 
 
 def match(message: str) -> Optional[dict]:
-    for entry, patterns in _compiled(extensions.current()):
+    for entry, patterns in _compiled(extensions.current(), extensions.app_beside()):
         if any(p.search(message) for p in patterns):
             return entry
     return None
@@ -106,37 +103,6 @@ def match(message: str) -> Optional[dict]:
 
 def _since(days: int, now: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - days * 86400))
-
-
-# One line of MinniCode Desktop's logs: "<time> <LEVEL> <text>". The
-# main log says ERROR; an agent's stderr, kept per session, says ERR.
-_DESKTOP_LINE = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z) (ERROR|ERR) (.+)$")
-DESKTOP_LOG_LINES = 400
-
-
-def desktop_events(home: Path, days: int = DEFAULT_DAYS, now: Optional[float] = None) -> list:
-    """The error lines of the app's logs as events, so the runbook can match them like any other
-    error. Only the newest DESKTOP_LOG_LINES lines of each file are read."""
-    now = time.time() if now is None else now
-    cutoff = now - days * 86400
-    out = []
-    folder = Path(home) / "desktop" / "logs"
-    try:
-        files = [p for p in folder.glob("*.log") if p.stat().st_mtime >= cutoff]
-    except OSError:
-        return out
-    for path in files:
-        try:
-            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            continue
-        for line in lines[-DESKTOP_LOG_LINES:]:
-            found = _DESKTOP_LINE.match(line)
-            if found:
-                out.append(
-                    {"at": found.group(1)[:19] + "Z", "kind": "error", "message": found.group(3)}
-                )
-    return out
 
 
 def known_problems(events: list, days: int, now: float) -> tuple:
@@ -351,7 +317,7 @@ def build(
     now = time.time() if now is None else now
     env = dict(os.environ) if env is None else env
     events = eventlog.recent(10_000) if events is None else events
-    events = [*events, *desktop_events(home, days, now)]
+    events = [*events, *extensions.app_beside().events(home, days, now)]
     matched, unknown = known_problems(events, days, now)
     setup = setup_findings(home, env, which, port_open)
     crashes = _crash_reports(home, days, now)
@@ -435,7 +401,7 @@ def _times(count: int) -> str:
 def summary_for_report(home: Path, days: int = DEFAULT_DAYS) -> list:
     """The runbook matches, for the top of `minnicode report`: one line each, nothing local."""
     now = time.time()
-    events = [*eventlog.recent(10_000), *desktop_events(home, days, now)]
+    events = [*eventlog.recent(10_000), *extensions.app_beside().events(home, days, now)]
     matched, _ = known_problems(events, days, now)
     if not matched:
         return [f"no known problems in the last {days} days"]

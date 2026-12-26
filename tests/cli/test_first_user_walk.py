@@ -1,8 +1,9 @@
-"""Dead ends found by a first-time-user walk (CLI and Desktop, Claude Haiku through the user's
+"""Dead ends found by a first-time-user walk (CLI and an app, Claude Haiku through the user's
 own Claude login, sealed MINNI_CODE_HOME). One test per fix."""
 
 # The walk's tests are split by what each one protects; the rest:
 #  tests/memory/test_first_user_walk.py, tests/tools/test_first_user_walk.py
+from tests import child_env
 
 
 def _state(tmp_path):
@@ -67,7 +68,7 @@ def test_new_for_a_project_that_exists_says_how_to_open_it(tmp_path, monkeypatch
     monkeypatch.setenv(workspace.ENV, str(top))
     for name in (
         workspace.ANY_ROOT_ENV,
-        "MINNI_FLEET_CHILD",
+        child_env.CHILD,
         "MINNI_RUN_PARENT",
         "MINNI_CODE_HOME",
     ):

@@ -57,7 +57,7 @@ from minni_code.memory import ENV_ACK, ensure_environment, load_system_prompt, n
 from minni_code.memory import delivery as memory_delivery
 from minni_code.memory import loader as memory_loader
 from minni_code.safety import AutoApprove, SessionQuit, confirm_action, typed_here
-from minni_code.tools import ToolError, shell, testing, todo
+from minni_code.tools import ToolError, old_git, shell, testing, todo
 from minni_code.tools import ran as ran_record
 from minni_code.tools.fs import refused_root_message, root_is_allowed
 from minni_code.workspace import folder_move
@@ -388,12 +388,17 @@ def _apply_reflection(state: SessionState) -> None:
     confirmed rather than written silently. It lands in the one file
     that holds Notes: the notes module of a split project, else the memory file."""
     from minni_code.cli.commands import _append_to_memory
+    from minni_code.memory import memorydir
 
     reply = (_last_assistant_text(state.messages) or "").strip()
     if not reply.upper().startswith("NOTE:"):
         return
     note = reply[5:].strip().splitlines()[0].strip()
     if not note:
+        return
+    secret = memorydir.credential_reason(note)  # as /remember and a saved memory
+    if secret:
+        ui.print_error(state.console, f"not remembered: {secret}")
         return
     if not confirm_action(
         state.console,
@@ -580,7 +585,7 @@ def mode_cycle(state: SessionState) -> None:
 
 
 def mode_name(auto) -> str:
-    """The approval mode as the Desktop protocol names it: normal, edits or auto."""
+    """The approval mode as the app protocol names it: normal, edits or auto."""
     if auto.auto_mode or auto.full_auto:
         return "auto"
     return "edits" if auto.files else "normal"
@@ -659,9 +664,9 @@ def start_session(
     )
     cfg.auto_mode = auto.auto_mode
     auto.one_shot = one_shot
-    from minni_code.safety import child_rules as fleet_rules
+    from minni_code.safety import child_rules
 
-    if fleet_rules.received_data():
+    if child_rules.received_data():
         # Another agent's data is in its first message: its saves go to the developer.
         auto.read_outside = True
         auto.session_read = True
@@ -680,13 +685,13 @@ def start_session(
     from minni_code.custom import changes as custom_changes
 
     custom_changes.reset()  # undo reaches this session's changes only
-    from minni_code.safety import child_rules as fleet_rules
+    from minni_code.safety import child_rules
 
-    if getattr(cfg, "agent", "") and roles.current(cfg) is None and not fleet_rules.is_child():
+    if getattr(cfg, "agent", "") and roles.current(cfg) is None and not child_rules.is_child():
         ui.print_error(console, f"No agent named {cfg.agent}; working without a role (/agent).")
         cfg.agent = ""
 
-    if not fleet_rules.is_child():
+    if not child_rules.is_child():
         for ran in custom_hooks.run_event(cfg.root, "session_start"):
             console.print(f"[dim]{escape(custom_hooks.line(ran))}[/dim]")
     put_away = _memory_upkeep(cfg, resume, one_shot)  # before the prompt is built, never after
@@ -796,12 +801,12 @@ def start_session(
 
 
 def _own_new_session(cfg: Config, resume: Optional[dict], one_shot: bool) -> bool:
-    """A new session of the person's own: not a resume, a `-p` run, a fleet or run child or
+    """A new session of the person's own: not a resume, a `-p` run, a child agent or a run or
     the control case, in a folder MinniCode may work in."""
     from minni_code.memory import control
-    from minni_code.safety import child_rules as fleet_rules
+    from minni_code.safety import child_rules
 
-    if resume or one_shot or fleet_rules.is_child() or os.environ.get("MINNI_RUN_PARENT"):
+    if resume or one_shot or child_rules.is_child() or os.environ.get("MINNI_RUN_PARENT"):
         return False
     return not control.pre_interface() and root_is_allowed(cfg.root)
 
@@ -816,7 +821,7 @@ def _memory_left_out(cfg: Config, resume: Optional[dict], one_shot: bool) -> lis
 
 def _memory_upkeep(cfg: Config, resume: Optional[dict], one_shot: bool) -> list[str]:
     """Memory upkeep (memory/upkeep.py) for a new session of a person's own: counts it and puts
-    away what is due. Never on a resume, in a `-p` run, in a fleet or run child or in the
+    away what is due. Never on a resume, in a `-p` run, in a child agent or a run or in the
     control case. Runs before the system prompt is built, so the prompt the session keeps is
     the one after it. The names put away."""
     from minni_code.memory import upkeep
@@ -909,7 +914,7 @@ def take_attachments(state: SessionState, text: str) -> str:
 
 # Typed alone in the terminal, these leave like /exit, as in Claude Code (otherwise "exit"
 # goes to the model, which may explain the project's own exit instead).
-# Desktop sends them to the model as words.
+# An app sends them to the model as words.
 BARE_EXIT = ("exit", "quit")
 
 
@@ -1039,10 +1044,10 @@ def handle_input(state: SessionState, user_input: str) -> str:
             return "handled"
         if handled:
             return "handled"
-        from minni_code.safety import child_rules as fleet_rules
+        from minni_code.safety import child_rules
         from minni_code.tools import help_tools
 
-        if help_tools.is_feedback(user_input) and not fleet_rules.is_child():
+        if help_tools.is_feedback(user_input) and not child_rules.is_child():
             # Kept on this computer under "Read my errors"; the model still reads the message.
             help_tools.take_feedback(console, cfg, auto, user_input)
 
@@ -1255,6 +1260,9 @@ def run_session(
         commands_mod.offer_memory_capture(console, reader)  # once, called a trial
         if not (resume or {}).get("moved"):  # a folder change goes on with the same session
             commands_mod.offer_star(state, reader, "start")
+        old = old_git.start_line()  # once for each version
+        if old:
+            ui.print_hint(console, old)
     # One line, never a question, when a plugin from Claude Code is new (custom/plugins).
     commands_mod.offer_plugins(state)
 

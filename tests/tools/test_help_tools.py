@@ -1,12 +1,11 @@
 """minnicode_help and minnicode_state (src/minni_code/tools/help_tools.py), and the "Read my errors"
-permission: read only,
-no approval, the terminal refuses "fleet", "setup" never shows a key, what is read from records
-is redacted and fenced, the permission is asked once a session and kept in Settings."""
+permission: read only, no approval, the terminal refuses a state it does not have, "setup" never
+shows a key, what is read from records is redacted and fenced, the permission is asked once a
+session and kept in Settings."""
 
 import io
 import json
 import os
-import time
 
 import pytest
 from rich.console import Console
@@ -226,21 +225,21 @@ def test_problems_matches_the_runbook_and_redacts(tmp_path):
 def test_a_setup_failures_output_never_reaches_the_model(tmp_path):
     help_tools.set_errors_allowed(True)
     eventlog.record(
-        "error", "The fleet did not start: setup failed. Its output ends:\nSETUP-OUTPUT-HERE"
+        "error", "The plan did not start: setup failed. Its output ends:\nSETUP-OUTPUT-HERE"
     )
     text = help_tools.problems_text()
     assert "SETUP-OUTPUT-HERE" not in text and "setup's output left out" in text
 
 
-# --- minnicode_state: fleet -------------------------------------------------------------
+# --- minnicode_state: what an app adds --------------------------------------------------
 
 
-NO_FLEET = "Tool error: what must be one of setup, problems, reports."
+UNKNOWN = "Tool error: what must be one of setup, problems, reports."
 
 
-def test_the_terminal_has_no_fleet_to_show(tmp_path, asked):
-    text = _state(_console(), _cfg(tmp_path), AutoApprove(), "fleet")
-    assert text == NO_FLEET
+def test_the_terminal_has_no_other_state_to_show(tmp_path, asked):
+    text = _state(_console(), _cfg(tmp_path), AutoApprove(), "plans")
+    assert text == UNKNOWN
     assert asked["n"] == 0
 
 
@@ -249,7 +248,7 @@ def profile(tmp_path, monkeypatch):
     """A profile folder that names its user, holding MinniCode's home."""
     folder = tmp_path / "Users" / "alice-private"
     home = folder / ".minni_code"
-    (home / "desktop" / "logs").mkdir(parents=True)
+    home.mkdir(parents=True)
     monkeypatch.setenv("USERPROFILE", str(folder))
     monkeypatch.setenv("HOME", str(folder))
     monkeypatch.setenv("MINNI_CODE_HOME", str(home))
@@ -259,18 +258,14 @@ def profile(tmp_path, monkeypatch):
 def test_the_users_name_never_reaches_problems(profile):
     home = profile / ".minni_code"
     (home / "config.json").write_text("{not json", encoding="utf-8")
-    now = time.time()
-    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
-    (home / "desktop" / "logs" / "main.log").write_text(
-        f"{stamp} ERROR could not open {profile}{os.sep}proj{os.sep}a.txt\n", encoding="utf-8"
-    )
-    text = help_tools.fenced(help_tools.problems_text(now))
+    eventlog.record("error", f"could not open {profile}{os.sep}proj{os.sep}a.txt")
+    text = help_tools.fenced(help_tools.problems_text())
     assert "Your settings file cannot be read" in text and "could not open" in text
     assert f"~{os.sep}.minni_code{os.sep}config.json is not valid JSON" in text
     assert "alice-private" not in text
 
 
-def test_a_long_fleet_record_is_capped_on_a_line(tmp_path):
+def test_a_long_record_is_capped_on_a_line(tmp_path):
     body = "\n".join(f"line {n} " + "x" * 80 for n in range(200))
     text = help_tools.fenced(body)
     assert len(text) <= help_tools.CAP_CHARS and "cut here" in text
@@ -286,25 +281,25 @@ def _run_state(tmp_path, auto, what):
     )
 
 
-def test_problems_and_fleet_count_as_reading_outside(tmp_path, asked):
+def test_problems_and_what_an_app_adds_count_as_reading_outside(tmp_path, asked):
     assert safety.reads_outside("minnicode_state", {"what": "problems"})
-    assert safety.reads_outside("minnicode_state", {"what": "fleet"})
+    assert safety.reads_outside("minnicode_state", {"what": "plans"})
     assert not safety.reads_outside("minnicode_help", {"query": "x"})
     help_tools.set_errors_allowed(True)
     auto = AutoApprove()
     _run_state(tmp_path, auto, "problems")
     assert auto.read_outside is True
-    call = {"function": {"name": "minnicode_state", "arguments": '{"what": "fleet"}'}}
+    call = {"function": {"name": "minnicode_state", "arguments": '{"what": "plans"}'}}
     assert session_life.read_outside([{"role": "assistant", "tool_calls": [call]}])
     setup = {"function": {"name": "minnicode_state", "arguments": '{"what": "setup"}'}}
     assert not session_life.read_outside([{"role": "assistant", "tool_calls": [setup]}])
 
 
 def test_a_refused_read_does_not_count_as_reading_outside(tmp_path, asked):
-    # Not now, and "fleet" in the terminal: nothing was read, so saves stay silent.
+    # Not now, and a state the terminal does not have: nothing was read, so saves stay silent.
     auto = AutoApprove()
     assert _run_state(tmp_path, auto, "problems") == help_tools.NOT_ALLOWED
-    assert _run_state(tmp_path, auto, "fleet") == NO_FLEET
+    assert _run_state(tmp_path, auto, "plans") == UNKNOWN
     assert auto.read_outside is False and safety.silent_save(auto, {"scope": "user"})
 
 
@@ -321,10 +316,10 @@ def _resumed(what, result):
 
 def test_a_resumed_session_counts_only_a_real_read(tmp_path, asked):
     assert not _resumed("problems", help_tools.NOT_ALLOWED)
-    assert not _resumed("fleet", NO_FLEET)
+    assert not _resumed("plans", UNKNOWN)
     help_tools.set_errors_allowed(True)
     assert _resumed("problems", _run_state(tmp_path, AutoApprove(), "problems"))
-    assert _resumed("fleet", None)  # a call whose result is missing counts, to be safe
+    assert _resumed("plans", None)  # a call whose result is missing counts, to be safe
     fetch = {"id": "w", "function": {"name": "fetch_url", "arguments": "{}"}}
     refused = {"role": "tool", "tool_call_id": "w", "content": "Tool error: blocked"}
     assert session_life.read_outside([{"role": "assistant", "tool_calls": [fetch]}, refused])
@@ -339,7 +334,7 @@ def test_the_state_tool_runs_through_the_loop_without_an_approval(tmp_path):
     assert "MinniCode state(setup)" in _said(console)
 
 
-def test_fleet_children_and_helpers_do_not_get_the_help_tools():
+def test_child_agents_and_helpers_do_not_get_the_help_tools():
     from minni_code.engine import subagent
 
     names = {"minnicode_help", "minnicode_state"}
@@ -371,7 +366,7 @@ def test_the_system_prompt_is_the_same_with_or_without_the_help(tmp_path, monkey
     # Using the tools, and saving the permission, changes nothing the prompt is built from.
     help_tools.set_errors_allowed(True)
     for name, args in (
-        ("minnicode_help", {"query": "fleet"}),
+        ("minnicode_help", {"query": "settings"}),
         ("minnicode_state", {"what": "setup"}),
         ("minnicode_state", {"what": "problems"}),
     ):
@@ -448,7 +443,7 @@ def _sent_copy(report_id: str, **report) -> None:
         "version": "0.18.2",
         "os": "windows",
         "os_release": "11",
-        "front_end": "desktop",
+        "front_end": "terminal",
         "errors": [{"kind": "error", "count": 3}],
         "crash_types": ["ReadTimeout"],
         "runbook": [{"id": "provider-timeout", "count": 2}],
@@ -486,7 +481,7 @@ def test_reports_reads_the_sent_copies_never_feedback_or_account(tmp_path, asked
     help_tools.set_errors_allowed(True)
     out = _state(console, _cfg(tmp_path), auto, "reports")
     assert out.startswith(help_tools.FENCE_START) and out.endswith(help_tools.FENCE_END)
-    for shown in (rid, "0.18.2", "desktop", "error 3", "ReadTimeout", "provider-timeout"):
+    for shown in (rid, "0.18.2", "terminal", "error 3", "ReadTimeout", "provider-timeout"):
         assert shown in out, shown
     assert "NVIDIA did not answer" in out and "AI reading allowed: yes" in out
     assert "feedback, which is not shown here" in out

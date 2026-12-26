@@ -1,9 +1,9 @@
-"""/run: the terminal's Run button, the counterpart of Desktop's Run button on a one-line
+"""/run: the terminal's Run button, the counterpart of an app's Run button on a one-line
 command block.
 
 A reply that holds a one-line command gets a line under it naming /run; the command runs only
 when the person types /run, the way `!` runs what they type, with the same refusals. Which
-block counts is engine/run_blocks.py; the same rules as Desktop's button.
+block counts is engine/run_blocks.py; the same rules as an app's button.
 """
 
 import io

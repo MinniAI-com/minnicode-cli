@@ -1,4 +1,4 @@
-"""Dead ends found by a first-time-user walk (CLI and Desktop, Claude Haiku through the user's
+"""Dead ends found by a first-time-user walk (CLI and an app, Claude Haiku through the user's
 own Claude login, sealed MINNI_CODE_HOME). One test per fix."""
 
 # The walk's tests are split by what each one protects; the rest:

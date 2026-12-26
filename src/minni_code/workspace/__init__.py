@@ -23,7 +23,7 @@ REGISTRY = "projects.json"
 # The workspace setting cannot live in config.json: that file is inside the folder it would
 # name. One line, a path, in the profile.
 POINTER_NAME = ".minnicode_workspace"
-# Every workspace this computer has used, beside the pointer: Desktop's Settings offers to
+# Every workspace this computer has used, beside the pointer: an app's Settings offers to
 # remove MinniCode's files from one that was left. The list never deletes anything.
 PAST_NAME = ".minnicode_workspaces"
 # How far below the workspace a repo is found (a repo in a folder of a folder is 2 down).
@@ -196,11 +196,12 @@ def home_dir() -> Path:
 
 
 def exempt() -> bool:
-    """A process the workspace rule does not apply to: a fleet or run child (its root is a
+    """A process the workspace rule does not apply to: a child agent or a run (its root is a
     worktree), and a test rig or portable install, which sets its own home or says so."""
-    return any(
-        os.environ.get(name)
-        for name in ("MINNI_CODE_HOME", ANY_ROOT_ENV, "MINNI_FLEET_CHILD", "MINNI_RUN_PARENT")
+    from minni_code.core import child_agent
+
+    return child_agent.is_child() or any(
+        os.environ.get(name) for name in ("MINNI_CODE_HOME", ANY_ROOT_ENV, "MINNI_RUN_PARENT")
     )
 
 
@@ -499,7 +500,7 @@ class PastWorkspace:
 
 def past() -> list[PastWorkspace]:
     """The workspaces this computer has used, not the current one, that still hold MinniCode's
-    home (a real folder, not a link) and whose home is not the one in use: what Desktop's
+    home (a real folder, not a link) and whose home is not the one in use: what an app's
     Settings offers to clear. Reads only."""
     from minni_code.core import config
 
@@ -520,7 +521,7 @@ def past() -> list[PastWorkspace]:
 
 
 def forget(folder: str) -> bool:
-    """Take a past workspace off the list once its `.minni_code` is gone (Desktop moved it to
+    """Take a past workspace off the list once its `.minni_code` is gone (an app moved it to
     the bin). One that still holds it stays listed: the list never hides one by itself."""
     if not folder or _holds_home(Path(folder)):
         return False
@@ -532,10 +533,10 @@ def forget(folder: str) -> bool:
     return True
 
 
-# Desktop's own Chromium profile in the home. The
-# running app holds some of its files open (Network\Cookies), so a workspace chosen from Desktop
-# cannot copy them (WinError 32). Its caches are rebuilt, so they are not copied.
-BROWSER_PROFILE = ("desktop", "electron")
+# An app's own Chromium profile in the home, `<home>/<app>/electron`. The running app holds some of
+# its files open (Network\Cookies), so a workspace chosen from an app cannot copy them
+# (WinError 32). Its caches are rebuilt, so they are not copied.
+APP_PROFILES = "*/electron"
 _REBUILT = frozenset(
     {
         "Cache",
@@ -554,7 +555,7 @@ _REBUILT = frozenset(
     }
 )
 LEFT_BEHIND = (
-    "Desktop's browser had {n} of its files open, and those stay behind (cookies and the "
+    "The app's browser had {n} of its files open, and those stay behind (cookies and the "
     "like): MinniCode's browser may ask you to sign in to a site again."
 )
 
@@ -570,11 +571,14 @@ def _copy_home(old_home: Path, new_home: Path) -> str:
     they are needed, so they stay behind. A file of the browser profile the running app holds
     open stays behind with a note; any other file that cannot be copied undoes the copy, since
     settings and keys must arrive whole."""
-    profile = old_home.joinpath(*BROWSER_PROFILE)
+    profiles = [p for p in old_home.glob(APP_PROFILES) if p.is_dir()]
+
+    def in_profile(path) -> bool:
+        return any(_inside(path, profile) for profile in profiles)
 
     def skip(folder: str, names: list) -> set:
         left = {n for n in names if n.endswith(".lock")}
-        if Path(folder) == profile or _inside(folder, profile):
+        if Path(folder) in profiles or in_profile(folder):
             left |= {n for n in names if n in _REBUILT}
         return left
 
@@ -592,7 +596,7 @@ def _copy_home(old_home: Path, new_home: Path) -> str:
         left = 0
     except shutil.Error as e:
         failed = [entry for entry in e.args[0] if isinstance(entry, tuple) and entry]
-        stuck = [src for src, *_ in failed if not _inside(src, profile)]
+        stuck = [src for src, *_ in failed if not in_profile(src)]
         if stuck or not failed:
             shutil.rmtree(new_home, ignore_errors=True)
             raise WorkspaceError(_copy_failed(old_home, new_home, stuck, failed)) from e
@@ -635,14 +639,8 @@ def _same(a, b) -> bool:
     return os.path.normcase(os.path.realpath(str(a))) == os.path.normcase(os.path.realpath(str(b)))
 
 
-WORKSPACE_ITSELF = (
-    "That folder is the workspace itself, which holds your projects and MinniCode's own files. "
-    "Pick a project inside it, or start a new one."
-)
-
-
 def is_workspace_itself(folder: str, ws: Optional[Path] = None) -> bool:
-    """The workspace folder, or one of its dot folders: never a project, so Desktop's folder
+    """The workspace folder, or one of its dot folders: never a project, so an app's folder
     check refuses it before a session would refuse to start there. Same as
     shared/workspace.ts isWorkspaceItself."""
     top = os.path.normcase(os.path.realpath(str(ws or path())))
@@ -869,33 +867,15 @@ def new(name: str, ws: Optional[Path] = None) -> Path:
 
 
 def _first_commit(root: Path) -> None:
-    """A fleet starts from a commit on a clean tree, so a new project starts with one. Named for
-    MinniCode so it works before the person has set up git; a failure only means no commit yet."""
+    """Agents that work side by side start from a commit on a clean tree, so a new project starts
+    with one. Named for MinniCode so it works before the person has set up git; a failure only
+    means no commit yet."""
     who = ["-c", "user.name=MinniCode", "-c", "user.email=minnicode@localhost"]
     for args in (["add", "-A"], [*who, "commit", "-q", "--no-verify", "-m", "Start"]):
         try:
             subprocess.run(["git", *args], cwd=root, capture_output=True, check=True, timeout=30)
         except (OSError, subprocess.SubprocessError):
             return
-
-
-def new_numbered(base: str, ws: Optional[Path] = None) -> Path:
-    """A fresh project named `base 1`, `base 2` and so on: the first number not taken."""
-    top = Path(ws or path())
-    number = 1
-    while (top / f"{base} {number}").exists() or find(f"{base} {number}", top) is not None:
-        number += 1
-    return new(f"{base} {number}", top)
-
-
-def new_room(ws: Optional[Path] = None) -> Path:
-    """A fresh project for a Safe Room with no project of its own: Safe Room 1, 2 and so on."""
-    return new_numbered("Safe Room", ws)
-
-
-def new_untitled(ws: Optional[Path] = None) -> Path:
-    """Desktop's New session: a fresh project, Project 1, 2 and so on."""
-    return new_numbered("Project", ws)
 
 
 def _check_source(source: Path, top: Path) -> None:

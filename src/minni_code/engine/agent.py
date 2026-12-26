@@ -309,11 +309,11 @@ def _keep_about_them(auto, name: str, args, root: str = ""):
 
 
 def _asked_words(auto) -> str:
-    """What the person typed after "remember that" this turn. A fleet's agent has no person: its
+    """What the person typed after "remember that" this turn. A child agent has no person: its
     task is another agent's text, or a file's. Nor has a session a program feeds (typed_here)."""
-    from minni_code.safety import child_rules as fleet_rules
+    from minni_code.safety import child_rules
 
-    if fleet_rules.is_child() or not getattr(auto, "typed_here", True):
+    if child_rules.is_child() or not getattr(auto, "typed_here", True):
         return ""
     return str(getattr(auto, "asked_words", "") or "")
 
@@ -347,7 +347,7 @@ def _saved_as(root: str, args: dict, result: str) -> dict:
 def _print_remembered(
     console, args: dict, outside: bool = False, saved: Optional[dict] = None
 ) -> None:
-    """One line per save, so a memory saved without a question is never saved unseen. Desktop
+    """One line per save, so a memory saved without a question is never saved unseen. An app
     gets it as its own event, shown as a notice with View, so a person can look at what a repo's
     text led the model to keep. `saved`: the note as it is on disk (_saved_as)."""
     from minni_code.memory import lifecycle
@@ -364,7 +364,7 @@ def _print_remembered(
         name = ui.sanitize(str(args.get("name") or "").strip())[:64]
     title = ui.sanitize(str(args.get("description") or name).strip())[:120]
     emit = getattr(console, "emit", None)
-    if emit is not None:  # minnicode serve: Desktop's notice
+    if emit is not None:  # minnicode serve: an app's notice
         emit("memory_saved", name=name, scope=tier, description=title, outside=bool(outside))
         return
     if lifecycle.unasked(saved):
@@ -381,11 +381,11 @@ def _print_remembered(
 
 def _kept_out(cfg, name: str, path: str) -> Optional[str]:
     """Why a rule keeps one file of a pattern out of the change: the person's must-hold rules, or
-    a fleet agent's place. The others go on."""
-    from minni_code.safety import child_rules as fleet_rules
+    a child agent's place. The others go on."""
+    from minni_code.safety import child_rules
 
     one = {"edits": [{"path": path}]}
-    if fleet_rules.is_child() and fleet_rules.refused(name, one):
+    if child_rules.is_child() and child_rules.refused(name, one):
         return "outside what this agent may change"
     return "your standing instruction" if custom_checks.before_tool(cfg, name, one) else None
 
@@ -477,17 +477,17 @@ def _session_tools(cfg: Config) -> list:
     hidden = extensions.current().hidden_tools()
     if hidden:
         every = [t for t in every if t["function"]["name"] not in hidden]
-    from minni_code.custom import agents as fleet_agents
-    from minni_code.safety import child_rules as fleet_rules
+    from minni_code.custom import agents as saved_agents
+    from minni_code.safety import child_rules
 
-    # A fleet child's refused tools, and those its agent's role leaves out, are not
+    # A child agent's refused tools, and those its agent's role leaves out, are not
     # even listed in load_tools.
-    if fleet_rules.is_child():
+    if child_rules.is_child():
         every = [
             t
             for t in every
-            if t["function"]["name"] not in fleet_rules.REFUSED_TOOLS
-            and not fleet_agents.leaves_out(t["function"]["name"])
+            if t["function"]["name"] not in child_rules.REFUSED_TOOLS
+            and not saved_agents.leaves_out(t["function"]["name"])
         ]
     else:
         from minni_code.custom import roles
@@ -503,7 +503,7 @@ def _session_tools(cfg: Config) -> list:
 
 
 def _mcp_schemas(cfg: Config) -> list:
-    # In a fleet child only the servers its agent names, as Start pinned them (mcp/session.py).
+    # In a child agent only the servers its agent names, as Start pinned them (mcp/session.py).
     hidden = extensions.current().hidden_tools()
     mcp = [t for t in MCP_TOOL_SCHEMAS if t["function"]["name"] not in hidden]
     return mcp if mcp and mcp_tools.offered(cfg) else []
@@ -524,7 +524,7 @@ def _meant_tool(cfg: Config, name) -> Optional[str]:
 def session_tool_schemas(cfg: Config) -> list:
     """The tools a request offers: MinniCode's own, plus mcp_tools and mcp_call when the
     user has a usable MCP server."""
-    from minni_code.safety import child_rules as fleet_rules
+    from minni_code.safety import child_rules
 
     every = _session_tools(cfg)
     # Full schemas for the core set (and, off the claude provider, for tools loaded this
@@ -536,8 +536,8 @@ def session_tool_schemas(cfg: Config) -> list:
         t for t in every if t["function"]["name"] in CORE_TOOLS or t["function"]["name"] in loaded
     ]
     own.append(load_tools_schema(every))
-    if fleet_rules.is_child():
-        own = [t for t in own if t["function"]["name"] not in fleet_rules.REFUSED_TOOLS]
+    if child_rules.is_child():
+        own = [t for t in own if t["function"]["name"] not in child_rules.REFUSED_TOOLS]
     before_mcp, after_mcp = extensions.current().extra_tools(cfg)
     return own + before_mcp + _mcp_schemas(cfg) + after_mcp
 
@@ -545,15 +545,15 @@ def session_tool_schemas(cfg: Config) -> list:
 def _memory_origin(cfg: Config, auto, client):
     """Where a model's save_memory comes from, from the session alone: never a tool argument."""
     from minni_code.memory import memorydir
-    from minni_code.safety import child_rules as fleet_rules
+    from minni_code.safety import child_rules
 
     provider, model = answered_route(cfg, client)
     return memorydir.Origin(
         by="model",
         model=f"{provider}:{model}" if provider and model else str(model or provider or ""),
         session=str(getattr(cfg, "_session_id", "") or ""),
-        outside=bool(getattr(auto, "read_outside", False) or fleet_rules.received_data()),
-        fleet=fleet_rules.is_child(),
+        outside=bool(getattr(auto, "read_outside", False) or child_rules.received_data()),
+        agent=child_rules.is_child(),
         said=_asked_words(auto),
     )
 
@@ -665,7 +665,7 @@ def _execute_tool(
     call's (result, failed) may arrive `prefetched` from a parallel run; every
     printed line and session update still happens here, in the model's order.
     A call that did not do what it was asked comes back as a toolresult.Failure."""
-    from minni_code.safety import child_rules as fleet_rules
+    from minni_code.safety import child_rules
 
     meant = _meant_tool(cfg, name)
     if meant:  # before any rule: "your role does not use bash" would send it the wrong way
@@ -679,24 +679,24 @@ def _execute_tool(
             ui.print_tool_call(console, name, args)
             ui.print_tool_result(console, result, name=name, args=args)
             return result
-    why = fleet_rules.refused(name, args) if fleet_rules.is_child() else None
+    why = child_rules.refused(name, args) if child_rules.is_child() else None
     if why:
         ui.print_tool_call(console, name, args)
         return toolresult.Failure(f"Tool error: {why}")
     # The user's must-hold rules and before_tool hooks (custom/checks.py, custom/hooks.py),
     # before any approval: they only refuse.
     why = custom_checks.before_tool(cfg, name, args)
-    if not why and not fleet_rules.is_child():
+    if not why and not child_rules.is_child():
         from minni_code.custom import roles
 
         if roles.leaves_out(cfg, name):
             why = f"your role ({cfg.agent}) does not use {name}; /agent off works without a role"
-    if not why and not fleet_rules.is_child():
+    if not why and not child_rules.is_child():
         from minni_code.custom import changes as custom_changes
 
         if name in custom_changes.tools_off(cfg):
             why = f"{name} is turned off (tools_off); ask to turn it back on"
-    if not why and not fleet_rules.is_child():
+    if not why and not child_rules.is_child():
         why = custom_hooks.before_tool(cfg.root, name, _hook_target(args))
     if not why and getattr(auto, "init_agents", False):
         from minni_code.memory import agents_file
@@ -728,6 +728,7 @@ def _execute_tool(
     if name not in CORE_TOOLS:
         loaded_tools(cfg).add(name)  # called by name: a structured schema from now on
     refused = typed_here.tool_refusal(auto, name, args, cfg.root, _snapshot_paths(name, args))
+    refused = refused or safety.notes_refusal(name, args, cfg.root)
     if refused:  # before every approval: no mode and no piped "y" answers for the person
         result = toolresult.Failure(f"Tool error: {refused}")
         ui.print_tool_call(console, name, args)
@@ -737,7 +738,7 @@ def _execute_tool(
     if (
         history is not None
         and command_changes.may_change_files(name, args)
-        and not fleet_rules.is_child()  # its worktree is taken back whole, never by /undo
+        and not child_rules.is_child()  # its worktree is taken back whole, never by /undo
     ):
         around = command_changes.Around(history)
     if name in mcp_tools.NAMES:
@@ -791,8 +792,8 @@ def _execute_tool(
         ui.print_tool_result(console, result, name=name, args=args)
         return result
     if name in ("minnicode_state", "minnicode_propose"):
-        # Never an approval. minnicode_state only reads; "problems" and "fleet" ask "Read my
-        # errors" once a session themselves (tools/help_tools.py). minnicode_propose changes
+        # Never an approval. minnicode_state only reads; "problems" and what an app adds ask "Read
+        # my errors" once a session themselves (tools/help_tools.py). minnicode_propose changes
         # nothing: its card's Apply (a typed y in the terminal) is the only way a proposal is
         # applied, and no approval mode answers it (tools/fix_tools.py).
         from minni_code.tools import fix_tools, help_tools
@@ -854,14 +855,14 @@ def _execute_tool(
         return _change_folder(console, cfg, auto, args)
     if name == "ask_user":
         # A question, never an approval (src/minni_code/engine/ask_user.py): Esc stops the turn, a
-        # -p run has nobody to ask, and a fleet child's question goes to the developer.
+        # -p run has nobody to ask, and a child agent's question goes to the developer.
         from minni_code.engine import ask_user
-        from minni_code.safety import child_rules as fleet_rules
+        from minni_code.safety import child_rules
         from minni_code.tools import shell as shell_tool
 
         extensions.tracker().tool(name)
         result = ask_user.run(
-            console, auto, args, one_shot=shell_tool.ONE_SHOT, in_child=fleet_rules.is_child()
+            console, auto, args, one_shot=shell_tool.ONE_SHOT, in_child=child_rules.is_child()
         )
         return toolresult.ended(memory_loader.neutralize(result), toolresult.failed(result))
     if name not in EXECUTORS:
@@ -973,7 +974,7 @@ def _execute_tool(
     custom_checks.record(cfg, name, args, failed)
     if not failed:
         _note_known(auto.known_files, cfg.root, name, args, stale)
-    if not failed and name in CHANGES_FILES and not fleet_rules.is_child():
+    if not failed and name in CHANGES_FILES and not child_rules.is_child():
         for rel in custom_checks._paths(cfg.root, args):
             for ran in custom_hooks.run_event(cfg.root, "after_edit", name, rel):
                 console.print(f"[dim]{escape(custom_hooks.line(ran))}[/dim]")
@@ -1948,14 +1949,14 @@ def _facts_nudge(
 ) -> bool:
     """Once a session: a turn that did real work in a project with almost nothing saved ends
     with one request to save what the model found out (project_facts.py). Returns True when the
-    nudge was added (the loop goes on). Never in a one-shot run or a fleet child, never while
+    nudge was added (the loop goes on). Never in a one-shot run or a child agent, never while
     the model waits on the person's answer, and never after the session read outside text,
     when a save would ask."""
     from minni_code.memory import project_facts
-    from minni_code.safety import child_rules as fleet_rules
+    from minni_code.safety import child_rules
     from minni_code.tools.fs import root_is_allowed
 
-    if stats is None or shell.ONE_SHOT or fleet_rules.is_child():
+    if stats is None or shell.ONE_SHOT or child_rules.is_child():
         return False
     if _asks_the_user(reply.get("content")) or not root_is_allowed(cfg.root):
         return False
@@ -1984,10 +1985,10 @@ def _save_nudge(
 ) -> bool:
     """Once a message: it asked for something to be remembered, or the reply says it was, and
     nothing was saved. Returns True when the nudge was added (the loop goes on). Never after
-    the person said no to the save, and never in a fleet child."""
-    from minni_code.safety import child_rules as fleet_rules
+    the person said no to the save, and never in a child agent."""
+    from minni_code.safety import child_rules
 
-    if st.save_nudged or fleet_rules.is_child():
+    if st.save_nudged or child_rules.is_child():
         return False
     if save_check.DECLINED in save_check.outcomes(stats):
         return False
@@ -2283,7 +2284,7 @@ def _drive_tool_loop(
             st.closing_nudged = True
             messages.append({"role": "user", "content": CLOSING_NUDGE})
             return True
-        from minni_code.safety import child_rules as fleet_rules
+        from minni_code.safety import child_rules
 
         if nudge_tests and st.open_work_nudges < OPEN_WORK_NUDGES_MAX and _open_work_due(msg):
             st.open_work_nudges += 1
@@ -2317,7 +2318,7 @@ def _drive_tool_loop(
             session_usage=session_usage,
         ):
             return True
-        if not st.finish_hooked and not fleet_rules.is_child():
+        if not st.finish_hooked and not child_rules.is_child():
             st.finish_hooked = True
             ours = history.untouched() if history is not None else []
             for ran in custom_hooks.run_event(cfg.root, "finish"):
@@ -2738,7 +2739,7 @@ def run_turn(
         if stats is not None:
             stats["stopped"] = "Stopped with Esc."
         if interrupt.cancel_requested():
-            # Only a remote front end asks for this: Desktop's Cancel. As Ctrl+C, it stops the
+            # Only a remote front end asks for this: an app's Cancel. As Ctrl+C, it stops the
             # work, not the conversation about it.
             outcome = "cancelled"
             _close_interrupted_round(messages)

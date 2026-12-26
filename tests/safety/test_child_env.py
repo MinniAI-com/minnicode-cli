@@ -1,4 +1,4 @@
-"""A fleet child's own commands get no way to sign in anywhere, whatever their spelling: git has no
+"""A child agent's own commands get no way to sign in anywhere, whatever their spelling: git has no
 credential helper, no prompt and no ssh; gh has no token and no config."""
 
 import os
@@ -8,6 +8,7 @@ import pytest
 
 from minni_code.safety import child_rules as rules
 from minni_code.tools import shell
+from tests import child_env
 
 
 @pytest.fixture(autouse=True)
@@ -32,7 +33,7 @@ def seal(monkeypatch, home):
 
 
 def test_a_childs_tool_env_blocks_credentials(monkeypatch):
-    monkeypatch.setenv(rules.ENV, "f1")
+    monkeypatch.setenv(child_env.CHILD, "f1")
     monkeypatch.setenv("GIT_ASKPASS", "/bin/askpass")
     monkeypatch.setenv("SSH_ASKPASS", "/bin/askpass")
     env = shell.child_env()
@@ -47,8 +48,8 @@ def test_a_childs_tool_env_blocks_credentials(monkeypatch):
     assert env["GIT_ASKPASS"] == "" and env["SSH_ASKPASS"] == ""
 
 
-def test_outside_a_fleet_the_tool_env_is_unchanged(monkeypatch):
-    monkeypatch.delenv(rules.ENV, raising=False)
+def test_outside_a_plan_the_tool_env_is_unchanged(monkeypatch):
+    monkeypatch.delenv(child_env.CHILD, raising=False)
     monkeypatch.setenv("GIT_ASKPASS", "/bin/askpass")
     env = shell.child_env()
     assert env["GIT_ASKPASS"] == "/bin/askpass"
@@ -57,7 +58,7 @@ def test_outside_a_fleet_the_tool_env_is_unchanged(monkeypatch):
 
 
 def test_a_childs_git_extra_header_is_reset(monkeypatch):
-    monkeypatch.setenv(rules.ENV, "f1")
+    monkeypatch.setenv(child_env.CHILD, "f1")
     env = shell.child_env()
     count = int(env["GIT_CONFIG_COUNT"])
     pairs = {env[f"GIT_CONFIG_KEY_{i}"]: env[f"GIT_CONFIG_VALUE_{i}"] for i in range(count)}
@@ -79,7 +80,7 @@ def test_a_childs_commands_find_no_netrc_but_keep_the_users_gitconfig(monkeypatc
         '[credential "https://github.com"]\n\thelper = store\n'
         '[url "https://x:SECRET-TOKEN@github.com/"]\n\tinsteadOf = https://github.com/\n'
     )
-    monkeypatch.setenv(rules.ENV, "f1")
+    monkeypatch.setenv(child_env.CHILD, "f1")
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     env = shell.child_env()
@@ -102,8 +103,8 @@ def test_a_childs_commands_find_no_netrc_but_keep_the_users_gitconfig(monkeypatc
     assert "SECRET-TOKEN" not in copied and "helper" not in copied and "insteadOf" not in copied
 
 
-def test_outside_a_fleet_home_and_netrc_are_left_alone(monkeypatch, tmp_path):
-    monkeypatch.delenv(rules.ENV, raising=False)
+def test_outside_a_plan_home_and_netrc_are_left_alone(monkeypatch, tmp_path):
+    monkeypatch.delenv(child_env.CHILD, raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv("NETRC", raising=False)
     env = shell.child_env()
@@ -115,7 +116,7 @@ def _profile_without_home(monkeypatch, tmp_path):
     profile.mkdir()
     (profile / "_netrc").write_text("machine github.com login x password SECRET-TOKEN\n")
     (profile / ".gitconfig").write_text("[user]\n\tname = Real Person\n")
-    monkeypatch.setenv(rules.ENV, "f1")
+    monkeypatch.setenv(child_env.CHILD, "f1")
     seal(monkeypatch, profile)
     monkeypatch.delenv("HOME", raising=False)
     return profile
@@ -151,7 +152,7 @@ def test_a_childs_usual_commands_still_run_with_the_empty_home(monkeypatch, tmp_
     home = tmp_path / "home"
     home.mkdir()
     (home / ".gitconfig").write_text("[user]\n\tname = Real Person\n\temail = real@example.com\n")
-    monkeypatch.setenv(rules.ENV, "f1")
+    monkeypatch.setenv(child_env.CHILD, "f1")
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.delenv("GIT_CONFIG_GLOBAL", raising=False)
@@ -165,7 +166,7 @@ def test_a_childs_usual_commands_still_run_with_the_empty_home(monkeypatch, tmp_
         return done.stdout
 
     run("git", "init", "-q", "-b", "main")
-    run("git", "checkout", "-q", "-b", "fleet/t")
+    run("git", "checkout", "-q", "-b", "task/t")
     (work / "test_one.py").write_text("def test_one():\n    assert 1 + 1 == 2\n")
     run("git", "add", "test_one.py")
     run("git", "commit", "-q", "-m", "a task's work")
@@ -228,7 +229,7 @@ def test_on_windows_no_tool_home_is_set():
 
 
 def test_a_childs_env_carries_the_tool_homes_on_posix(monkeypatch, tmp_path):
-    monkeypatch.setenv(rules.ENV, "f1")
+    monkeypatch.setenv(child_env.CHILD, "f1")
     monkeypatch.setenv("HOME", str(tmp_path))
     for name in TOOL_HOMES:
         monkeypatch.delenv(name, raising=False)
@@ -265,4 +266,53 @@ def test_with_no_empty_home_yet_a_fresh_private_one_is_made(monkeypatch):
     monkeypatch.setattr(rules, "_EMPTY_HOME", None)
     own = rules.tool_homes("/home/dev", posix=True, mac=False, env={})["CARGO_HOME"]
     assert os.path.dirname(own) != tempfile.gettempdir()
-    assert os.path.basename(os.path.dirname(own)).startswith("minni-fleet-home-")
+    assert os.path.basename(os.path.dirname(own)).startswith("minni-child-home-")
+
+
+def test_a_minnicode_that_a_childs_command_starts_is_a_child_too(monkeypatch, tmp_path):
+    """Every MINNI_ variable was taken out of a command, so a child's own `minnicode` was none."""
+    ask = tmp_path / "ask.py"
+    ask.write_text(
+        "from minni_code.core import child_agent as c\n"
+        "print(c.is_child(), c.told('TOOLS'), c.told('OUTSIDE'), c.told('MCP'))\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(p for p in sys.path if p))
+    command = f'"{sys.executable}" "{ask}"'
+    assert shell.execute(str(tmp_path), command)[1].split() == ["False", "None", "None", "None"]
+    monkeypatch.setenv(child_env.CHILD, "f1")
+    monkeypatch.setenv(child_env.TOOLS, "read_file")
+    monkeypatch.setenv(child_env.OUTSIDE, "1")
+    monkeypatch.setenv(child_env.MCP, '{"a": 1}')  # a grant is this child's own
+    assert shell.execute(str(tmp_path), command)[1].split() == ["True", "read_file", "1", "None"]
+
+
+UNMARKED = [
+    "env -u {CHILD} minnicode -p x",
+    "env --unset={CHILD} minnicode -p x",
+    "unset {CHILD}; minnicode -p x",
+    "unset A B {CHILD} && minnicode -p x",
+    "{TOOLS}=run_shell minnicode -p x",
+    "export {OUTSIDE}= && minnicode -p x",
+    "env -i PATH=$PATH minnicode -p x",
+    "set {CHILD}=& minnicode -p x",
+    "Remove-Item Env:{CHILD}; minnicode -p x",
+]
+ORDINARY = [
+    "grep -rn {CHILD} src",
+    "minnicode --version",
+    "env -i PATH=$PATH make",
+    "env -u DEBUG make",
+    "python -u app.py",
+    "sort -u names.txt",
+]
+
+
+def test_a_command_that_plainly_takes_a_childs_marks_off_is_refused(monkeypatch):
+    monkeypatch.setenv(child_env.CHILD, "f1")
+    names = {part: getattr(child_env, part) for part in ("CHILD", "TOOLS", "OUTSIDE")}
+    for command in UNMARKED:
+        said = rules.refused("run_shell", {"command": command.format(**names)})
+        assert said == rules.MARKS_STAY, command
+    for command in ORDINARY:
+        assert rules.refused("run_shell", {"command": command.format(**names)}) is None, command

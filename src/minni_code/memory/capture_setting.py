@@ -9,7 +9,7 @@ any other stored value that is not an "off" word reads as "propose", never as mo
 reported as unknown.
 
 The question is asked once, at the first new session of the person's own, the way Memory
-sources' is (memory_sources.py): the terminal's menu or Desktop's choice card
+sources' is (memory_sources.py): the terminal's menu or an app's choice card
 (cli/commands.offer_memory_capture). "Not now" is the default, and closing the question saves it,
 so nobody is opted in by pressing Enter.
 """

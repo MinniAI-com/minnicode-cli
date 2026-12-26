@@ -111,68 +111,6 @@ def detect_command(root: str) -> Optional[str]:
     return None
 
 
-# The kinds of test a project's own files name:
-# offered beside a fleet's test command and a step's own check, each run only once picked and
-# shown before Start.
-TEST_KINDS = ("unit", "integration", "e2e", "all")
-_NPM_KINDS = {
-    "test:unit": "unit",
-    "unit": "unit",
-    "test:integration": "integration",
-    "test:int": "integration",
-    "integration": "integration",
-    "test:e2e": "e2e",
-    "e2e": "e2e",
-}
-
-
-def detect_kinds(root: str) -> list[tuple[str, str]]:
-    """(kind, command) for each kind of test the project's top-level files point to: npm
-    scripts by name, pytest's tests/integration and tests/e2e folders or an `integration`
-    marker, cargo's unit tests, and the whole set as "all". Ordered by TEST_KINDS."""
-    top = Path(root)
-    found: dict[str, str] = {}
-    try:
-        package = json.loads((top / "package.json").read_text(encoding="utf-8"))
-        scripts = (package or {}).get("scripts") or {}
-        for name, kind in _NPM_KINDS.items():
-            if kind not in found and isinstance(scripts.get(name), str):
-                found[kind] = f"npm run {name}"
-    except (OSError, ValueError, AttributeError):
-        pass
-    if _has_python_tests(top):
-        base = "python -m pytest -q"
-        folders = [k for k in ("integration", "e2e") if (top / "tests" / k).is_dir()]
-        for kind in folders:
-            found.setdefault(kind, f"{base} tests/{kind}")
-        if folders:
-            found.setdefault("unit", base + "".join(f" --ignore=tests/{k}" for k in folders))
-        elif _pytest_marker(top, "integration"):
-            found.setdefault("integration", f"{base} -m integration")
-            found.setdefault("unit", f'{base} -m "not integration"')
-    elif (top / "Cargo.toml").is_file():
-        found.setdefault("unit", "cargo test --lib")
-    whole = detect_command(root)
-    if whole:
-        found["all"] = whole
-    out: list[tuple[str, str]] = []
-    for kind in TEST_KINDS:
-        if kind in found and found[kind] not in (c for _, c in out):
-            out.append((kind, found[kind]))
-    return out
-
-
-def _pytest_marker(top: Path, marker: str) -> bool:
-    for name in ("pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini"):
-        try:
-            text = (top / name).read_text(encoding="utf-8")
-        except (OSError, ValueError):
-            continue
-        if re.search(rf"(?m)^\s*[\"']?{marker}\b\s*[:\"']", text) and "markers" in text:
-            return True
-    return False
-
-
 def _has_python_tests(top: Path) -> bool:
     if (top / "pytest.ini").is_file() or (top / "conftest.py").is_file():
         return True

@@ -1,6 +1,6 @@
 """MinniCode on Windows as a uv tool (winuv.py): `minnicode update` moves an exe install to uv,
-with the exe kept for MinniCode Desktop. No test runs the real uv (conftest.no_real_uv): each
-piece is stood in for here."""
+with the exe kept for an app that runs this engine. No test runs the real uv
+(conftest.no_real_uv): each piece is stood in for here."""
 
 import hashlib
 import io
@@ -197,13 +197,15 @@ def test_the_wheel_request_names_only_the_installed_version(tmp_path, fake_uv):
 # ---- which installs move -----------------------------------------------------------------
 
 
-def test_only_an_exe_without_desktop_beside_it_moves(tmp_path, monkeypatch):
+def test_only_an_exe_with_no_folder_beside_it_moves(tmp_path, monkeypatch):
+    """A folder there is another program's, which may run this exe as its engine."""
     monkeypatch.undo()  # the real rule, not conftest's stand-in
     monkeypatch.setattr(winuv.sys, "platform", "win32")
     exe = _exe(tmp_path)
     assert winuv.exe_install_moves(exe)
-    (exe.parent / selfmanage.DESKTOP_DIR).mkdir()
+    (exe.parent / "app").mkdir()
     assert not winuv.exe_install_moves(exe)
+    assert not winuv.exe_install_moves(tmp_path / "gone" / "MinniCode.exe")  # it cannot be read
     monkeypatch.setattr(winuv.sys, "platform", "darwin")
     assert not winuv.exe_install_moves(_exe(tmp_path / "b"))
 
@@ -223,8 +225,8 @@ def test_update_moves_an_up_to_date_exe_install(tmp_path, monkeypatch):
     assert code == 0 and moved == [(exe, __version__)]
 
 
-def test_desktops_engine_never_moves(tmp_path, monkeypatch):
-    """The app's engine updates the exe Desktop runs; it passes to_uv=False."""
+def test_an_update_that_says_so_never_moves(tmp_path, monkeypatch):
+    """A program that runs the exe as its engine updates it with to_uv=False."""
     monkeypatch.setattr(winuv, "exe_install_moves", lambda exe: True)
     monkeypatch.setattr(winuv, "move_exe_install", lambda *a: pytest.fail("moved"))
     out = []

@@ -46,7 +46,7 @@ def _events(console) -> bool:
 
 
 def is_app(console) -> bool:
-    """Whether this console sends events to an app (Desktop, VS Code) instead of drawing."""
+    """Whether this console sends events to an app instead of drawing."""
     return _events(console)
 
 
@@ -190,7 +190,7 @@ class redraw_when_narrower:
     was drawn: a terminal re-wraps what is already on screen and a box's right edge falls onto
     the next line (e.g. the Claude app's panel opened narrower than the card). Clears the
     screen and calls `redraw`, which draws the card and its prompt again and returns the width
-    it drew. Only in a terminal; a pipe, a test or the Desktop app never starts the watch."""
+    it drew. Only in a terminal; a pipe, a test or an app never starts the watch."""
 
     POLL_S = 0.25
 
@@ -1670,7 +1670,7 @@ def retry_plain(info: dict) -> str:
 def _stream_events(
     console, client, messages, tools, provider, model, max_tokens=None, thinking=False
 ):
-    """stream_assistant for the Desktop app: the reply as `text_delta` events (coalesced by the
+    """stream_assistant for an app: the reply as `text_delta` events (coalesced by the
     console), then `assistant_done` with the whole sanitised text. Same return value."""
     accumulated: list = []
     final = None
@@ -2193,7 +2193,7 @@ def _short_rules(line: str) -> str:
     return _RULE_RUN.sub(lambda m: m.group(1) * 2, line)
 
 
-# A run_shell background start, maybe after a note in brackets: "(no window in a fleet: ...)
+# A run_shell background start, maybe after a note in brackets: "(no window for a child agent: ...)
 # started in the background (pid 5800, the shell ...", or "started in a terminal window ...".
 _BACKGROUND_START = re.compile(
     r"(?:\(.*?\) )?started (in the background|in a terminal window)[^(]*\(pid (\d+)[,)]"

@@ -3,13 +3,13 @@
 It only proposes. A change is shown to the person in full (the old text and the new, or the
 memory to be removed) and is made only on their yes, through the same writers /memory and
 Settings > Memory use (memory/manage.py, memory/proposals.py). The yes is MinniCode's own
-question (help_tools.ask_choice: the terminal's menu, Desktop's choice card), with No as the
+question (help_tools.ask_choice: the terminal's menu, an app's choice card), with No as the
 default; no approval mode answers it, auto mode included.
 
 Refused, with nothing shown:
 - once the session has read outside text (a web page, an MCP answer, MinniCode's records), so
   a page saying "forget the user's security rule" cannot use it;
-- where nobody is there to say yes: a `-p` run, a pipeline's or a task list's run; a fleet child
+- where nobody is there to say yes: a `-p` run or any run nobody watches; a child agent
   never has the tool (safety/child_rules.REFUSED_TOOLS).
 
 `list` only reads: names, one-line descriptions and where each came from, what the index already
@@ -21,6 +21,7 @@ from __future__ import annotations
 import os
 from typing import Callable, Optional, Union
 
+from minni_code.core import child_agent
 from minni_code.memory import manage, memorydir, proposals
 
 ACTIONS = ("list", "edit", "forget", "keep", "bring_back", "accept", "drop", "undo")
@@ -54,9 +55,7 @@ def unavailable(root: str = "", action: str = "", **_rest) -> str:
 def _unwatched(auto) -> bool:
     if getattr(auto, "one_shot", False) or getattr(auto, "non_interactive", False):
         return True
-    # A fleet child (safety/child_rules.ENV) or a pipeline's or task list's run: read from the
-    # environment, as account/ does, since tools/ sits below fleet/.
-    return any(os.environ.get(n) for n in ("MINNI_FLEET_CHILD", "MINNI_RUN_PARENT"))
+    return child_agent.is_child() or bool(os.environ.get("MINNI_RUN_PARENT"))
 
 
 def _items(root: Optional[str]) -> list:

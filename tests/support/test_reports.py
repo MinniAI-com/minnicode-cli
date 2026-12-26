@@ -26,6 +26,7 @@ from minni_code.core import eventlog
 from minni_code.core.config import user_home_dir
 from minni_code.safety import AutoApprove
 from minni_code.support import diagnose, reports
+from tests import child_env
 from tests.cases import each_case
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -88,7 +89,7 @@ SERVER_SECRETS = [
         r"(?-i:\b[rs]k_live_[0-9A-Za-z]{10,})",
     )
 ]
-NAMES = reports.Scrubber(projects=("MyCoolApp",), users=("jsmith",), computer="DESKTOP-7QX2")
+NAMES = reports.Scrubber(projects=("MyCoolApp",), users=("jsmith",), computer="LAPTOP-7QX2")
 # minniai.com's validation._HIDDEN, built here from code points so this file holds none.
 HIDDEN = re.compile(
     "["
@@ -136,7 +137,7 @@ def server_takes(report: dict) -> None:
     assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+[0-9a-z.+-]*", report["version"])
     assert report["os"] in ("windows", "macos", "linux")
     assert re.fullmatch(r"[0-9A-Za-z._-]{0,24}", report["os_release"])
-    assert report["front_end"] in ("terminal", "desktop", "vscode")
+    assert report["front_end"] in ("terminal", "vscode")
     assert len(report["errors"]) <= 10 and len(report["crash_types"]) <= 5
     assert all(TYPE_NAME.fullmatch(t) for t in report["crash_types"])
     assert len(report["runbook"]) <= 10 and len(report["error_lines"]) <= 20
@@ -404,11 +405,11 @@ def test_every_scrub_rule():
             ("opened /home/John Smith/code/x.py then", ["John", "Smith", "code"], ["then"]),
             ("in /tmp/build/out.log and /usr/bin/env", ["build", "out.log", "bin"], ["<path>"]),
             ("~/.minni_code/logs/x.txt failed", [".minni_code", "x.txt"], ["<path> failed"]),
-            ("C:/Users/ann/Desktop/a.py:12: boom", ["ann", "Desktop"], ["boom"]),
+            ("C:/Users/ann/Projects/a.py:12: boom", ["ann", "Projects"], ["boom"]),
             ("Open /settings, then /report", [], ["/settings", "/report"]),
             ("mail bob.smith@example.com now", ["bob.smith", "example.com"], ["<email>"]),
             ("MyCoolApp and mycoolapp-v2 broke", ["MyCoolApp", "mycoolapp"], ["<project>-v2"]),
-            ("user jsmith on DESKTOP-7QX2", ["jsmith", "DESKTOP-7QX2"], ["<user>", "<computer>"]),
+            ("user jsmith on LAPTOP-7QX2", ["jsmith", "LAPTOP-7QX2"], ["<user>", "<computer>"]),
             (f"keys {NVIDIA} {OPENROUTER}", ["Q7Q7", "a1b2c3d4"], []),
             (f"google {GOOGLE} jwt {JWT} gh {GITHUB}", ["B9x_", "eyJ", "ZZZZ"], []),
             (f"aws AKIA{'Q' * 16} stripe sk_live_{'a' * 20}", ["QQQQ", "sk_live"], []),
@@ -483,8 +484,8 @@ def test_an_error_keeps_only_minnicodes_own_words():
             ("Could not run `git push origin main` here", "Could not run " + reports.LEFT_OUT),
             ('Open /settings and pick "Retry" now', 'Open /settings and pick "Retry" now'),
             (
-                "The fleet stopped | FAILED test_a | FAILED test_b",
-                "The fleet stopped " + reports.LEFT_OUT,
+                "The update stopped | FAILED test_a | FAILED test_b",
+                "The update stopped " + reports.LEFT_OUT,
             ),
             ("Command failed. Output: rm -rf build", "Command failed. " + reports.LEFT_OUT),
             ('"npm test" failed', reports.LEFT_OUT),
@@ -894,7 +895,7 @@ PROBE = (
     "The model replied: zephyr secret",
     "Ran: git push origin feature-zephyr-payroll",
     "The tests failed stderr zephyrsecret",
-    "The fleet stopped " + chr(0x2502) + " zephyr ledger export " + chr(0x2502) + " exit 1",
+    "The update stopped " + chr(0x2502) + " zephyr ledger export " + chr(0x2502) + " exit 1",
     f"NVIDIA refused the key {SPLIT_NVIDIA}",
     f"OpenRouter refused the key {SPLIT_OPENROUTER}",
     "quillon could not sign in on ZWS-0042",
@@ -1031,9 +1032,9 @@ def test_an_output_marker_or_a_curly_quote_cuts_the_rest():
             "Ran: git push zephyr",
             "Tests failed stderr zephyr",
             "Tests failed stdout: zephyr",
-            "Fleet stopped " + chr(0x2502) + " zephyr",
-            "Fleet stopped " + chr(0xA6) + " zephyr",
-            "Fleet stopped " + chr(0x2014) + " zephyr",
+            "Update stopped " + chr(0x2502) + " zephyr",
+            "Update stopped " + chr(0xA6) + " zephyr",
+            "Update stopped " + chr(0x2014) + " zephyr",
             "No server named " + L_QUOTE + "zephyr payroll" + R_QUOTE,
             "No server named " + chr(0xAB) + "zephyr payroll" + chr(0xBB),
         ],
@@ -1574,9 +1575,9 @@ def test_a_one_shot_run_never_asks_and_never_sends(minni, typed):
     )
 
 
-def test_a_fleet_agent_or_a_run_never_sends(minni, monkeypatch):
+def test_a_child_agent_or_a_run_never_sends(minni, monkeypatch):
     reports.set_allowed(True)
-    for name in ("MINNI_FLEET_CHILD", "MINNI_RUN_PARENT"):
+    for name in (child_env.CHILD, "MINNI_RUN_PARENT"):
         monkeypatch.setenv(name, "1")
         assert reports.offer(_console(), feedback="x") is None
         assert reports.send("{}").text == reports.CHILD

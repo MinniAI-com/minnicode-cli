@@ -1,5 +1,5 @@
-"""What a capability walk of MinniCode Desktop found (every command, tool, skill, MCP server,
-image, branch task, fleet and resume run live on the Claude provider)."""
+"""What a capability walk found: every command, tool, skill, MCP server, image, branch task and
+resume, run live."""
 
 import os
 from pathlib import Path
@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from rich.console import Console
 
 from minni_code.cli import commands, event_fields
-from minni_code.engine import agent, session_life, sessions, transcript
+from minni_code.engine import agent, capture_fields, session_life, sessions, transcript
 from minni_code.memory import loader
 from minni_code.safety import AutoApprove
 
@@ -93,10 +93,12 @@ def test_a_branch_task_is_the_developers_and_an_agents_folder_is_not():
     # In this OS's own spelling: a session's root is a path of the computer it ran on.
     shop = Path(os.sep, "MinniCode", "shop")
     base = shop / ".minnicode" / "worktrees"
-    assert not sessions.is_fleet_child(str(base / "add-median"))
-    assert sessions.is_fleet_child(str(base / "fleet-531126-api"))
-    assert sessions.is_fleet_child(str(base / "r_ab12cd34"))
-    assert not sessions.is_fleet_child(str(shop))
+    run = capture_fields.RUN_KEY
+    assert not sessions.is_agents({"root": str(base / "add-median")})
+    assert not sessions.is_agents({"root": str(base / "add-median"), run: capture_fields.CHAT})
+    assert sessions.is_agents({"root": str(base / "plan-531126-api"), run: capture_fields.CHILD})
+    assert sessions.is_agents({"root": str(base / "r_ab12cd34")})
+    assert not sessions.is_agents({"root": str(shop), run: capture_fields.CHILD})
 
 
 # --- a resumed session showed memory fence lines in the Terminal tab

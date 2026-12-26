@@ -22,6 +22,7 @@ from minni_code.engine.compaction import compact, compact_mid_turn
 from minni_code.memory import loader, project_facts
 from minni_code.safety import AutoApprove
 from minni_code.workspace import folder_move
+from tests import child_env
 from tests.cases import each_case
 
 SID = sessions.new_session_id()
@@ -85,8 +86,6 @@ def test_what_counts_as_outside_text():
             ("delegate_task", {"task": "x"}, "answer", True),
             ("chrome", {"action": "read"}, "page", True),
             ("look", {"path": "shot.png"}, "a picture", True),
-            ("step_output", {"step": "a"}, "another agent's words", True),
-            ("room_reply", {"text": "x"}, "an answer", True),
             ("minnicode_state", {"what": "problems"}, "the log", True),
             ("run_shell", {"command": "git clone https://example.com/r.git"}, shell, True),
             ("run_shell", {"command": "gh repo clone a/b"}, shell, True),
@@ -592,8 +591,8 @@ def _kind(env, one_shot, expected, monkeypatch):
     from minni_code.tools import shell
 
     for name in (
-        "MINNI_FLEET_CHILD",
-        "MINNI_FLEET_TASK_LIST",
+        child_env.CHILD,
+        child_env.TASK_LIST,
         "MINNI_ONE_PROVIDER",
         "MINNI_RUN_PARENT",
     ):
@@ -611,9 +610,8 @@ def test_how_a_session_ran_comes_from_what_started_it(monkeypatch):
         [
             ({}, False, "chat"),
             ({}, True, "one-shot"),  # minnicode -p
-            ({"MINNI_FLEET_CHILD": "f1"}, False, "fleet"),
-            ({"MINNI_FLEET_CHILD": "f1", "MINNI_ONE_PROVIDER": "1"}, True, "pipeline"),
-            ({"MINNI_FLEET_CHILD": "f1", "MINNI_FLEET_TASK_LIST": ""}, False, "task list"),
+            ({child_env.CHILD: "f1"}, False, "child"),
+            ({child_env.CHILD: "f1", "MINNI_ONE_PROVIDER": "1"}, True, "child"),
             ({"MINNI_RUN_PARENT": "p1"}, False, "spawned"),
         ],
         monkeypatch=monkeypatch,
@@ -624,7 +622,7 @@ def test_a_saved_session_records_how_it_ran_and_capture_reads_only_a_chat(tmp_pa
     from minni_code.memory import capture
     from minni_code.tools import shell
 
-    for name in ("MINNI_FLEET_CHILD", "MINNI_RUN_PARENT"):
+    for name in (child_env.CHILD, "MINNI_RUN_PARENT"):
         monkeypatch.delenv(name, raising=False)
     fields = capture_fields.CaptureFields(
         tool_log=[{"tool": "edit_file", "what": "a.py", "outcome": "ok"}]

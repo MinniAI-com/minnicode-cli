@@ -1,5 +1,5 @@
 """The terminal's chrome tool (tools/chrome.py): MinniCode's own profile, terminal and VS Code
-only, never a fleet child's, page text fenced, no credentials typed. No test starts a browser."""
+only, never a child agent's, page text fenced, no credentials typed. No test starts a browser."""
 
 import os
 import socket
@@ -9,7 +9,7 @@ import pytest
 
 from minni_code import extensions, safety
 from minni_code.core import config as config_module
-from minni_code.safety import child_rules as fleet_rules
+from minni_code.safety import child_rules as rules
 from minni_code.tools import chrome
 from minni_code.tools.fs import ToolError
 from tests.cases import each_case
@@ -19,12 +19,12 @@ def test_chrome_uses_minnicodes_own_profile_never_the_users():
     assert chrome.profile_dir() == str(config_module.user_home_dir() / "chrome")
 
 
-def test_desktop_never_offers_or_runs_chrome(monkeypatch, tmp_path):
+def test_an_app_never_offers_or_runs_chrome(monkeypatch, tmp_path):
     from minni_code.engine import agent
 
     class App(extensions.Extension):
-        def desktop_host(self):
-            return True
+        def own_browser(self):
+            return "This app has its own browser: use its tools instead of chrome."
 
         def hidden_tools(self):
             return frozenset({"chrome"})
@@ -35,7 +35,7 @@ def test_desktop_never_offers_or_runs_chrome(monkeypatch, tmp_path):
     assert "'name': 'chrome'" not in names
     with pytest.raises(ToolError) as e:
         chrome.chrome(str(tmp_path), "open", url="https://example.com")
-    assert "MinniBrowser" in str(e.value)
+    assert "its own browser" in str(e.value)
 
 
 def test_the_terminal_catalogues_chrome(tmp_path):
@@ -45,8 +45,8 @@ def test_the_terminal_catalogues_chrome(tmp_path):
     assert "chrome(action" in str(agent.session_tool_schemas(cfg))
 
 
-def test_a_fleet_child_never_gets_chrome():
-    assert "chrome" in fleet_rules.REFUSED_TOOLS
+def test_a_child_agent_never_gets_chrome():
+    assert "chrome" in rules.REFUSED_TOOLS
 
 
 def test_a_page_read_counts_as_reading_outside():

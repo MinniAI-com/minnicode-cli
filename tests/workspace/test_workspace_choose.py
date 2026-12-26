@@ -139,8 +139,8 @@ def test_a_home_already_there_is_kept(chooser, tmp_path):
 
 
 def _browser_profile(home):
-    """Desktop's Chromium profile in the home, as the running app leaves it."""
-    profile = home.joinpath(*workspace.BROWSER_PROFILE)
+    """An app's Chromium profile in the home, as the running app leaves it."""
+    profile = home / "app" / "electron"
     (profile / "Network").mkdir(parents=True)
     (profile / "Network" / "Cookies").write_text("c", encoding="utf-8")
     (profile / "Local Storage" / "leveldb").mkdir(parents=True)
@@ -167,7 +167,7 @@ def _busy(*names):
 def test_a_browser_file_the_running_app_holds_stays_behind_with_a_note(
     chooser, tmp_path, monkeypatch
 ):
-    # Desktop holds Network\Cookies open, so choosing a workspace from Desktop
+    # An app holds Network\Cookies open, so choosing a workspace from an app
     # failed every time with WinError 32 and changed nothing.
     home, _ = chooser
     _browser_profile(home)
@@ -178,8 +178,8 @@ def test_a_browser_file_the_running_app_holds_stays_behind_with_a_note(
     copied = target / ".minni_code"
     assert (copied / "config.json").is_file()
     assert (copied / "sessions" / "s1.json").is_file()
-    profile = copied.joinpath(*workspace.BROWSER_PROFILE)
-    assert (profile / "Local Storage" / "leveldb" / "000003.log").is_file()  # Desktop's prefs
+    profile = copied / "app" / "electron"
+    assert (profile / "Local Storage" / "leveldb" / "000003.log").is_file()  # An app's prefs
     assert not (profile / "Network" / "Cookies").exists()
     assert workspace.LEFT_BEHIND.format(n=1) in note
 
@@ -191,7 +191,7 @@ def test_the_browser_caches_and_lock_files_are_not_copied(chooser, tmp_path):
     target = tmp_path / "NewWs"
     _, note = workspace.choose(str(target))
     copied = target / ".minni_code"
-    profile = copied.joinpath(*workspace.BROWSER_PROFILE)
+    profile = copied / "app" / "electron"
     assert not (profile / "Cache").exists()
     assert not (profile / "lockfile").exists()
     assert not (profile / "Local Storage" / "leveldb" / "LOCK").exists()

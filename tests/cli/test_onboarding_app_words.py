@@ -1,4 +1,4 @@
-"""First-run dialogs speak the app's words when Desktop answers them."""
+"""First-run dialogs speak the app's words when an app answers them."""
 
 from types import SimpleNamespace
 
@@ -18,7 +18,7 @@ def test_the_app_says_settings_and_not_now(monkeypatch):
 
 
 def test_the_apps_own_drivers_get_the_apps_words(monkeypatch):
-    # Desktop's control agent passes its answer functions with no
+    # An app's control agent passes its answer functions with no
     # active reader, and the key dialog still said "Quit" and "/settings".
     from rich.console import Console
 

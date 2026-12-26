@@ -1,16 +1,16 @@
-"""What a fleet child may do. A fleet is several agents on one plan, a feature of MinniCode
-Desktop. Each agent is this engine started as a child, so its limits are here. Approving the plan
-approves edits inside the child's own worktree. Shell commands run unless they reach outside the
+"""What a child agent may do. A program can start this engine several times on one plan, one child
+agent for each task (core/child_agent.py), so its limits are here. Approving the plan approves
+edits inside the child's own worktree. Shell commands run unless they reach outside the
 worktree, run inline code, change a Windows app, call `gh` or hand a string to a shell (`bash -c`,
 `cmd /c`, `powershell -c`); those ask, through the orchestrator's one queue. Through run_shell and
 run_tests a child runs only read-only git (READ_ONLY_GIT) and no publishing command; the git tools
-that commit, switch branches or push, pr_create and delegate_task are refused, and so are /fleet,
-/spawn and /mcp. MCP tools only for the servers its agent names from the user's own config, as
+that commit, switch branches or push, pr_create and delegate_task are refused, and so are /spawn
+and /mcp. MCP tools only for the servers its agent names from the user's own config, as
 Start pinned them (MCP_TOOLS, mcp/session.py). The commands a child runs get an environment with no
 credentials (tool_env): git has no credential helper, no prompt, no ssh and no http.extraHeader, gh
 has no token and no config, and no ~/.netrc or _netrc is read. The orchestrator commits and merges
-the child's work, locally. The parent sets MINNI_FLEET_CHILD when it starts the child engine; every
-check here reads it.
+the child's work, locally. The parent says so in the child's environment when it starts it
+(core/child_agent.py), and every check here reads that.
 What runs without a question is the answer of the extension that started the child
 (extensions.decide); with none, everything that asks is declined."""
 
@@ -24,14 +24,13 @@ import tempfile
 from typing import Optional
 
 from minni_code import extensions, safety
-from minni_code.core import tool_records
+from minni_code.core import child_agent, tool_records
 
-ENV = "MINNI_FLEET_CHILD"
 # MinniCode's help is the developer's: a child works one task, the developer's event
-# log and fleet records are not its business, and nobody in a child answers "Read my errors" or
+# log and records are not its business, and nobody in a child answers "Read my errors" or
 # presses a proposal's Apply.
 HELP_TOOLS = tool_records.names(lambda tool: tool.child == tool_records.HELP)
-HELP_NOTE = "not available to a fleet child: MinniCode's help is for the developer's own session"
+HELP_NOTE = "not available to a child agent: MinniCode's help is for the developer's own session"
 # The app's own browser is never offered to a child, and refused by name too.
 BROWSER_TOOLS = (
     "browser_navigate",
@@ -50,10 +49,10 @@ REFUSED_TOOLS = (
     | {"mcp_start"}
     | frozenset(BROWSER_TOOLS)
 )
-REFUSED_COMMANDS = frozenset({"/fleet", "/spawn", "/approve", "/worktree", "/mcp", "/cd"})
+REFUSED_COMMANDS = frozenset({"/spawn", "/approve", "/worktree", "/mcp", "/cd"})
 # Offered and run only for a child whose agent names a server, for those servers and tools.
 MCP_TOOLS = tool_records.names(lambda tool: tool.child == tool_records.BY_GRANT)
-NO_MCP_NOTE = "not available to this fleet agent: its role names no MCP server"
+NO_MCP_NOTE = "not available to this child agent: its role names no MCP server"
 # The git subcommands a child may run through run_shell: they read, or stage in its worktree.
 READ_ONLY_GIT = frozenset(
     {"status", "diff", "log", "show", "grep", "blame", "add", "ls-files", "rev-parse"}
@@ -68,7 +67,7 @@ _POSIX_DASH_C = re.compile(r"^-[A-Za-z]*c[A-Za-z]*$")
 _CMD_SWITCHES = frozenset({"/c", "/k", "/r"})
 _PS_SWITCHES = frozenset({"-c", "-command", "-e", "-ec", "-enc", "-encodedcommand"})
 _PIECES = re.compile(r"\$\(|`|\(|\)")
-# A fleet child has an agent's words in its context, so the ways code or data leave or arrive
+# A child agent has an agent's words in its context, so the ways code or data leave or arrive
 # from the network ask. A script file still runs unasked: a child can write one and its tests run
 # it anyway, which only an OS sandbox would stop (README, the shell gate).
 _NETWORK = frozenset(
@@ -115,10 +114,7 @@ _PIPED_TO_RUNNER = re.compile(
     re.IGNORECASE,
 )
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-REFUSED_NOTE = "not available to a fleet child: MinniCode commits and merges its work"
-# Fleets and rooms are MinniCode Desktop's: what `/fleet` says when it is typed in a terminal,
-# which has none of them, a development checkout's included.
-DESKTOP_ONLY = "Agent fleets are in MinniCode Desktop: open its Fleet tab."
+REFUSED_NOTE = "not available to a child agent: MinniCode commits and merges its work"
 
 
 _GH_DIR: Optional[str] = None
@@ -136,26 +132,17 @@ def _empty_home() -> str:
     cargo config or a git config first."""
     global _EMPTY_HOME
     if _EMPTY_HOME is None or not os.path.isdir(_EMPTY_HOME):
-        _EMPTY_HOME = tempfile.mkdtemp(prefix="minni-fleet-home-")
+        _EMPTY_HOME = tempfile.mkdtemp(prefix="minni-child-home-")
     return _EMPTY_HOME
 
 
-# Set for a task list's builder only, holding the pinned test command: here it only says what kind
-# of session this is (engine/capture_fields.run_kind).
-TASK_LIST_ENV = "MINNI_FLEET_TASK_LIST"
-
-
-def is_child() -> bool:
-    return bool(os.environ.get(ENV))
-
-
-# Set for a child that was handed data another agent or a GitHub issue wrote. It only narrows, so
-# it holds with no extension too: a terminal such a child starts counts as having read outside.
-OUTSIDE_ENV = "MINNI_FLEET_OUTSIDE"
+is_child = child_agent.is_child
 
 
 def received_data() -> bool:
-    return is_child() and os.environ.get(OUTSIDE_ENV) == "1"
+    """A child that was handed data another agent or a GitHub issue wrote. It only narrows, so it
+    holds with no extension too: a terminal such a child starts counts as having read outside."""
+    return child_agent.told("OUTSIDE") == "1"
 
 
 # The only settings of the user's own git config a child's git gets. The whole
@@ -257,7 +244,7 @@ def tool_env(env: dict) -> dict:
     while GIT_CONFIG_GLOBAL keeps the user's own git settings (line endings, name)."""
     global _GH_DIR
     if _GH_DIR is None or not os.path.isdir(_GH_DIR):
-        _GH_DIR = tempfile.mkdtemp(prefix="minni-fleet-gh-")
+        _GH_DIR = tempfile.mkdtemp(prefix="minni-child-gh-")
     _empty_home()
     netrc = os.path.join(_EMPTY_HOME, "empty-netrc")
     if not os.path.isfile(netrc) or os.path.getsize(netrc):
@@ -306,6 +293,7 @@ def tool_env(env: dict) -> dict:
             "GH_CONFIG_DIR": _GH_DIR,
         }
     )
+    env.update(child_agent.marks())  # shell.child_env takes out every MINNI_ variable
     return env
 
 
@@ -364,8 +352,22 @@ def _git_refusal(args: list) -> Optional[str]:
 
 
 HIDDEN_IN_COMMAND = (
-    "a command holding a hidden or control character does not run in a fleet child: the "
+    "a command holding a hidden or control character does not run in a child agent: the "
     "developer would approve text that is not what runs"
+)
+
+
+# A command that plainly takes the child's marks away from what it starts, or gives it others. Not
+# every way to do so is seen.
+_UNMARKS = re.compile(
+    r"(?:(?<!\S)-u\s*|--unset[=\s]|\bunset\s+(?:-\w+\s+|\w+\s+)*|\benv:\\?)MINNI_[A-Z]+_"
+    r"(?:CHILD|TOOLS|OUTSIDE)\b|\bMINNI_[A-Z]+_(?:CHILD|TOOLS|OUTSIDE)\s*="
+    r"|\benv\s+(?:-i|-|--ignore-environment)\s.*minni",
+    re.IGNORECASE,
+)
+MARKS_STAY = (
+    "a MinniCode that this command starts is held to this child agent's rules, so its MINNI_ "
+    "variables stay as they are"
 )
 
 
@@ -378,6 +380,8 @@ def _shell_refusal(command: str) -> Optional[str]:
         return HIDDEN_IN_COMMAND
     if safety._PUBLISH.search(command) or safety._PR_OR_MERGE.search(command):
         return f"publishing, pull requests and merges are {REFUSED_NOTE}"
+    if _UNMARKS.search(command):
+        return MARKS_STAY
     for name, args in _commands(command):
         if name == "git":
             why = _git_refusal(args)
@@ -464,5 +468,5 @@ def refused(tool_name: str, args) -> Optional[str]:
         if not ask and prints_sign_in(command):
             ask = "it can print a saved sign-in"
         if ask:
-            return f"a fleet child's run_tests does not run this ({ask}); run_shell asks for it"
+            return f"a child agent's run_tests does not run this ({ask}); run_shell asks for it"
     return None

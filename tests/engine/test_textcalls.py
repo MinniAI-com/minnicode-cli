@@ -124,7 +124,7 @@ def test_a_hosted_open_model_does_not_get_this(tmp_path):
 
 
 def test_what_is_shown_never_holds_the_call():
-    # On a local model in Desktop, the JSON sat in the chat above its tool card.
+    # On a local model in an app, the JSON sat in the chat above its tool card.
     assert textcalls.shown(f"I'll read it.\n\n{CALL}", KNOWN) == "I'll read it."
     assert textcalls.shown(CALL, KNOWN) == ""
 

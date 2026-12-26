@@ -13,6 +13,7 @@ from minni_code.engine import session_life
 from minni_code.memory import memorydir, usage
 from minni_code.tools import memory_tools
 from minni_code.tools.fs import ToolError
+from tests import child_env
 
 SECRET_TEXT = "the deploy box answers on port 4471 behind the blue door"
 
@@ -45,14 +46,16 @@ def test_a_new_session_counts_once(tmp_path, monkeypatch):
     assert use.of("deploy-port").since == 1 and use.of("deploy-port").recalls == 0
 
 
-def test_a_resume_a_one_shot_run_and_a_fleet_or_run_child_count_nothing(tmp_path, monkeypatch):
+def test_a_resume_a_one_shot_run_and_a_child_agent_or_run_child_count_nothing(
+    tmp_path, monkeypatch
+):
     _save(tmp_path)
     resume = {"id": "20261208-120000-abcd1234", "messages": [], "usage": {}, "turns": 1}
     _start(tmp_path, monkeypatch, resume=resume)
     _start(tmp_path, monkeypatch, one_shot=True)
-    monkeypatch.setenv("MINNI_FLEET_CHILD", "1")
+    monkeypatch.setenv(child_env.CHILD, "1")
     _start(tmp_path, monkeypatch)
-    monkeypatch.delenv("MINNI_FLEET_CHILD")
+    monkeypatch.delenv(child_env.CHILD)
     monkeypatch.setenv("MINNI_RUN_PARENT", "run-1")
     _start(tmp_path, monkeypatch)
     monkeypatch.delenv("MINNI_RUN_PARENT")

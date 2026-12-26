@@ -8,9 +8,9 @@ its hooks and scripts are never run and its hooks file is never opened.
 
 Nothing loads before the person said yes to exactly the files shown: the yes is kept in
 `<home>/plugins.json` with a digest of those files (layout.digest_of), and a plugin whose files
-changed since is off until asked again. The gate is the same in every front end. A fleet child
-(and so a pipeline step) gets only the plugins its fleet's pin names, at the pinned digest
-(`MINNI_FLEET_PLUGINS`); a /spawn child and a
+changed since is off until asked again. The gate is the same in every front end. A child agent
+gets only the plugins the plan it works on names, at the digest pinned there
+(core/child_agent.told); a /spawn child and a
 `-p` run get none, and a role never preloads a plugin's skill (roles read only the person's own
 skills).
 """
@@ -22,6 +22,7 @@ import json
 import re
 from pathlib import Path
 
+from minni_code.core import child_agent
 from minni_code.custom.plugins import added, layout, state
 from minni_code.custom.plugins.layout import (
     MANIFEST,
@@ -45,12 +46,8 @@ def finders() -> list:
     return [ClaudeFinder(), added.MinnicodeFinder()]
 
 
-# A fleet child (safety/child_rules.ENV; a pipeline's steps run as one), a /spawn run child, and the
-# plugins a fleet's pin grants its children: named here, not imported, since custom/ sits below
-# the fleet.
-FLEET_CHILD_ENV = "MINNI_FLEET_CHILD"
+# Set in a /spawn run's child.
 RUN_CHILD_ENV = "MINNI_RUN_PARENT"
-GRANT_ENV = "MINNI_FLEET_PLUGINS"
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 
 
@@ -58,7 +55,7 @@ _DIGEST = re.compile(r"[0-9a-f]{64}")
 class Grant:
     """Which plugins reach this process. `every`: a session the person drives, where each plugin
     that is on in plugins.json does. Otherwise only `pinned` (plugin id to the digest its files
-    must still hash to): a fleet child's grant from its fleet's pin, or nothing."""
+    must still hash to): a child agent's grant from its plan, or nothing."""
 
     every: bool = False
     pinned: tuple = ()
@@ -77,7 +74,7 @@ class Grant:
 
 
 def parse_grant(raw: str) -> tuple:
-    """`MINNI_FLEET_PLUGINS`'s ((id, digest), ...): a JSON list of {"id", "digest"}. Anything
+    """A child agent's grant as ((id, digest), ...): a JSON list of {"id", "digest"}. Anything
     that does not hold together grants nothing, never part of it."""
     try:
         items = json.loads(raw or "[]")
@@ -99,16 +96,16 @@ def parse_grant(raw: str) -> tuple:
 
 
 def grant_here() -> Grant:
-    """A session the person drives: every plugin that is on. A fleet child: only what its
-    fleet's pin grants. A /spawn run and a `-p` run: none."""
+    """A session the person drives: every plugin that is on. A child agent: only what its
+    plan grants. A /spawn run and a `-p` run: none."""
     import os
 
     from minni_code.tools import shell
 
     if shell.ONE_SHOT or os.environ.get(RUN_CHILD_ENV):
         return Grant()
-    if os.environ.get(FLEET_CHILD_ENV):
-        return Grant(pinned=parse_grant(os.environ.get(GRANT_ENV, "")))
+    if child_agent.is_child():
+        return Grant(pinned=parse_grant(child_agent.told("PLUGINS") or ""))
     return Grant(every=True)
 
 
@@ -187,7 +184,7 @@ def contents(plugin: Found):
 
 def _contents(plugin: Found, grant: Grant | None = None):
     """The bytes of a plugin's files, read again and checked against what this process may load
-    (the person's yes, or a fleet pin's digest): None when they no longer match (changed since),
+    (the person's yes, or a plan's pinned digest): None when they no longer match (changed since),
     so nothing changed is ever delivered."""
     wanted = (grant or Grant(every=True)).digest_for(plugin)
     if wanted is None:

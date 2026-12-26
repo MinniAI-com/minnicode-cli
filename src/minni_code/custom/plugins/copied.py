@@ -5,7 +5,7 @@ MinniCode agent (instructions cut to the 2,000 cap, Claude Code's tools mapped t
 which only narrow; a `model` dropped and said so), and MinniCode's own (`minnicode/agents`, JSON)
 are taken as they are. Each goes through the saved agents' own checks and is never written over
 one of the person's. Only a plugin that is on, and only the bytes the yes was pinned to
-(plugins.contents), are copied. A playbook or a step is named and left where it is.
+(plugins.contents), are copied. A part of another kind is named and left where it is.
 """
 
 from __future__ import annotations
@@ -85,7 +85,7 @@ def agent_from_markdown(text: str, fallback: str) -> tuple:
         if dropped:
             notes.append("tools MinniCode has no group for were left out: " + ", ".join(dropped))
     if front.get("model"):
-        notes.append(f"its model ({front['model']}) was dropped: an agent uses the fleet's model")
+        notes.append(f"its model ({front['model']}) was dropped: an agent uses the plan's model")
     return raw, notes
 
 
@@ -121,12 +121,14 @@ def copy(name: str, savers: Optional[dict[str, Callable]] = None) -> list:
     lines = []
     parts = offered(plugin)
     if not parts:
-        return [f"{plugin.name} has no agents, playbooks or steps to copy."]
+        return [f"{plugin.name} has nothing to copy into your library."]
+    order = [*savers]  # a kind that names another is copied after it
+    parts.sort(key=lambda part: order.index(part[0]) if part[0] in savers else len(order))
     for kind, rel in parts:
         word = kind[:-1]
         stem = Path(rel).stem
         if kind not in savers:
-            lines.append(f"{word} {stem}: playbooks and steps are copied in MinniCode Desktop")
+            lines.append(f"{word} {stem}: not copied, the terminal keeps agents only")
             continue
         text = contents[rel].decode("utf-8", errors="replace")
         notes = []

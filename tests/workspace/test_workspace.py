@@ -13,6 +13,7 @@ from minni_code import workspace
 from minni_code.cli import workspace_cli
 from minni_code.core import config
 from minni_code.workspace import WorkspaceError
+from tests import child_env
 from tests.cases import each_case
 
 
@@ -22,7 +23,7 @@ def ws(tmp_path, monkeypatch):
     top.mkdir()
     monkeypatch.setenv(workspace.ENV, str(top))
     monkeypatch.delenv(workspace.ANY_ROOT_ENV, raising=False)
-    monkeypatch.delenv("MINNI_FLEET_CHILD", raising=False)
+    monkeypatch.delenv(child_env.CHILD, raising=False)
     monkeypatch.delenv("MINNI_RUN_PARENT", raising=False)
     return top
 
@@ -390,7 +391,7 @@ def test_a_child_or_a_rig_is_left_where_it_started(ruled, tmp_path, monkeypatch)
     each_case(
         _case_test_a_child_or_a_rig_is_left_where_it_started,
         "name",
-        ["MINNICODE_ANY_ROOT", "MINNI_FLEET_CHILD", "MINNI_RUN_PARENT"],
+        ["MINNICODE_ANY_ROOT", child_env.CHILD, "MINNI_RUN_PARENT"],
         ruled=ruled,
         tmp_path=tmp_path,
         monkeypatch=monkeypatch,
@@ -508,17 +509,6 @@ def test_a_new_project_starts_with_a_commit_and_a_clean_tree(ws):
     assert git(root, "status", "--porcelain").stdout == ""
 
 
-def test_new_rooms_number_themselves(ws):
-    assert workspace.new_room().name == "Safe Room 1"
-    assert workspace.new_room().name == "Safe Room 2"
-
-
-def test_untitled_projects_number_themselves_and_skip_a_taken_name(ws):
-    workspace.new("Project 1")
-    assert workspace.new_untitled().name == "Project 2"
-    assert workspace.new_untitled().name == "Project 3"
-
-
 def test_the_workspace_itself_is_never_a_project(ws):
     assert workspace.is_workspace_itself(str(ws))
     assert workspace.is_workspace_itself(str(ws / ".minni_code"))
@@ -563,7 +553,7 @@ def _case_test_a_word_is_not_ignored_when_the_home_is_set(tmp_path, monkeypatch,
     """With MINNI_CODE_HOME set (a portable copy, a rig) there is no workspace to look a name up
     in, and the word was dropped: `minnicode updte` opened a session."""
     monkeypatch.setenv("MINNI_CODE_HOME", str(tmp_path / "home"))
-    monkeypatch.delenv("MINNI_FLEET_CHILD", raising=False)
+    monkeypatch.delenv(child_env.CHILD, raising=False)
     monkeypatch.delenv("MINNI_RUN_PARENT", raising=False)
     with pytest.raises(SystemExit) as e:
         workspace_cli.enter(typed, one_shot=False)
@@ -580,9 +570,9 @@ def test_a_word_is_not_ignored_when_the_home_is_set(tmp_path, monkeypatch):
     )
 
 
-def test_a_fleet_child_with_a_name_is_still_left_alone(tmp_path, monkeypatch):
+def test_a_child_agent_with_a_name_is_still_left_alone(tmp_path, monkeypatch):
     monkeypatch.setenv("MINNI_CODE_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("MINNI_FLEET_CHILD", "1")
+    monkeypatch.setenv(child_env.CHILD, "1")
     workspace_cli.enter("anything", one_shot=False)  # returns: the child's root is its worktree
 
 

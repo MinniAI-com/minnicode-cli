@@ -8,6 +8,8 @@ another way, so they are held to the same rule here:
   is asked for each .env below the folder: would you name this one? What it surely leaves out
   (`! -name '.env*'`) or surely does not pick (`-name '*.py'`) is not handed on. What cannot be
   told is;
+- a wildcard in the command (`-name '*.json'`) asks the same for each secrets file it fits, and one
+  that a program gets in quotes (`git diff -- '*.json'`) hands it those files;
 - the names go on through pipes, $(...), <(...), variables, loops and xargs;
 - a program that only counts, lists, moves or checks files (`wc -l`, `ls`, `grep -l`) may have
   them. Any other may print them, and the command is refused.
@@ -18,11 +20,13 @@ opens files by itself, a list of names read from a file and a copy made first ar
 
 from __future__ import annotations
 
+import fnmatch
 import glob
 import itertools
 import os
 import re
 import subprocess
+import time
 from dataclasses import dataclass, replace
 from typing import Iterator, Optional
 
@@ -37,24 +41,125 @@ from minni_code.tools.find_tests import (
     glob_matches,
     plain_regex,
 )
-from minni_code.tools.fs import ToolError, is_secret_path
-from minni_code.tools.shell_text import BETWEEN, CLOSES, OPENS, Command, parse
+from minni_code.tools.fs import ToolError, asks_for_a_secret, is_secret_path, only_a_secret
+from minni_code.tools.shell_text import BETWEEN, CLOSES, OPENS, SHOWN_AGAIN, Command, parse
 
 _SKIPPED_FOLDERS = (".git", "node_modules", ".venv", "venv")
 _MAX_FOLDERS = 2000
+_EVERY_FOLDER = 20_000
+_SECONDS = 3.0
 _MAX_FILES = 200  # .env files looked at below one folder
 _DEEP = 8  # a command in a command in a command
+_MAX_PLACES = 1000  # that one wildcard names
 _GIT_SECONDS = 5
 
 
-def env_files(folder: str) -> Iterator[str]:
-    """Every .env below `folder`, as a path from it. Looks at a bounded number of folders."""
+# `secrets.*` is a secrets file, but in a project's code it is a module: grep --include='*.py' runs
+# beside a secrets.py. A command that names it or fills it in (`cat *.py`) is refused all the same.
+_CODE = re.compile(
+    r"secrets\.(?:pyi?|pyc|[cm]?[jt]sx?|go|rs|rb|java|kt|cs|php|swift|c|h|cc|cpp|hpp|ex|exs|scala|vue|"
+    r"html?|css|md|rst)"
+)
+TOKENS = re.compile(r"[\s\"'=(),;|&<>]+")
+
+
+def wildcards_in(text: str) -> list[tuple[str, str]]:
+    """(the folder it starts from, the name) of each wildcard a command names: `src/**/*.json` is
+    ("src", "*.json"). Not a bare `*`, which asks for no kind of file."""
+    found = []
+    for token in TOKENS.split(text):
+        *folders, name = token.replace("\\", "/").split("/")
+        if re.search(r"[*?\[]", name) and name not in ("*", "*.*", "**"):
+            fixed = itertools.takewhile(lambda f: not re.search(r"[*?\[]", f), folders)
+            found.append(("/".join(fixed) or ("/" if token[:1] == "/" else ""), name.lower()))
+    return found
+
+
+def own_wildcards(command: str, judged: frozenset[str]) -> set[str]:
+    """Those of the `judged` wildcards that only a find, a grep, an rg or git ls-files gets: the
+    shell fills none of them in, and what they fit is judged here, not there."""
+    own, others = set(), set()
+
+    def go(text: str, nesting: int) -> None:
+        for c in parse(text):
+            words = [
+                Word("".join(p[1] for p in w if p[0] == "text"), True, False, []) for w in c.words
+            ]
+            bare = bare_words(words)
+            program = _program(bare[0]) if bare else ""
+            if program == "git":
+                program = next((w.text for w in bare[1:] if w.text in ("ls-files", "grep")), "")
+            for word, parts in zip(words, c.words, strict=True):
+                filled = any(
+                    p[0] == "text" and not p[2] and re.search(r"[*?\[]", p[1]) for p in parts
+                )
+                mine = program in _SEARCHES and (not filled or word.text.startswith("-"))
+                (own if mine else others).update((word.text, word.text.partition("=")[2]))
+                for inside in [p[1] for p in parts if p[0] == "run"] + (
+                    [word.text] if program in SHELLS and " " in word.text else []
+                ):
+                    if nesting < _DEEP:
+                        go(inside, nesting + 1)
+            for feed in c.feeds:
+                if isinstance(feed, str) and nesting < _DEEP:
+                    go(feed, nesting + 1)
+
+    if judged:
+        go(command, 0)
+    return {word for word in own - others if word in judged and "/" not in word}
+
+
+class TooMany(Exception):
+    """A limit was reached, a look failed or a link is among the files, so what a wildcard fits is
+    not known: then its name decides (shell.command_escape_reason). Every limit that a judged
+    wildcard depends on ends here or counts as a secrets file, never as none."""
+
+
+def is_a_link(path: str) -> bool:
+    """The file has another name somewhere, so this one says nothing about what is in it: a link, or
+    a hard link outside a dependency's folder (some installers make those for every file)."""
+    if os.path.islink(path):
+        return True
+    try:
+        return os.stat(path).st_nlink > 1 and os.path.isfile(path) and not _is_installed(path)
+    except OSError:
+        return True
+
+
+def is_a_secrets_file(path: str) -> bool:
+    return is_secret_path(os.path.basename(path)) or is_secret_path(os.path.realpath(path))
+
+
+def _is_installed(path: str) -> bool:
+    return bool({*path.split(os.sep)} & {*_SKIPPED_FOLDERS})
+
+
+def secret_files(folder: str, wildcards=(), every=False, follows=True) -> Iterator[str]:
+    """Every .env below `folder`, every file whose name is only ever a secret's (fs.only_a_secret)
+    outside a dependency's folder, and every other secrets file whose name one of the wildcards
+    fits, as a path from it. Looks at a bounded number of folders. `every`: the wildcards run
+    because of what is found here, so no folder but .git is passed over, a link that one fits counts
+    as well, and TooMany says that some were not looked at. `follows`: what reads the files opens a
+    link too, as a recursive grep does not."""
+    until = time.monotonic() + _SECONDS
+    skipped = _SKIPPED_FOLDERS[:1] if every else _SKIPPED_FOLDERS
     for looked, (here, dirs, files) in enumerate(os.walk(folder), 1):
-        dirs[:] = [d for d in dirs if d not in _SKIPPED_FOLDERS]
+        dirs[:] = [d for d in dirs if d not in skipped]
+        ours = not every or not {*here[len(folder) :].split(os.sep)} & {*_SKIPPED_FOLDERS}
         for name in files:
-            if name.lower().startswith(".env") and is_secret_path(name):
-                yield os.path.relpath(os.path.join(here, name), folder).replace(os.sep, "/")
-        if looked >= _MAX_FOLDERS:
+            low = name.lower()
+            fits = any(fnmatch.fnmatchcase(low, w) for w in wildcards)
+            path = os.path.join(here, name)
+            if every and fits and is_a_link(path) and (follows or not os.path.islink(path)):
+                yield os.path.relpath(path, folder).replace(os.sep, "/")
+            elif (fits or low.startswith(".env") or (ours and only_a_secret(name))) and (
+                (is_secret_path(name) and not _CODE.fullmatch(low))
+                or (fits and os.path.islink(path) and is_secret_path(os.path.realpath(path)))
+            ):
+                yield os.path.relpath(path, folder).replace(os.sep, "/")
+        if every and (looked >= _EVERY_FOLDER or time.monotonic() > until):
+            raise TooMany
+        if not every and looked >= _MAX_FOLDERS:
             return
 
 
@@ -63,8 +168,8 @@ def env_files(folder: str) -> Iterator[str]:
 
 @dataclass(frozen=True)
 class _File:
-    env: str  # the .env, from the folder that was searched
-    finder: str  # the program that names it
+    env: str  # the .env or other secrets file, from the folder that was searched
+    finder: str  # the program that names it, or the wildcard that takes it in
     paths: tuple = ()  # how it may be written on the line that names it; () is not known
     folder: bool = False  # what is handed on is a folder above it
     contents: bool = False  # an archive that holds it, not its name
@@ -87,7 +192,7 @@ _WRAPPERS = frozenset(
     "env command time nice nohup exec builtin sudo timeout gtimeout stdbuf caffeinate "
     "busybox".split()
 )
-_SHELLS = frozenset("sh bash zsh dash ksh".split())
+SHELLS = frozenset("sh bash zsh dash ksh".split())
 _CD = frozenset({"cd", "chdir", "pushd"})
 _READS_NAMES = frozenset({"read", "mapfile", "readarray"})
 _SETS = frozenset("export local declare typeset readonly".split())
@@ -98,18 +203,26 @@ _NO_TEXT = frozenset(
         "[ [[ : alias b2sum basename break cd chflags chgrp chmod chown cksum continue cp dirname "
         "ditto du echo exit export false file find gcp gfind gmv grm gstat gwc install ln local ls "
         "md5 md5sum mkdir mv popd printf pushd pwd readlink realpath return rm rmdir rsync scp set "
-        "sha1sum sha256sum sha512sum shasum shift stat sum tar test touch trash true unlink unset "
-        "wc xattr zip"
+        "sha1sum sha256sum sha512sum shasum shift stat sum tar test touch trash tree true unlink "
+        "unset wc xattr zip"
     ).split()
 )
 _GIT_NO_TEXT = frozenset(
-    "add check-attr check-ignore checkout hash-object mv reset restore rm stage status "
+    "add check-attr check-ignore checkout hash-object ls-files mv reset restore rm stage status "
     "update-index".split()
 )
+_SEARCHES = left_out.GREPS | {"find", "gfind", "rg", "ls-files"}
 _EDITORS = {"sed": r"-[nErsuz]*i|--in-place", "perl": r"-[pnlaw0]*i", "ruby": r"-[pnlaw]*i"}
 _SAME_LINES = frozenset("sort gsort head tail uniq tac tee cat shuf tr".split())
 _TAR = frozenset({"tar", "bsdtar", "gtar"})
 _PACKS = frozenset("gzip gunzip zcat gzcat bzip2 bunzip2 xz unxz zstd unzstd lz4 pv dd".split())
+# They can keep what they are handed, a name or a text, in a file or for a later command.
+STORES = (
+    _NO_TEXT
+    | _PACKS
+    | _TAR
+    | frozenset("tee split csplit sponge eval source . trap exec parallel gxargs env".split())
+)
 _SHOWS = frozenset(
     "cat strings grep egrep fgrep head tail less more od xxd hexdump sed awk base64 tee tr cut "
     "sort".split()
@@ -122,7 +235,7 @@ def _program(word: Word) -> str:
     return name[:-4] if name.lower().endswith(".exe") else name
 
 
-def _bare(words: list[Word]) -> list[Word]:
+def bare_words(words: list[Word]) -> list[Word]:
     """The words from the program on: `nice -n 5 cat` runs cat."""
     while words and _program(words[0]) in _WRAPPERS:
         words = words[1:]
@@ -167,19 +280,28 @@ class _Reader:
     """Goes through a command and keeps, for every pipe and variable, the .env files it carries.
     In `held`, "f" is the variable f, and "={}" is the text {} that xargs or find puts a name in."""
 
-    def __init__(self, root: str, in_order: bool):
+    def __init__(self, root: str, in_order: bool, wildcards: list[str], every: bool):
+        self.every = every
         self.in_order = in_order  # an option after the first file is still an option
+        self.wildcards = wildcards  # every one the command names
         self.found: Optional[Printed] = None
-        self.values: dict[str, str] = {"PWD": root}  # what the command sets itself
+        self.values: dict[str, str] = {}  # what the command sets itself
         self.depth = 0
         self.below: dict[str, list[str]] = {}
+        self.links: set[str] = set()  # files that only count because they are links
 
     # -- names ---------------------------------------------------------------------------------
 
     def _env_files(self, folder: str) -> list[str]:
         folder = os.path.realpath(folder)
         if folder not in self.below:
-            self.below[folder] = list(itertools.islice(env_files(folder), _MAX_FILES))
+            found = secret_files(folder, self.wildcards, self.every)
+            self.below[folder] = list(itertools.islice(found, _MAX_FILES))
+            self.links |= {
+                f for f in self.below[folder] if not is_a_secrets_file(os.path.join(folder, f))
+            }
+            if self.every and next(found, None):
+                raise TooMany
         return self.below[folder]
 
     def _named(self, finder: str, places: list[Word], cwd: str, keep=None) -> list[_File]:
@@ -187,7 +309,7 @@ class _Reader:
         files = []
         for place, folder in self._places(places, cwd):
             for env in self._env_files(folder):
-                if keep is None or keep(env):
+                if keep is None or keep(env, place):
                     files.append(_File(env, finder, _written(place, env)))
         return files
 
@@ -201,14 +323,33 @@ class _Reader:
                 found.append((None, cwd))
                 continue
             if word.wild:
+                fits = glob.iglob(os.path.join(cwd, word.text))
                 texts = [
                     os.path.relpath(p, cwd) if not os.path.isabs(word.text) else p
-                    for p in itertools.islice(glob.iglob(os.path.join(cwd, word.text)), 1000)
+                    for p in itertools.islice(fits, _MAX_PLACES)
                 ]
+                if self.every and next(fits, None):
+                    raise TooMany
             found += [(t, os.path.join(cwd, t)) for t in texts]
         if not words:
             found = [(".", cwd)]
         return [(place, folder) for place, folder in found if os.path.isdir(folder)]
+
+    def _tar_places(self, tar: "_Tar", cwd: str) -> tuple[list[Word], str]:
+        """What a tar packs and the folder it does so in. The shell fills a wildcard in where the
+        command is, and tar looks the names up below its -C."""
+        if tar.folder.wild or not tar.folder.sure:
+            return [Word("", False, False, [])], cwd
+        folder = os.path.join(cwd, tar.folder.text)
+        if folder == os.path.join(cwd, ""):
+            return tar.places, cwd
+        filled = [
+            Word(os.path.relpath(path, cwd), True, False, [])
+            for word in tar.places
+            if word.wild and word.sure
+            for path in itertools.islice(glob.iglob(os.path.join(cwd, word.text)), _MAX_PLACES)
+        ]
+        return tar.places + filled, folder
 
     def _listed(self, program: str, args: list[Word], cwd: str) -> list[_File]:
         """The .env files a program names, or packs into an archive, on its output."""
@@ -221,11 +362,13 @@ class _Reader:
                 return []
             places = [a for a in plain if a.text in read[1]][0 if whole else 1 :]
             if program == "rg":
-                return self._named("rg", places, cwd) if left_out.shows_hidden(texts) else []
+                return self._named("rg", places, cwd, lambda e, _: left_out.rg_prints(e, texts))
             if not left_out.recursive(texts):
                 return []
             known = texts if self.in_order else []
-            return self._named("grep", places, cwd, lambda e: left_out.grep_prints(_last(e), known))
+            return self._named(
+                "grep", places, cwd, lambda e, place: left_out.grep_prints(e, known, place)
+            )
         if program in ("ls", "gls"):
             flags = {c for t in texts if re.match(r"-\w", t) for c in t[1:]}
             shown = bool(flags & set("aAf") or {"--all", "--almost-all"} & set(texts))
@@ -234,19 +377,42 @@ class _Reader:
             return [f for f in tops if shown or f.paths[0][0] != "."]
         if program in ("du", "tree"):
             shown = any(re.match(r"-\w*a|--all$", t) for t in texts)
-            return self._named(program, plain, cwd) if shown else []
+            if program == "du" and not shown:
+                return []
+            return self._named(
+                program, plain, cwd, lambda e, _: shown or not re.search(r"(^|/)\.", e)
+            )
         if program in _TAR:
-            tar = _Tar(texts)
+            tar = _Tar(args)
             if not (tar.packs and tar.to_screen):
                 return []
             files = self._named(
                 "tar",
-                [Word(p, True, False, []) for p in tar.places],
-                os.path.join(cwd, tar.folder),
-                lambda e: not any(glob_matches(x, _last(e)) for x in tar.skips),
+                *self._tar_places(tar, cwd),
+                lambda e, _: not any(glob_matches(x, _last(e)) for x in tar.skips),
             )
             return [replace(f, contents=True) for f in files]
         return self._git_names(args, cwd) if program == "git" else []
+
+    def _taken_in(self, program: str, args: list[Word], cwd: str) -> list[_File]:
+        """The secrets files that a wildcard fits which the program gets as it is written: python's
+        rglob, `git diff -- '*.json'`. What the shell fills in is judged on the files it gives
+        (shell._wildcard_files_reason), and a search on what it searches."""
+        if program in SHELLS | _SEARCHES:
+            return []
+        files = []
+        for word in args:
+            somewhere = word.wild and _HERE in word.text  # `$d/*.json`: any folder below this one
+            if word.wild and not somewhere and word.text[:1] != "-":
+                if program in _SHOWS or next(glob.iglob(os.path.join(cwd, word.text)), None):
+                    continue
+            for folder, name in wildcards_in(word.text):
+                below = cwd if somewhere else os.path.join(cwd, os.path.expanduser(folder))
+                for env in self._env_files(below):
+                    if any(fnmatch.fnmatchcase(p, name) for p in env.lower().split("/")):
+                        shown = os.path.relpath(os.path.join(below, env), cwd)
+                        files.append(_File(shown, name))
+        return files
 
     def _git_names(self, args: list[Word], cwd: str) -> list[_File]:
         """What a git command names, asked of git itself: it knows which files are ignored."""
@@ -280,6 +446,8 @@ class _Reader:
         try:
             done = git.run_bytes(cwd, ["ls-files", "-z", *asked, "--", *specs], _GIT_SECONDS)
             named = {os.fsdecode(p) for p in done.stdout.split(b"\0")}
+            if done.returncode:
+                named = set(below)
         except (OSError, ToolError, subprocess.SubprocessError):
             named = set(below)
         return [_File(env, "git", _written(".", env)) for env in below if env in named]
@@ -305,7 +473,7 @@ class _Reader:
                 word.sure = False
             else:
                 word.files += held.get(value, [])
-                known = self.values.get(value, os.environ.get(value))
+                known = self.values.get(value, cwd if value == "PWD" else os.environ.get(value))
                 if value in held or known is None:
                     word.text += _HERE
                     word.sure = False
@@ -315,6 +483,8 @@ class _Reader:
 
     def _walk(self, text: str, cwd: str, held: dict, given: list) -> list[_File]:
         """The files a command text names on its output; `given` are the ones on its input."""
+        if self.every and self.depth >= _DEEP:
+            raise TooMany
         if self.found or self.depth >= _DEEP:
             return []
         self.depth += 1
@@ -348,7 +518,7 @@ class _Reader:
             while words and _ASSIGNED.match(words[0].text):
                 array = self._set(words[0], held)
                 words = words[1:]
-            words = _bare(words)
+            words = bare_words(words)
             if command.after != "(":
                 array = ""  # only NAME=( starts a list
             if command.after == "(":
@@ -403,7 +573,7 @@ class _Reader:
         program, args = _program(words[0]), words[1:]
         if streams:
             shows = program in _SHOWS and not command.to_file
-            if shows or (program in _TAR and _Tar([a.text for a in args]).unpacks_to_screen):
+            if shows or (program in _TAR and _Tar(args).unpacks_to_screen):
                 self._say(program, streams)
             streams = streams if program in _PACKS else []
         if program in _READS_NAMES:
@@ -419,7 +589,7 @@ class _Reader:
                 if _ASSIGNED.match(word.text):
                     self._set(word, held)
             return []
-        if program in _SHELLS and command.here:
+        if program in SHELLS and command.here:
             for text in command.here:
                 self._walk(text, cwd, dict(held), [])
         if program in ("find", "gfind"):
@@ -427,9 +597,12 @@ class _Reader:
         if program in ("xargs", "gxargs", "parallel"):
             self._xargs(program, args, incoming, cwd, held)
             return incoming
+        if program in SHELLS and incoming and all(a.text.startswith("-") for a in args):
+            self._say(program, incoming)  # `... | sed 's/^/cat /' | sh`: the names are its commands
         handed = _files(args)
-        if handed or program in _SHELLS:
-            self._opens(words, handed, cwd, held)
+        taken = self._taken_in(program, args, cwd)
+        if handed or taken or program in SHELLS:
+            self._opens(words, handed + taken, cwd, held)
         kept = _lines_left(program, [a.text for a in args], incoming)
         return streams + self._listed(program, args, cwd) + handed + kept
 
@@ -495,14 +668,14 @@ class _Reader:
 
     def _opens(self, words: list[Word], files: list[_File], cwd: str, held: dict) -> None:
         """A program is handed these files: does it print one?"""
-        words = _bare(words)
+        words = bare_words(words)
         if not words:
             return
         program, args = _program(words[0]), words[1:]
         texts = [a.text for a in args]
         if program in ("xargs", "gxargs"):
             return self._xargs(program, args, files, cwd, held)
-        if program in _SHELLS:
+        if program in SHELLS:
             at = next((i for i, t in enumerate(texts) if re.fullmatch(r"-\w*c", t)), None)
             if at is not None:
                 given = dict.fromkeys((*"0123456789@*", "={}", "=" + _HERE), files)
@@ -518,7 +691,7 @@ class _Reader:
             else:
                 files += inside if left_out.recursive(texts) else []
                 known = texts if self.in_order else []
-                files = [f for f in files if left_out.grep_prints(f.name, known)]
+                files = [f for f in files if left_out.grep_prints(f.env, known)]
         elif program in _EDITORS and any(re.match(_EDITORS[program], t) for t in texts):
             return
         elif program == "git":
@@ -532,7 +705,10 @@ class _Reader:
             self._say(program, files)
 
     def _say(self, program: str, files: list[_File]) -> None:
-        self.found = self.found or Printed(program, files[0].env, files[0].finder)
+        told = next((f for f in files if f.env not in self.links), None)
+        if self.found is None and told is None:
+            raise TooMany
+        self.found = self.found or Printed(program, told.env, told.finder)
 
 
 _XARGS_LONG = frozenset(
@@ -620,14 +796,15 @@ _TAR_VALUE = frozenset({*"fbCXT", "exclude"})
 class _Tar:
     """What a tar command does, from its words."""
 
-    def __init__(self, texts: list[str]):
-        self.places: list[str] = []
+    def __init__(self, args: list[Word]):
+        self.places: list[Word] = []
         self.skips: list[str] = []
-        self.folder = archive = ""
+        self.folder = Word("", True, False, [])
+        archive = ""
         given: set[str] = set()
         waiting: list[str] = []  # options whose value is a word still to come
-        for i, word in enumerate(texts):
-            values = []
+        for i, arg in enumerate(args):
+            values, word = [], arg.text
             if waiting:
                 values = [(waiting.pop(0), word)]
             elif word.startswith("--"):
@@ -649,14 +826,14 @@ class _Tar:
                 given |= set(word)
                 waiting = [letter for letter in word if letter in _TAR_VALUE]
             else:
-                self.places.append(word)
+                self.places.append(arg)
             for option, value in values:
                 archive = value if option == "f" else archive
-                self.folder = value if option == "C" else self.folder
+                self.folder = replace(arg, text=value) if option == "C" else self.folder
                 if option == "exclude" and not self.places:
                     self.skips.append(value)  # GNU's tar uses it only for the folders after it
         self.packs = "c" in given and bool(self.places)
-        self.to_screen = archive in ("", "-")
+        self.to_screen = archive in ("", "-") or bool(SHOWN_AGAIN.fullmatch(archive))
         self.unpacks_to_screen = {"x", "O"} <= given
 
 
@@ -664,12 +841,15 @@ class _Tar:
 _HANDS_ON = re.compile(r"-exec|-ok|xargs|parallel|read|mapfile|\$|`|<\(|tar\b|<<")
 
 
-def printed(root: str, command: str) -> Optional[Printed]:
-    """The first .env this command would print because one part of it hands it to another."""
-    if not _HANDS_ON.search(command or ""):
+def printed(root: str, command: str, judged=frozenset()) -> Optional[Printed]:
+    """The first secrets file this command would print because one part of it hands it to another,
+    or a wildcard does. `judged`: the wildcards that run because of what is there."""
+    # One that spells a secrets file's name was refused by it (shell._secret_reference).
+    names = [n for _folder, n in wildcards_in(command or "") if not asks_for_a_secret(n)]
+    if not names and not _HANDS_ON.search(command or ""):
         return None
     root = os.path.realpath(root)
-    reader = _Reader(root, not left_out.files_first(command))
+    reader = _Reader(root, not left_out.files_first(command), names, bool(judged))
     left = reader._walk(command, root, {}, [])
     packed = [f for f in left if f.contents]
     if packed:

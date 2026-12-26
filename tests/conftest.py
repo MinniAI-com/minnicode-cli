@@ -1,4 +1,5 @@
 import os
+import re
 import runpy
 import subprocess
 import tempfile
@@ -49,7 +50,7 @@ _methods = _account.methods
 _OFFLINE_WAYS = {"google": False, "password": True, "signup": True}
 _account.methods = lambda http=None: _methods(http) if http is not None else dict(_OFFLINE_WAYS)
 
-# Nor a real desktop notice, in this process or in an engine a test starts: the switch inside
+# Nor a real notice on the screen, in this process or in an engine a test starts: the switch inside
 # show_notice, inherited through the environment.
 os.environ[_notices.NO_NOTICES_ENV] = "1"
 
@@ -312,8 +313,9 @@ def fresh_home(monkeypatch, home):
     monkeypatch.setenv("MINNI_API_URL", "http://127.0.0.1:9")
     for name in ("MINNI_RUN_ID", "MINNI_RUN_PARENT", "MINNI_RUN_TITLE", "MINNI_RUN_BRANCH"):
         monkeypatch.delenv(name, raising=False)
-    # A test run inside a fleet child (safety/child_rules.py) must not run every test as a child.
-    monkeypatch.delenv("MINNI_FLEET_CHILD", raising=False)
+    # A test run inside a child agent (safety/child_rules.py) must not run every test as a child.
+    for name in [n for n in os.environ if re.fullmatch(r"MINNI_[A-Z]+_CHILD", n)]:
+        monkeypatch.delenv(name)  # core/child_agent.py: any name makes this a child agent
     monkeypatch.setattr(config_module, "USER_CONFIG_DIR", home)
     monkeypatch.setattr(config_module, "USER_ENV_PATH", home / ".env")
     monkeypatch.setattr(config_module, "USER_CONFIG_PATH", home / "config.json")

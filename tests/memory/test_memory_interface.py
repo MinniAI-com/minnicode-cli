@@ -10,7 +10,7 @@ from pathlib import Path
 
 from rich.console import Console
 
-from minni_code import memory
+from minni_code import extensions, memory
 from minni_code.cli.commands import SessionState, handle_command
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
@@ -94,10 +94,20 @@ def test_manifest_matches_loader():
     assert files == {d.file for d in loader.ON_DEMAND}
 
 
-def test_only_a_desktop_session_is_told_what_desktop_adds():
+def test_an_app_adds_what_it_has_and_the_words_that_ask_for_it():
+    class App(extensions.Extension):
+        def more_knowledge(self, name):
+            return "THE APP: its own parts" if name == "minnicode.md" else ""
+
+        def knowledge_words(self, name):
+            return ("workbench",) if name == "minnicode.md" else ()
+
     terminal = loader.on_demand_text("minnicode.md")
-    assert "fleet_edit" not in terminal and "Settings (Ctrl+,)" not in terminal
-    assert "are in MinniCode Desktop only" in terminal
+    assert loader.for_message("why won't my workbench start?", set())[1] == []
+    extensions.plug_in(App())
+    assert loader.on_demand_text("minnicode.md") == f"{terminal.rstrip()}\n\nTHE APP: its own parts"
+    assert "minnicode.md" in loader.for_message("why won't my workbench start?", set())[1]
+    assert "THE APP" not in loader.on_demand_text("running.md")
 
 
 # --- the ENVIRONMENT turn (P5) ------------------------------------------------------
@@ -340,10 +350,8 @@ def test_a_question_about_minnicode_delivers_minnicode_md():
         _case_test_a_question_about_minnicode_delivers_minnicode_md,
         "message",
         [
-            "why won't my fleet start?",
             "How do I change my API key in MinniCode",
-            "what is the Safe Room",
-            "can a playbook skip a step's check",
+            "why does minnicode ask twice?",
             "connect an MCP server for Notion",
         ],
     )

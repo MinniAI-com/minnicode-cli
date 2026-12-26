@@ -20,7 +20,7 @@ not post the details anywhere public before a fix is out.
 
 A good report has:
 
-- the version (`minnicode --version`), the front end (terminal or MinniCode Desktop) and the operating system;
+- the version (`minnicode --version`), where you ran it (your terminal, or VS Code) and the operating system;
 - the steps to reproduce it, as small as you can make them;
 - what happened, and what you expected the approval prompt or the refusal to do;
 - what someone could do with it.
@@ -36,7 +36,8 @@ just as well.
   in it unless you ask us not to.
 - When we decide it is not a vulnerability, we say why in the thread.
 
-We make no promise about how fast any of this happens.
+We aim to confirm that we received your report within 5 business days. How long a fix takes depends on
+the problem, and we tell you in the thread when it is out.
 
 ## Supported versions
 

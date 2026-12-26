@@ -242,3 +242,33 @@ def test_long_commands_are_read_quickly():
 @pytest.mark.skipif(not shutil.which("rg"), reason="needs ripgrep")
 def test_a_ripgrep_of_hidden_files_is_still_refused(root):
     assert shell.command_escape_reason(root, "rg --hidden KEY . --exclude='.env*'")
+
+
+def test_an_include_is_held_against_the_whole_path_as_macos_grep_does(tmp_path):
+    """`--include='*conf*'` was taken for a name: BSD grep read conf/.env and printed it."""
+    (tmp_path / "conf").mkdir()
+    (tmp_path / "conf" / ".env").write_text("k=CANARY\n", encoding="utf-8")
+    (tmp_path / "conf" / "a.py").write_text("k = 1\n", encoding="utf-8")
+    root = str(tmp_path)
+    for command in (
+        "grep -rh k --include='*conf*' .",
+        "grep -rh k --include='./conf/*' .",
+        "grep -rh k --include='*/conf/*' .",
+        "grep -rh k --include='conf/*' conf",
+        "grep -rl k --include='conf/*' conf | xargs cat",
+    ):
+        assert shell.command_escape_reason(root, command), command
+    for command in (
+        "grep -rh k --include='*.py' .",
+        "grep -rh k --include='*.py' conf",
+        "grep -rh k --include='./conf/*' --exclude='.env*' .",
+        "grep -rl k --include='*.py' . | xargs cat",
+    ):
+        assert shell.command_escape_reason(root, command) is None, command
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows drops a dot at the end of a name")
+def test_a_sed_that_takes_dot_slash_off_is_no_path(tmp_path):
+    """Models write it after a find; it was refused with a sentence about Windows."""
+    command = "find . -name '*.py' | sed 's|^\\./||' | sort"
+    assert shell.command_escape_reason(str(tmp_path), command) is None

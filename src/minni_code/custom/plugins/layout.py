@@ -2,7 +2,7 @@
 
 A plugin is Claude Code's layout as it is: `.claude-plugin/plugin.json`, `skills/<name>/SKILL.md`,
 `commands/<name>.md`, an MCP list (`.mcp.json`, or `mcpServers` in plugin.json), Claude Code's
-agents (`agents/<name>.md`) and MinniCode's own library parts (`minnicode/agents`, `playbooks`,
+agents (`agents/<name>.md`) and MinniCode's own library parts (`minnicode/agents`, an app's kinds,
 `steps`, the library's JSON), and parts MinniCode never uses (`hooks/`, scripts). Only the
 files MinniCode would use are read, and their names and bytes make the plugin's digest: the yes
 is pinned to it. A hook file is never opened,
@@ -27,7 +27,8 @@ INSTALLED = "installed_plugins.json"
 MAX_FILE_BYTES = 1_000_000  # a file MinniCode would use, bigger than this, is not read
 MAX_PARTS = 200  # skills or commands read from one plugin
 # The library's own JSON a plugin may carry, copied only on the person's /plugins copy.
-LIBRARY_KINDS = ("agents", "steps", "playbooks")  # in the order they may name each other
+LIBRARY = "minnicode"  # its folder: <kind>/<name>.json, of any kind an app keeps
+MAX_KINDS = 20
 PLUGIN_ROOT = "${CLAUDE_PLUGIN_ROOT}"
 SOURCE_LABELS = {"claude": "Claude Code", "minnicode": "added to MinniCode"}
 # Named on the card as not used, from whether the folder or key exists: never opened.
@@ -72,7 +73,7 @@ class Found:
 
     @property
     def library_names(self) -> list:
-        """ "agent reviewer", "playbook etl": what /plugins copy would offer the library."""
+        """ "agent reviewer": what /plugins copy would offer the library."""
         out = [f"agent {Path(rel).stem}" for rel in self.parts.agents]
         for rel in self.parts.library:
             kind, name = rel.split("/")[1], Path(rel).stem
@@ -189,9 +190,10 @@ def _listed(root: Path, folder: str, suffix: str) -> list:
 def library_files(root: Path) -> tuple:
     """(Claude Code's agent files, MinniCode's library files), by name only."""
     agents = _listed(root, "agents", ".md")
-    library = []
-    for kind in LIBRARY_KINDS:
-        library += _listed(root, f"minnicode/{kind}", ".json")
+    top, library = root / LIBRARY, []
+    if top.is_dir() and not top.is_symlink():
+        for kind in sorted(os.listdir(top))[:MAX_KINDS]:
+            library += _listed(root, f"{LIBRARY}/{kind}", ".json")
     return tuple(agents), tuple(library)
 
 

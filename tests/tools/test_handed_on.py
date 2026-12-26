@@ -428,3 +428,61 @@ def test_long_commands_are_judged_quickly(root):
     ):
         shell._handed_on_reason(root, command)
     assert time.monotonic() - started < 5
+
+
+PRINTS_ALL = [
+    "grep -rn k .",
+    "grep -rh k conf",
+    "rg k",
+    "rg k -t json",
+    "find . -type f -exec cat {} +",
+    "find . -type f | xargs cat",
+    "ls conf | xargs -I{} cat conf/{}",
+    "du -a | cut -f2 | xargs cat",
+    "tar cf - . | tar xOf -",
+    "grep -rl k . | xargs cat",
+]
+SKIPS_IT = [
+    "grep -rn k src",
+    "grep -rn k . --exclude='credentials.json'",
+    "grep -rn k . --include='*.py'",
+    "rg k -g '!credentials.json'",
+    "find . -type f ! -name credentials.json -exec cat {} +",
+    "grep -rln k .",
+    "ls -la conf",
+]
+# Windows' shells read a command in another way, so there the name is refused, left out or not.
+WINDOWS_REFUSES = ["find . -type f ! -name credentials.json -exec cat {} +"]
+
+
+def test_a_file_that_is_only_ever_a_secret_is_held_to_the_env_rule(tmp_path):
+    """`grep -rn k .` printed credentials.json, where a .env was refused. Names that are often
+    something else (.npmrc, secrets.py, a test's *.pem) stay as they were, and so do the ones in a
+    dependency's folder: `grep -rn word .` would run in hardly any project."""
+    for folder in ("conf", "src", "node_modules/m", "tests/certs"):
+        (tmp_path / folder).mkdir(parents=True)
+    (tmp_path / "src" / "a.py").write_text("k = 1\n", encoding="utf-8")
+    for other in (
+        ".npmrc",
+        "src/secrets.py",
+        "tests/certs/ca.pem",
+        "node_modules/m/credentials.json",
+    ):
+        (tmp_path / other).write_text("k\n", encoding="utf-8")
+    root = str(tmp_path)
+    stricter = WINDOWS_REFUSES if os.name == "nt" else []
+
+    def refused(commands):
+        reasons = {c: _reason(root, c) for c in commands}
+        return {c: reason for c, reason in reasons.items() if reason is not None}
+
+    with_no_secret_there = refused(PRINTS_ALL + SKIPS_IT)
+    assert list(with_no_secret_there) == stricter
+    for reason in with_no_secret_there.values():
+        assert "'credentials.json' is a secrets file" in reason
+    for secret in ("credentials.json", "id_rsa", "service-account-prod.json", "x.tfstate"):
+        (tmp_path / "conf" / secret).write_text("k CANARY\n", encoding="utf-8")
+        assert [c for c in PRINTS_ALL if secret not in (_reason(root, c) or "")] == []
+        if secret == "credentials.json":
+            assert list(refused(SKIPS_IT)) == stricter
+        (tmp_path / "conf" / secret).unlink()

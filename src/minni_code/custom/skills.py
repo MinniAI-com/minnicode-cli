@@ -1,4 +1,4 @@
-"""Skills: the user's and the project's own playbooks, plain Markdown files loaded only when
+"""Skills: the user's and the project's own instructions, plain Markdown files loaded only when
 needed.
 
 A skill lives in <MinniCode home>/skills/<name>.md (the user's, every project) or

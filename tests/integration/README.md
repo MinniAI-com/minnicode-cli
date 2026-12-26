@@ -36,8 +36,7 @@ silently drops any file that is not declared package data: one wheel, named
 version matching, and all three console scripts (`minnicode`, `minni`, `minni-code`) in
 `entry_points.txt`.
 
-Then the wheel is installed in a fresh environment, and `tests/repo/test_terminal_has_no_desktop.py` runs against it:
-no Desktop tool, command, help or module, with every switch set.
+Then the wheel is installed in a fresh environment, and its `minnicode` command starts.
 
 `node tests/integration/wheel_build.mjs`. Runs in CI.
 

@@ -20,7 +20,7 @@ WHY = (
 )
 ROWS = [
     ("trimmed", "Trimmed  when, who, which session, outside mark (recommended)"),
-    ("full", "Full     also the model, the first save and fleet agents"),
+    ("full", "Full     also the model, the first save and child agents"),
     ("off", "Off      only the mark for a memory saved after outside reading"),
 ]
 WORDS = {"trimmed": "trimmed", "full": "full", "off": "off (outside mark only)"}
@@ -45,12 +45,12 @@ def _raw():
 
 
 def due() -> bool:
-    """Whether the first-use question is still to be asked: unset, a person to ask, not a fleet
+    """Whether the first-use question is still to be asked: unset, a person to ask, not a child
     or run child, not a rig (MINNICODE_NO_NOTICES)."""
     from minni_code.core import notices
-    from minni_code.safety import child_rules as fleet_rules
+    from minni_code.safety import child_rules
 
-    if is_set() or fleet_rules.is_child() or os.environ.get("MINNI_RUN_PARENT"):
+    if is_set() or child_rules.is_child() or os.environ.get("MINNI_RUN_PARENT"):
         return False
     return not os.environ.get(notices.NO_NOTICES_ENV)
 

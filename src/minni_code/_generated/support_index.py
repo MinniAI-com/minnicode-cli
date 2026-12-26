@@ -20,11 +20,13 @@ ENTRIES = (
     },
     {
         "section": "1. Splitting MINNI.md (`/memory apply`)",
-        "heading": '/init agents wrote nothing, or "AGENTS.md here is MinniCode Desktop\'s memory stub"',
-        "patterns": ("AGENTS\\.md\\s+here\\s+is\\s+MinniCode\\s+Desktop's\\s+memory\\s+stub",),
-        "cause": '`/init agents` drafts the repo\'s `AGENTS.md` and writes it only after your yes. It wrote nothing when: you chose No, Enter or Esc; the reply had no draft ("No AGENTS.md was proposed"); the draft matched the file ("already says this"); it held something shaped like a key or password; it ran past 300 lines. It does not run in a `-p` run (nobody to say yes), and it leaves MinniCode Desktop\'s memory stub alone. While it runs, the file tools are refused ("nothing is written until the person says yes"). `CLAUDE.md` is read, never changed.',
-        "fix": 'run `/init agents` again in a terminal session and pick "Yes, write AGENTS.md", or "Write it to AGENTS.minnicode.md instead" to compare first. In Desktop, plain `/init` writes the project\'s notes to `MINNI.md`.',
-        "id": "init-agents-wrote-nothing-or-139053",
+        "heading": '/init agents wrote nothing, or "AGENTS.md here is a memory stub that an app wrote"',
+        "patterns": (
+            "AGENTS\\.md\\s+here\\s+is\\s+a\\s+memory\\s+stub\\s+that\\s+an\\s+app\\s+wrote",
+        ),
+        "cause": '`/init agents` drafts the repo\'s `AGENTS.md` and writes it only after your yes. It wrote nothing when: you chose No, Enter or Esc; the reply had no draft ("No AGENTS.md was proposed"); the draft matched the file ("already says this"); it held something shaped like a key or password; it ran past 300 lines. It does not run in a `-p` run (nobody to say yes), and it leaves a stub that an app keeps for its own memory alone. While it runs, the file tools are refused ("nothing is written until the person says yes"). `CLAUDE.md` is read, never changed.',
+        "fix": 'run `/init agents` again in a terminal session and pick "Yes, write AGENTS.md", or "Write it to AGENTS.minnicode.md instead" to compare first.',
+        "id": "init-agents-wrote-nothing-or-424cc8",
     },
     {
         "section": "1. Splitting MINNI.md (`/memory apply`)",
@@ -300,7 +302,7 @@ ENTRIES = (
         "section": "1. Splitting MINNI.md (`/memory apply`)",
         "heading": 'MinniCode asks before moving to another folder, or "change_folder …" is refused',
         "patterns": ("change_folder",),
-        "cause": "`change_folder` and `/cd` start the session again in another folder with the same conversation. A folder the person's latest message names moves at once; any other one asks for a typed `y`, even in auto mode, because that folder's own settings, notes and trust would apply. A folder MinniCode never works in (a drive root, a system folder, MinniCode's own home, a link) is refused like a launch there. A `-p` run and the apps (Desktop, VS Code) do not move: the apps open each project from their project list.",
+        "cause": "`change_folder` and `/cd` start the session again in another folder with the same conversation. A folder the person's latest message names moves at once; any other one asks for a typed `y`, even in auto mode, because that folder's own settings, notes and trust would apply. A folder MinniCode never works in (a drive root, a system folder, MinniCode's own home, a link) is refused like a launch there. A `-p` run and VS Code do not move.",
         "fix": 'name the folder in the message ("work in C:\\Apps\\demo"), or type `/cd <folder>`. To make a new folder, ask for it ("make a folder called demo and work there"); its parent must exist. In a `-p` run, start MinniCode in that folder.',
         "id": "minnicode-asks-before-moving-to-261925",
     },
@@ -392,7 +394,7 @@ ENTRIES = (
             "Chrome\\s+is\\s+not\\s+open:\\s+call\\s+chrome\\s+with\\s+action\\s+open",
         ),
         "cause": "the `chrome` tool (terminal and VS Code) found no Chrome, Edge or Chromium installed, or was asked to read, click or type before opening a page. It uses MinniCode's own profile in its home (`chrome`), never yours.",
-        "fix": 'install Google Chrome; the model opens a page first. In MinniCode Desktop the browser pane is the browser ("MinniCode Desktop has its own browser").',
+        "fix": "install Google Chrome; the model opens a page first.",
         "id": "no-chrome-edge-or-chromium-found-c37c89",
     },
     {
@@ -446,8 +448,8 @@ ENTRIES = (
         "section": "2. The model does not use what is in memory (0.8.0)",
         "heading": 'A saved memory does not come up, or comes up too often ("(delivered memory: …)")',
         "patterns": ("\\(delivered\\s+memory:.*?\\)",),
-        "cause": "MinniCode attaches a saved memory to a message only when all of these hold: Memory delivery is `mine` (/settings > Session); the memory was saved by the person (`/remember` or Desktop's Memory section, so its file says `by: you`), not by the model; the first 2,000 characters of the message hold every word of one of its triggers; that trigger has two real words (words under three letters such as CI, UI and DB, and common words such as \"the\", do not count: write `ci setup pipeline`, not `ci setup`); it was not already delivered this session (`/clear` starts the session's count again); fewer than 2 were delivered with this message and fewer than 5 this session. A memory saved with Memory sources `off` has no `by` line and is never delivered; saving it says so. A memory the model saved and the person then edited in Desktop is theirs, with triggers worked out again from its name and text.",
-        "fix": "`/memory triggers <name>` shows what brings it up; `/memory triggers <name> words, words` sets better ones (commas between triggers), `--derived` goes back to the worked-out ones. `/memory` marks a memory that came up in 8 or more of the last 30 sessions: narrow its triggers. A memory the model saved: save it yourself with `/remember`. In Desktop, Settings > Memory shows what brings each of your memories up and how often it did, marks one that comes up too often, and Edit has a Triggers field; a model's memory becomes yours when you Edit it.",
+        "cause": "MinniCode attaches a saved memory to a message only when all of these hold: Memory delivery is `mine` (/settings > Session); the memory was saved by the person (`/remember`, so its file says `by: you`), not by the model; the first 2,000 characters of the message hold every word of one of its triggers; that trigger has two real words (words under three letters such as CI, UI and DB, and common words such as \"the\", do not count: write `ci setup steps`, not `ci setup`); it was not already delivered this session (`/clear` starts the session's count again); fewer than 2 were delivered with this message and fewer than 5 this session. A memory saved with Memory sources `off` has no `by` line and is never delivered; saving it says so. A memory the model saved is the person's once they save it again with `/remember`, with triggers worked out again from its name and text.",
+        "fix": "`/memory triggers <name>` shows what brings it up; `/memory triggers <name> words, words` sets better ones (commas between triggers), `--derived` goes back to the worked-out ones. `/memory` marks a memory that came up in 8 or more of the last 30 sessions: narrow its triggers. A memory the model saved: save it yourself with `/remember`.",
         "id": "a-saved-memory-does-not-come-up-050e57",
     },
     {
@@ -504,7 +506,7 @@ ENTRIES = (
         "patterns": (
             "so\\s+a\\s+memory\\s+review\\s+waits\\s+for\\s+a\\s+session\\s+that\\s+has\\s+not:\\s+/clear\\s+starts\\s+one\\.",
         ),
-        "cause": "`/memory review` (or Review memories in Desktop) in a session that read a web page, an MCP answer or MinniCode's records. A review proposes changes to your memory, and a planted line in what was read must not steer it.",
+        "cause": "`/memory review` in a session that read a web page, an MCP answer or MinniCode's records. A review proposes changes to your memory, and a planted line in what was read must not steer it.",
         "fix": "`/clear`, or open a new chat, then start the review again.",
         "id": "so-a-memory-review-waits-for-a-2507d1",
     },
@@ -550,7 +552,7 @@ ENTRIES = (
         "patterns": (
             "a\\s+trigger\\s+cannot\\s+hold\\s+a\\s+comma:\\s+commas\\s+separate\\s+triggers\\.",
         ),
-        "cause": "`/memory triggers` was given a trigger with a comma in it. (Desktop's Triggers field splits on commas itself, so it says this only to an older or hand-made request.)",
+        "cause": "`/memory triggers` was given a trigger with a comma in it.",
         "fix": "write each trigger without commas; a comma starts the next trigger.",
         "id": "a-trigger-cannot-hold-a-comma-511df3",
     },
@@ -560,8 +562,8 @@ ENTRIES = (
         "patterns": (
             "Not\\s+delivered:\\s+this\\s+file\\s+was\\s+written\\s+or\\s+changed\\s+outside\\s+MinniCode",
         ),
-        "cause": "the memory's file says you saved it, but it does not carry the signature MinniCode adds when you save one (with `/remember`, or in Desktop's Memory section). It was edited by hand, or written by a program: a command you approved, a repo's `npm test`, any command in auto mode. MinniCode does not deliver it, so a planted memory cannot pass as yours.",
-        "fix": "if it is yours, save it again: `/remember` in the terminal, or Edit and save in Settings > Memory. If you did not write it, `/forget <name>` (or Delete in Desktop), and treat the repo whose commands ran as hostile.",
+        "cause": "the memory's file says you saved it, but it does not carry the signature MinniCode adds when you save one (with `/remember`). It was edited by hand, or written by a program: a command you approved, a repo's `npm test`, any command in auto mode. MinniCode does not deliver it, so a planted memory cannot pass as yours.",
+        "fix": "if it is yours, save it again with `/remember`. If you did not write it, `/forget <name>`, and treat the repo whose commands ran as hostile.",
         "id": "not-delivered-this-file-was-81cec0",
     },
     {
@@ -618,7 +620,7 @@ ENTRIES = (
         "patterns": (
             "Copied\\s+this\\s+project's\\s+MINNI\\.md\\s+to\\s+MinniCode's\\s+home\\s+\\(.*?\\)\\.\\s+MinniCode\\s+reads\\s+and\\s+writes\\s+that\\s+copy\\s+from\\s+now\\s+on;\\s+the\\s+file\\s+in\\s+the\\s+project\\s+is\\s+left\\s+as\\s+it\\s+is\\.",
         ),
-        "cause": "you said yes to using the `MINNI.md` (or MinniCode Desktop's `AGENTS.md`) of a project you opened in the terminal. It is copied once, byte for byte; a `copied-from-project.txt` in the notes folder records it.",
+        "cause": "you said yes to using the `MINNI.md` (or an `AGENTS.md` that MinniCode wrote) of a project you opened in the terminal. It is copied once, byte for byte; a `copied-from-project.txt` in the notes folder records it.",
         "fix": "none needed. Edits to the project's own `MINNI.md` after this are not read by the terminal: edit the home copy (or ask the agent to), or delete the notes folder's `MINNI.md` and `copied-from-project.txt` to copy it again on the next launch.",
         "id": "copied-this-project-s-minni-md-3f7423",
     },
@@ -689,7 +691,7 @@ ENTRIES = (
         "patterns": (
             "'grep'\\s+would\\s+print\\s+'\\.env':\\s+use\\s+the\\s+search_files\\s+tool,\\s+or\\s+add\\s+\\-\\-exclude='\\.env\\*'",
         ),
-        "cause": "`grep -r` over a project with a `.env`. It also comes when the command's `--exclude='.env*'` does not hold: a later `--include='*'` takes the file back in, an option before it uses it up as its value (`-e --exclude=...`), it stands after `--`, or the command has an option MinniCode does not know.",
+        "cause": "`grep -r` over a project with a `.env`, or with another file that is only ever a secret, such as `credentials.json`, an SSH key or `*.tfstate`. The message names the file. It also comes when the command's `--exclude='.env*'` does not hold: a later `--include='*'` takes the file back in, an option before it uses it up as its value (`-e --exclude=...`), it stands after `--`, or the command has an option MinniCode does not know.",
         "fix": "as the message says; `grep -rl` (names only) and `--include='*.py'` also run. Put `--exclude` after any `--include`. For `rg` the message says to leave out the option that shows hidden files.",
         "id": "grep-would-print-env-use-the-04c827",
     },
@@ -699,7 +701,7 @@ ENTRIES = (
         "patterns": (
             "'cat'\\s+would\\s+print\\s+'\\.env',\\s+which\\s+'find'\\s+hands\\s+it:\\s+add\\s+!\\s+\\-name\\s+'\\.env\\*'\\s+to\\s+the\\s+find,",
         ),
-        "cause": "one part of the command finds files and another prints them (`find . -type f -exec cat {} +`, `find . | xargs grep x`, a loop, `cat $(...)`), and a `.env` of the project is among them. It is the same rule as for `grep -r`. \"would print '.env' out of the archive\" is a `tar` that goes to the screen. MinniCode also refuses when it cannot tell whether the file is left out, for example with only `-size` or `-newer`.",
+        "cause": "one part of the command finds files and another prints them (`find . -type f -exec cat {} +`, `find . | xargs grep x`, a loop, `cat $(...)`), and a `.env` or such a secrets file is among them. It is the same rule as for `grep -r`. \"would print '.env' out of the archive\" is a `tar` that goes to the screen. MinniCode also refuses when it cannot tell whether the file is left out, for example with only `-size` or `-newer`.",
         "fix": "as the message says: leave the file out (`! -name '.env*'` in a `find`, `--exclude='.env*'` in a `grep` or a `tar`), or pick the files by name (`-name '*.py'`). Programs that only count, list, move or check files (`wc -l`, `ls`, `grep -l`) run as they are.",
         "id": "cat-would-print-env-which-find-4283a4",
     },
@@ -718,7 +720,7 @@ ENTRIES = (
         "heading": '"Remembered for you: …" or "Remembered for this project: …"',
         "patterns": ("Remembered\\s+for\\s+you:", "Remembered\\s+for\\s+this\\s+project:"),
         "cause": 'the agent saved a memory on its own (saves do not ask). "You" loads in every project; "this project" only in this folder.',
-        "fix": 'if it should not be kept, `/forget <name>` (the name is in the line). `/memory` lists what is saved. In Desktop the same save is a line in the chat, "MinniCode saved a memory on its own", with View: it opens Settings > Memory at that memory, where Forget removes it. A memory saved while working in a repo you do not trust is worth a look.',
+        "fix": "if it should not be kept, `/forget <name>` (the name is in the line). `/memory` lists what is saved. A memory saved while working in a repo you do not trust is worth a look.",
         "id": "remembered-for-you-or-remembered-bae374",
     },
     {
@@ -746,7 +748,7 @@ ENTRIES = (
         "heading": '"(a saved memory may be out of date: …)"',
         "patterns": ("\\(a\\s+saved\\s+memory\\s+may\\s+be\\s+out\\s+of\\s+date:.*?\\)",),
         "cause": 'your message read as a correction ("no, ...", "don\'t ...", "you should ...") and shared at least two words with a saved memory\'s name, description or triggers. The model got a note naming that memory: if your message corrects it, save it again under the same name. For a memory you saved with `/remember`, the note asks it to tell you instead. The note carries the name only, never the memory\'s text, and names each memory once a session.',
-        "fix": "nothing to do. If the model saved it again, `/memory <name>` shows the new text and date. If the match was wrong, the model was told to ignore it. A memory you saved is never rewritten: edit it with `/remember` or Desktop's Settings > Memory.",
+        "fix": "nothing to do. If the model saved it again, `/memory <name>` shows the new text and date. If the match was wrong, the model was told to ignore it. A memory you saved is never rewritten: edit it with `/remember`.",
         "id": "a-saved-memory-may-be-out-of-date",
     },
     {
@@ -754,7 +756,7 @@ ENTRIES = (
         "heading": 'A correction changed nothing, and no "(a saved memory may be out of date: …)" line showed',
         "patterns": ("\\(a\\s+saved\\s+memory\\s+may\\s+be\\s+out\\s+of\\s+date:.*?\\)",),
         "cause": 'the note is a guess from words and stays quiet when unsure. No note when the message does not open as a correction ("no, ...", "wrong, ...", "don\'t ..."); when it is about the present moment ("yet", "for now", "not now", "right now", "this time", "later", "until", "hold on", "wait for", "I\'m still ..."); when it shares fewer than two words with the memory, counting neither the project folder\'s name nor small words; or when the shared words are in the memory\'s description only and are fewer than three.',
-        "fix": 'say it with the memory\'s subject ("no, the package manager is pnpm"), ask outright ("update the package-manager memory: pnpm"), or change it yourself: `/remember package-manager: Use pnpm.` or Desktop\'s Settings > Memory. `/memory` lists the names.',
+        "fix": 'say it with the memory\'s subject ("no, the package manager is pnpm"), ask outright ("update the package-manager memory: pnpm"), or change it yourself: `/remember package-manager: Use pnpm.` `/memory` lists the names.',
         "id": "a-correction-changed-nothing-and-f29ab8",
     },
     {
@@ -763,8 +765,8 @@ ENTRIES = (
         "patterns": (
             "not\\s+saved:.*?is\\s+a\\s+memory\\s+the\\s+person\\s+saved,\\s+so\\s+only\\s+they\\s+change\\s+it",
         ),
-        "cause": "the model called `save_memory` over a memory you saved (`by: you`: `/remember` or Desktop's Settings > Memory), or one with no `by` line (saved by an older version, or while Memory sources was Off), which counts as yours. MinniCode refuses it: the file is unchanged, nothing is asked, and the model is told to tell you what it would change. A rewrite would also turn the memory into the model's, which memory upkeep may put away.",
-        "fix": "if the change is right, make it yourself: `/remember <name>: <the new text>`, or Edit in Desktop's Settings > Memory. If the memory is one the model saved long ago and you want it to keep it up to date, `/forget <name>` and let it save it again. While Memory sources is Off, a memory with no `by` line is not refused (nothing there says whose it is).",
+        "cause": "the model called `save_memory` over a memory you saved (`by: you`, with `/remember`), or one with no `by` line (saved by an older version, or while Memory sources was Off), which counts as yours. MinniCode refuses it: the file is unchanged, nothing is asked, and the model is told to tell you what it would change. A rewrite would also turn the memory into the model's, which memory upkeep may put away.",
+        "fix": "if the change is right, make it yourself: `/remember <name>: <the new text>`. If the memory is one the model saved long ago and you want it to keep it up to date, `/forget <name>` and let it save it again. While Memory sources is Off, a memory with no `by` line is not refused (nothing there says whose it is).",
         "id": "not-saved-is-a-memory-the-person-4f8121",
     },
     {
@@ -1017,6 +1019,16 @@ ENTRIES = (
     },
     {
         "section": "5. Teams and git",
+        "heading": "\"Refused: '.minnicode/notes/plan.md'. MinniCode writes only in its own folders in .minnicode/, because another program may keep its plan in the others.\"",
+        "patterns": (
+            "Refused:\\s+'\\.minnicode/notes/plan\\.md'\\.\\s+MinniCode\\s+writes\\s+only\\s+in\\s+its\\s+own\\s+folders\\s+in\\s+\\.minnicode/,\\s+because\\s+another\\s+program\\s+may\\s+keep\\s+its\\s+plan\\s+in\\s+the\\s+others\\.",
+        ),
+        "cause": "a tool or a command would write, move or delete something in a folder in `.minnicode/` that is not MinniCode's: its own are `skills/`, `OnDemandMemory/`, `archive/` and `worktrees/`. Such a folder can hold what another program runs, and MinniCode cannot tell it from a folder of yours. Reading it, committing it and copying it work.",
+        "fix": "keep the file in `docs/`, or directly in `.minnicode/`. To keep using the folder, move it out of `.minnicode/` yourself, in your own terminal: `mv .minnicode/notes docs/notes`.",
+        "id": "refused-minnicode-notes-plan-md-19943f",
+    },
+    {
+        "section": "5. Teams and git",
         "heading": "\"No branch or commit named '…' in this repository.\"",
         "patterns": (
             "No\\s+branch\\s+or\\s+commit\\s+named\\s+'.*?'\\s+in\\s+this\\s+repository\\.",
@@ -1106,6 +1118,22 @@ ENTRIES = (
         "cause": "a rule covers the command word for word, or with more words and the common options MinniCode knows for that program. Any other option, a program it has no list for, a path outside the project, or the same command run in a subfolder asks.",
         "fix": 'save the exact command: choose "don\'t ask again" at its prompt.',
         "id": "a-command-asks-although-a-don-t-cb7a94",
+    },
+    {
+        "section": "7. Settings",
+        "heading": 'A command is refused because a folder "looks like a git repository"',
+        "patterns": ("looks\\s+like\\s+a\\s+git\\s+repository",),
+        "cause": "git before 2.38 uses any folder that holds what a repository holds, and runs the programs that folder's settings name. A downloaded project can bring one along. A newer git is told by MinniCode to refuse such a folder.",
+        "fix": "update git. If it is a bare repository of your own: `git --git-dir=<folder> ...`.",
+        "id": "a-command-is-refused-because-a-70c930",
+    },
+    {
+        "section": "7. Settings",
+        "heading": 'MinniCode says "Your git is ..." when it starts',
+        "patterns": ("Your\\s+git\\s+is",),
+        "cause": "a downloaded folder can look like a repository and make git start a program. MinniCode tells git to refuse such a folder, and git before 2.38 does not know that setting. There MinniCode refuses the commands where it sees it. It cannot see a script that starts git by itself. It says this once for each version of git.",
+        "fix": "update git. On Ubuntu 22.04: `sudo add-apt-repository ppa:git-core/ppa`, then `sudo apt update` and `sudo apt install git`.",
+        "id": "minnicode-says-your-git-is-when-7f4dea",
     },
     {
         "section": "7. Settings",
@@ -1228,14 +1256,14 @@ ENTRIES = (
     },
     {
         "section": "8. Versions and rollback",
-        "heading": '"MinniCode X is no longer offered: releases before 0.8.4 update through a PowerShell line that Microsoft Defender blocks" (or HTTP 410 "... is no longer offered" from the install line)',
+        "heading": '"MinniCode X is no longer offered: releases before 0.24.0 can run a program that a downloaded project names in its git settings" (or "... is no longer offered" from the install line)',
         "patterns": (
-            "MinniCode.*?is\\s+no\\s+longer\\s+offered:\\s+releases\\s+before\\s+0\\.8\\.4\\s+update\\s+through\\s+a\\s+PowerShell\\s+line\\s+that\\s+Microsoft\\s+Defender\\s+blocks",
+            "MinniCode.*?is\\s+no\\s+longer\\s+offered:\\s+releases\\s+before\\s+0\\.24\\.0\\s+can\\s+run\\s+a\\s+program\\s+that\\s+a\\s+downloaded\\s+project\\s+names\\s+in\\s+its\\s+git\\s+settings",
             "is\\s+no\\s+longer\\s+offered",
         ),
-        "cause": 'every release before 0.8.4 updated by starting `powershell ... irm | iex`, which Defender blocks (section 10). They are no longer published and minniai.com refuses them. Before 0.8.6 the same request for one before 0.7.0 said "cannot run any more".',
-        "fix": "0.8.4 is the oldest offered; anything from `minnicode update --list` works.",
-        "id": "minnicode-x-is-no-longer-offered-7fb8c7",
+        "cause": 'every release before 0.24.0 has that hole ([our notice](https://github.com/MinniAI-com/minnicode-cli/security/advisories/GHSA-6qq3-6j9q-256p)), so minniai.com refuses them (HTTP 410). MinniCode shows the site\'s own sentence when it stops offering a newer one. Up to 0.26.0 the same request ended in "Could not find MinniCode X on the download service" with "410 Gone" for 0.8.4 to 0.23.0.',
+        "fix": "`minnicode update` installs the newest. 0.24.0 is the oldest offered, and anything from `minnicode update --list` works. A MinniCode that is installed keeps running, whatever its version.",
+        "id": "minnicode-x-is-no-longer-offered-08a212",
     },
     {
         "section": "8. Versions and rollback",
@@ -1244,7 +1272,7 @@ ENTRIES = (
             "The\\s+new\\s+version\\s+could\\s+not\\s+be\\s+put\\s+in\\s+place\\s+or\\s+started\\s+\\(Error\\s+\\-3\\s+while\\s+decompressing\\s+data:\\s+incorrect\\s+header\\s+check\\)",
         ),
         "cause": "0.15.0 and 0.15.2 on Windows cannot update themselves. After the new exe was put in place, the running one loaded a part of itself it had not loaded yet, read it from the new file and failed. The update was rolled back, so the old version still works. Fixed in 0.15.3; 0.14.0 and earlier update normally.",
-        "fix": "close every MinniCode window, run the install line again in PowerShell (`irm https://minniai.com/install | iex`), then start MinniCode. If MinniCode Desktop is installed, run `minnicode update --force` once afterwards to bring it to the same version.",
+        "fix": "close every MinniCode window, run the install line again in PowerShell (`irm https://minniai.com/install | iex`), then start MinniCode.",
         "id": "the-new-version-could-not-be-put-a3a8e8",
     },
     {
@@ -1254,7 +1282,7 @@ ENTRIES = (
             "'.*?'\\s+is\\s+not\\s+a\\s+version",
             "MINNICODE_VERSION\\s+must\\s+be\\s+a\\s+version\\s+like\\s+0\\.7\\.0",
         ),
-        "cause": "the version must be three numbers with dots, like `0.8.4` (a leading `v` is fine for `minnicode update --version`). Nothing was downloaded.",
+        "cause": "the version must be three numbers with dots, like `0.24.0` (a leading `v` is fine for `minnicode update --version`). Nothing was downloaded.",
         "fix": "copy a version from `minnicode update --list`, or from `https://minniai.com/install/minnicode/releases`.",
         "id": "x-is-not-a-version-minnicode-54c54a",
     },
@@ -1293,7 +1321,7 @@ ENTRIES = (
         "patterns": (
             "The\\s+user\\s+has\\s+unsaved\\s+changes\\s+to.*?in\\s+their\\s+editor\\.\\s+Ask\\s+them\\s+to\\s+save\\s+or\\s+discard\\s+them\\s+first;\\s+do\\s+not\\s+work\\s+around\\s+this\\.",
         ),
-        "cause": "Desktop's editor or VS Code has unsaved edits to that file, so MinniCode's file tools will not write it: a write would land under work you have not saved. The model sees this as a tool result and should ask you.",
+        "cause": "the editor MinniCode runs in (VS Code) has unsaved edits to that file, so MinniCode's file tools will not write it: a write would land under work you have not saved. The model sees this as a tool result and should ask you.",
         "fix": "save or discard the file in your editor, then tell MinniCode to go on. Shell commands and git branch switches are not covered by this check.",
         "id": "the-user-has-unsaved-changes-to-47bdba",
     },
@@ -1304,7 +1332,7 @@ ENTRIES = (
             "MinniCode\\s+refuses\\s+to\\s+work\\s+in\\s+'.*?':\\s+it\\s+is\\s+a\\s+whole\\s+drive\\.",
         ),
         "cause": "MinniCode was started in a folder it never works in: the top of a drive, a Windows or program folder, the profile folder itself, MinniCode's home (`.minni_code`), or (0.12.0 and later) the folder MinniCode is installed in, `%LOCALAPPDATA%\\MinniCode`, so a session can never edit or delete MinniCode itself. A `MinniCode.exe` started from a folder of yours (say Downloads) refuses only that folder itself and the exe; from 0.16.3 a project inside it works (0.16.2 and older refused everything under it).",
-        "fix": "start it in a project folder: `cd` into the project and run `minnicode`, or use the desktop icon, which opens the `C:\\MinniCode` workspace.",
+        "fix": "start it in a project folder: `cd` into the project and run `minnicode`.",
         "id": "minnicode-refuses-to-work-in-it-6f3b47",
     },
     {
@@ -1351,7 +1379,7 @@ ENTRIES = (
             "is\\s+inside\\s+the\\s+git\\s+repo\\s+Y,\\s+so",
         ),
         "cause": "the folder chosen is a git repo's top folder, or a folder inside one (a submodule counts as the repo around it). As the workspace it half works: its folders say \"Not a git repo\" although git sees the repo above, Make it a git repo is refused there, the repo itself cannot be opened (the workspace folder is never a project), and MinniCode's home (`.minni_code`, with your settings, sessions and keys) lands inside the repo, where `git clean -fdx` would delete it. This is a warning, not a refusal: nothing was changed yet.",
-        "fix": 'press **Use <folder> instead** in Desktop\'s Settings, or run the `Try:` line the terminal prints. To keep the folder anyway: **Use <folder> anyway** in Settings, `y` at the terminal\'s "Use it anyway? [y/N]" (Enter is no), or `minnicode workspace "<folder>" --anyway` where nothing can be typed. Going ahead skips only this warning: every refusal above still refuses.',
+        "fix": 'run the `Try:` line the terminal prints. To keep the folder anyway: `y` at the terminal\'s "Use it anyway? [y/N]" (Enter is no), or `minnicode workspace "<folder>" --anyway` where nothing can be typed. Going ahead skips only this warning: every refusal above still refuses.',
         "id": "x-is-a-git-repo-so-it-can-t-hold-4c2f5d",
     },
     {
@@ -1361,7 +1389,7 @@ ENTRIES = (
             "Workspaces\\s+you\\s+used\\s+before,\\s+with\\s+MinniCode's\\s+files\\s+still\\s+in\\s+them:",
         ),
         "cause": "`minnicode workspace` lists each workspace this computer used before (kept in `~/.minnicode_workspaces`, beside `~/.minnicode_workspace`) that still holds a `.minni_code`: the settings, sessions and memory copied there when it was chosen. The terminal removes nothing.",
-        "fix": "none needed. To remove one, use MinniCode Desktop's Settings > Workspace, Remove MinniCode's files, or delete that `.minni_code` folder yourself. Your own files there stay.",
+        "fix": "none needed. To remove one, delete that `.minni_code` folder yourself. Your own files there stay.",
         "id": "workspaces-you-used-before-with-52ed7d",
     },
     {
@@ -1378,7 +1406,7 @@ ENTRIES = (
         "patterns": (
             "Could\\s+not\\s+copy\\s+MinniCode's\\s+settings\\s+to.*?:.*?could\\s+not\\s+be\\s+copied,\\s+because\\s+it\\s+is\\s+open\\s+in\\s+another\\s+program\\.\\s+Close\\s+that\\s+program\\s+and\\s+try\\s+again\\.\\s+Nothing\\s+changed\\.",
         ),
-        "cause": "choosing a workspace copies MinniCode's home into it, and a settings, session or memory file was held open by another program (an editor, a sync tool, a second MinniCode). Desktop's own browser files and lock files never cause this: lock files and caches are made again, and a browser file the running app holds open (its cookies) stays behind with a note.",
+        "cause": "choosing a workspace copies MinniCode's home into it, and a settings, session or memory file was held open by another program (an editor, a sync tool, a second MinniCode). Lock files and an app's own browser files never cause this: they are made again, and a browser file a running app holds open (its cookies) stays behind with a note.",
         "fix": "close the program named by the file (or the other MinniCode window) and choose again. Nothing was changed, so the old workspace is still in use.",
         "id": "could-not-copy-minnicode-s-1d6acb",
     },
@@ -1606,8 +1634,28 @@ ENTRIES = (
             "Refused:\\s+'.*?'\\s+is\\s+a\\s+secrets\\s+file;\\s+its\\s+contents\\s+must\\s+not\\s+reach\\s+the\\s+model\\.\\s+Ask\\s+the\\s+user\\s+to\\s+handle\\s+it\\s+themselves\\.",
         ),
         "cause": 'a shell command names a secrets file (`.env`, a key file), also when the name is split by quotes or `^` (`type .en^v`, `cat .e"nv"`) or matched by a wildcard (`type *.env*`).',
-        "fix": "open the file yourself. A wildcard that only happens to match one (`del *.*` is not refused; `type *env*` is) can be narrowed to the files meant.",
+        "fix": "open the file yourself. A wildcard that fits ordinary files too (`cat *.json`) is refused only when a secrets file is among them, and the message names it: leave that file out, or name the files you want.",
         "id": "refused-is-a-secrets-file-its-d31974",
+    },
+    {
+        "section": "9. Refusals that keep the session safe (after 0.8.0)",
+        "heading": "\"Refused: '*.json' could stand for a secrets file, and this command does not show what it stands for: name the files you want, or use the search_files tool.\"",
+        "patterns": (
+            "Refused:\\s+'\\*\\.json'\\s+could\\s+stand\\s+for\\s+a\\s+secrets\\s+file,\\s+and\\s+this\\s+command\\s+does\\s+not\\s+show\\s+what\\s+it\\s+stands\\s+for:\\s+name\\s+the\\s+files\\s+you\\s+want,\\s+or\\s+use\\s+the\\s+search_files\\s+tool\\.",
+        ),
+        "cause": "the pattern also fits a name like `credentials.json`, and MinniCode cannot tell which files the command would open: the folder comes from a variable or another command (`cat $dir/*.json`), the pattern is in pieces, git reads its history, or an earlier part of the command may make files. On Windows every such pattern is refused.",
+        "fix": "write the folder out in a command of its own (`cat src/*.json`), or name the files. The model usually does this by itself.",
+        "id": "refused-json-could-stand-for-a-94e8f7",
+    },
+    {
+        "section": "9. Refusals that keep the session safe (after 0.8.0)",
+        "heading": '"Refused: the command has a null character in it, and no shell runs one: write it without."',
+        "patterns": (
+            "Refused:\\s+the\\s+command\\s+has\\s+a\\s+null\\s+character\\s+in\\s+it,\\s+and\\s+no\\s+shell\\s+runs\\s+one:\\s+write\\s+it\\s+without\\.",
+        ),
+        "cause": "the model wrote a command with a null character (`\\0`) in it, which no program can be given.",
+        "fix": "nothing to do: the model writes the command again.",
+        "id": "refused-the-command-has-a-null-10816a",
     },
     {
         "section": "9. Refusals that keep the session safe (after 0.8.0)",
@@ -1940,65 +1988,6 @@ ENTRIES = (
         "id": "the-update-to-x-did-not-finish-uv-exit-n",
     },
     {
-        "section": "10. Network, crashes and updates (after 0.8.0)",
-        "heading": '"MinniCode Desktop was not updated (…). The installed app is unchanged."',
-        "patterns": (
-            "MinniCode\\s+Desktop\\s+was\\s+not\\s+updated\\s+\\(.*?\\)\\.\\s+The\\s+installed\\s+app\\s+is\\s+unchanged\\.",
-        ),
-        "cause": "the download of the new app failed, did not match its published checksum, or the zip held something unsafe. The old app was not touched; the new engine (MinniCode.exe) may already be in place.",
-        "fix": "try again later with `minnicode update`.",
-        "id": "minnicode-desktop-was-not-fa6d44",
-    },
-    {
-        "section": "10. Network, crashes and updates (after 0.8.0)",
-        "heading": '"Close MinniCode Desktop to finish the update; it finishes the next time you run `minnicode update` or open the app."',
-        "patterns": (
-            "Close\\s+MinniCode\\s+Desktop\\s+to\\s+finish\\s+the\\s+update;\\s+it\\s+finishes\\s+the\\s+next\\s+time\\s+you\\s+run\\s+`minnicode\\s+update`\\s+or\\s+open\\s+the\\s+app\\.",
-        ),
-        "cause": "a running app holds its folder, so the new one is downloaded next to it (`Desktop.new`) and swapped in later.",
-        "fix": "close MinniCode Desktop and run `minnicode update` again, or press Restart to update in the app.",
-        "id": "close-minnicode-desktop-to-7e6804",
-    },
-    {
-        "section": "10. Network, crashes and updates (after 0.8.0)",
-        "heading": '"MinniCode Desktop is still running; the update will finish next time."',
-        "patterns": (
-            "MinniCode\\s+Desktop\\s+is\\s+still\\s+running;\\s+the\\s+update\\s+will\\s+finish\\s+next\\s+time\\.",
-        ),
-        "cause": "Restart to update waited a minute for the app to exit and it did not.",
-        "fix": "close the app, then run `minnicode update --finish-desktop`.",
-        "id": "minnicode-desktop-is-still-0d2574",
-    },
-    {
-        "section": "10. Network, crashes and updates (after 0.8.0)",
-        "heading": '"This release has no MinniCode Desktop build; the app was left as it is." or "There is no MinniCode Desktop update waiting."',
-        "patterns": (
-            "This\\s+release\\s+has\\s+no\\s+MinniCode\\s+Desktop\\s+build;\\s+the\\s+app\\s+was\\s+left\\s+as\\s+it\\s+is\\.",
-            "There\\s+is\\s+no\\s+MinniCode\\s+Desktop\\s+update\\s+waiting\\.",
-        ),
-        "cause": "an older release has no app download, or the earlier download was already installed.",
-        "fix": "none needed.",
-        "id": "this-release-has-no-minnicode-7f8ec5",
-    },
-    {
-        "section": "10. Network, crashes and updates (after 0.8.0)",
-        "heading": '"Could not put MinniCode Desktop … in place (…)."',
-        "patterns": ("Could\\s+not\\s+put\\s+MinniCode\\s+Desktop.*?in\\s+place\\s+\\(.*?\\)\\.",),
-        "cause": "the swap of the app folder failed halfway; MinniCode put the previous app back.",
-        "fix": "run `minnicode update` again. If the app is missing, rename `Desktop.old` next to MinniCode.exe to `Desktop`.",
-        "id": "could-not-put-minnicode-desktop-in-place",
-    },
-    {
-        "section": "10. Network, crashes and updates (after 0.8.0)",
-        "heading": '"Could not delete all of …: close MinniCode Desktop first."',
-        "patterns": (
-            "Could\\s+not\\s+delete\\s+all\\s+of.*?:\\s+close\\s+MinniCode\\s+Desktop\\s+first\\.",
-        ),
-        "cause": "`minnicode uninstall` could not remove the app folder because the app was running.",
-        "fix": "close MinniCode Desktop and run `minnicode uninstall` again.",
-        "id": "could-not-delete-all-of-close-4e5f8e",
-    },
-    {
         "section": "11. Claude (your own Anthropic key)",
         "heading": '"MinniCode does not run on a Claude plan\'s sign-in. …"',
         "patterns": (
@@ -2157,7 +2146,7 @@ ENTRIES = (
         "heading": 'Add or change a key > Claude says "Claude Code is not installed on this computer"',
         "patterns": ("Claude\\s+Code\\s+is\\s+not\\s+installed\\s+on\\s+this\\s+computer",),
         "cause": "no `claude` program on PATH (the current folder is never searched).",
-        "fix": "install Claude Code from claude.com/claude-code and run `claude auth login`. In Desktop choose Check again; a new install may need a Desktop restart for PATH.",
+        "fix": "install Claude Code from claude.com/claude-code and run `claude auth login`.",
         "id": "add-or-change-a-key-claude-says-bcbe86",
     },
     {
@@ -2205,7 +2194,7 @@ ENTRIES = (
             "Claude\\s+does\\s+not\\s+know\\s+the\\s+model.*?,\\s+or\\s+your\\s+plan\\s+cannot\\s+use\\s+it\\.",
         ),
         "cause": "the session's model on the `claude` provider is not one Claude Code accepts: a mistyped id in the model menu or `/model`, or a model the plan does not include. A saved session keeps the id, so resuming it gives the same message.",
-        "fix": "choose haiku, sonnet or opus (the model button under the message box in Desktop, `/model sonnet` in the terminal), or type a full Claude model id.",
+        "fix": "choose haiku, sonnet or opus (`/model sonnet`), or type a full Claude model id.",
         "id": "claude-does-not-know-the-model-4a40f7",
     },
     {
@@ -2215,7 +2204,7 @@ ENTRIES = (
             "Claude\\s+declined\\s+this\\s+request\\..*?Rephrase\\s+it,\\s+or\\s+pick\\s+another\\s+model\\s+with\\s+/model\\.",
         ),
         "cause": "the model refused the request (Claude Code's `model_refusal_no_fallback`). The same request would be refused again, so MinniCode says so and does not retry it.",
-        "fix": "rephrase the request, or pick another model with `/model` (Desktop: the model menu). Desktop's Send again resends the same words.",
+        "fix": "rephrase the request, or pick another model with `/model`.",
         "id": "claude-declined-this-request-4fb39f",
     },
     {
@@ -2407,7 +2396,7 @@ ENTRIES = (
         "patterns": (
             "AGENTS\\.md\\s+is\\s+MinniCode's\\s+own\\s+memory\\s+file\\s+in\\s+this\\s+project,\\s+so\\s+MinniMemoryMCP\\s+does\\s+not\\s+change\\s+it\\s+here",
         ),
-        "cause": "MinniMemoryMCP's `apply` or `undo` was called in a project whose AGENTS.md (or CLAUDE.md) MinniCode writes itself, as MinniCode Desktop's projects do. Two tools writing one file would undo each other's work, so MinniCode's own memory stays in charge.",
+        "cause": "MinniMemoryMCP's `apply` or `undo` was called in a project whose AGENTS.md (or CLAUDE.md) MinniCode writes itself. Two tools writing one file would undo each other's work, so MinniCode's own memory stays in charge.",
         "fix": "nothing is wrong, and nothing was changed. `init` and `doctor` still read the file.",
         "id": "agents-md-is-minnicode-s-own-37db34",
     },
@@ -2749,7 +2738,7 @@ ENTRIES = (
         "section": "12. MCP servers (`/mcp`)",
         "heading": '"no answer from the browser within 300 s"',
         "patterns": ("no\\s+answer\\s+from\\s+the\\s+browser\\s+within\\s+300\\s+s",),
-        "cause": "the sign-in page was not finished, or the browser could not reach the listener on 127.0.0.1 (a remote desktop or a browser on another machine).",
+        "cause": "the sign-in page was not finished, or the browser could not reach the listener on 127.0.0.1 (a remote session or a browser on another machine).",
         "fix": "sign in on this machine's browser; open the printed address if none opened.",
         "id": "no-answer-from-the-browser-within-300-s",
     },
@@ -2897,7 +2886,7 @@ ENTRIES = (
             "free\\s+budget\\s+exhausted\\s+on\\s+your\\s+OpenRouter\\s+key,\\s+resets\\s+in",
         ),
         "cause": "the day's free requests on the last key are used up (error code `key_spent`).",
-        "fix": 'in Desktop, click "Add a free NVIDIA key" (or "Use my Claude subscription" when you set Claude up) under the error; in the terminal, /settings. A one-time $10 credit on OpenRouter raises its free limit to 1,000 requests a day.',
+        "fix": "add a free NVIDIA key in `/settings`. A one-time $10 credit on OpenRouter raises its free limit to 1,000 requests a day.",
         "id": "free-budget-exhausted-on-your-6b36e1",
     },
     {
@@ -3090,7 +3079,7 @@ ENTRIES = (
         "patterns": (
             "\\(cancelled:\\s+your\\s+message\\s+and\\s+the\\s+finished\\s+steps\\s+are\\s+kept\\.\\s+Type\\s+continue\\s+to\\s+go\\s+on,\\s+or\\s+say\\s+what\\s+to\\s+do\\s+instead\\)",
         ),
-        "cause": "you pressed Cancel in MinniCode Desktop. MinniCode stopped, and the steps it had finished are still in the conversation. Files it had changed stay changed.",
+        "cause": "the turn was cancelled from the app MinniCode runs in. MinniCode stopped, and the steps it had finished are still in the conversation. Files it had changed stay changed.",
         "fix": "none needed. `/undo` puts the files back.",
         "id": "cancelled-your-message-and-the-2ab8aa",
     },
@@ -3226,7 +3215,7 @@ ENTRIES = (
             "Check\\s+your\\s+email\\.\\s+If.*?is\\s+new\\s+to\\s+us,\\s+there\\s+is\\s+an\\s+8\\-digit\\s+code\\s+in\\s+it\\.",
         ),
         "cause": "Create an account with email asked minniai.com for a sign-up code. It is offered only while minniai.com has email sign-up on. The words are the same for every address: one that already has an account gets an email saying how to sign in, and no code.",
-        "fix": "type the code (spaces are fine), then a password twice. No email: check spam and the spelling, then send the code again (`r` in the terminal, Send the code again in Desktop). A new code ends the one before. At most 3 emails an hour per address.",
+        "fix": "type the code (spaces are fine), then a password twice. No email: check spam and the spelling, then send the code again (`r`). A new code ends the one before. At most 3 emails an hour per address.",
         "id": "check-your-email-if-is-new-to-us-2895c6",
     },
     {
@@ -3286,7 +3275,7 @@ ENTRIES = (
             "The\\s+Google\\s+sign\\-in\\s+was\\s+not\\s+finished\\s+in\\s+time\\.\\s+Try\\s+again\\.",
         ),
         "cause": "MinniCode waited 5 minutes for the browser to come back from Google and it did not. The browser tab was closed, another browser profile opened, or security software stopped the browser reaching MinniCode on this computer (`127.0.0.1`).",
-        "fix": "try again and finish in the tab that opens. If no tab opens, MinniCode prints the address to paste into a browser on the same computer. Over SSH or on a machine with no browser, sign in with email. In MinniCode Desktop there is no need to wait the 5 minutes: Cancel in the dialog (or closing it) ends the wait and brings the choices back.",
+        "fix": "try again and finish in the tab that opens. If no tab opens, MinniCode prints the address to paste into a browser on the same computer. Over SSH or on a machine with no browser, sign in with email.",
         "id": "the-google-sign-in-was-not-ccae79",
     },
     {
@@ -3296,7 +3285,7 @@ ENTRIES = (
             "The\\s+Google\\s+sign\\-in\\s+was\\s+cancelled\\.",
             "Google\\s+could\\s+not\\s+confirm\\s+who\\s+you\\s+are\\.\\s+Try\\s+again\\.",
         ),
-        "cause": "the Google page was closed or refused, Cancel was pressed in MinniCode Desktop while the browser was open, or Google did not hand minniai.com a verified email. No account is made when this happens.",
+        "cause": "the Google page was closed or refused, the sign-in was cancelled while the browser was open, or Google did not hand minniai.com a verified email. No account is made when this happens.",
         "fix": "try again and pick the account. A Google account with no verified email cannot be used.",
         "id": "the-google-sign-in-was-cancelled-841e6f",
     },
@@ -3351,7 +3340,7 @@ ENTRIES = (
         "heading": '"That code is wrong or has expired."',
         "patterns": ("That\\s+code\\s+is\\s+wrong\\s+or\\s+has\\s+expired\\.",),
         "cause": "the code was mistyped, is older than 15 minutes, was already used, was replaced by a newer email's code, or had 5 wrong tries.",
-        "fix": "type it again, or send a new one: `r` in the terminal, Send the code again in Desktop. The password typed before is kept.",
+        "fix": "type it again, or send a new one: `r`. The password typed before is kept.",
         "id": "that-code-is-wrong-or-has-expired",
     },
     {
@@ -3379,7 +3368,7 @@ ENTRIES = (
             "That\\s+is\\s+five\\s+tries\\.\\s+Start\\s+again\\s+when\\s+you\\s+are\\s+ready\\.",
         ),
         "cause": "five tries at the sign-in questions did not work, so they closed. Nothing is locked by this message itself (the next two entries are the service's own limits).",
-        "fix": "run `minnicode login` again, or press Sign in or create an account in MinniCode Desktop.",
+        "fix": "run `minnicode login` again.",
         "id": "that-is-five-tries-start-again-26b252",
     },
     {
@@ -3443,7 +3432,7 @@ ENTRIES = (
         "heading": '"Your MinniCode sign-in ended. Sign in again."',
         "patterns": ("Your\\s+MinniCode\\s+sign\\-in\\s+ended\\.\\s+Sign\\s+in\\s+again\\.",),
         "cause": "minniai.com refused the saved sign-in: it was signed out elsewhere, it went 30 days without use, or the account was disabled.",
-        "fix": "sign in again. MinniCode Desktop shows its sign-in page by itself when this happens (also after `minnicode logout` in a terminal, once you come back to its window); open sessions are still there after you sign in. Signing out in Desktop stops a turn in flight.",
+        "fix": "sign in again. Your sessions are still there after you sign in.",
         "id": "your-minnicode-sign-in-ended-0e7067",
     },
     {
@@ -3469,7 +3458,7 @@ ENTRIES = (
         "heading": '"Let MinniCode\'s helper read your errors?"',
         "patterns": ("Let\\s+MinniCode's\\s+helper\\s+read\\s+your\\s+errors\\?",),
         "cause": "the chat wanted to read MinniCode's event log (the errors `minnicode diagnose` reads), and Read my errors is off. It is asked once in a session, the first time it is needed.",
-        "fix": "**Yes** keeps the choice for every session; **Not now** reads nothing and asks again in a later session, never twice in one. `/settings`, Session, Read my errors (Desktop: Settings) changes it any time. Nothing leaves the computer either way.",
+        "fix": "**Yes** keeps the choice for every session; **Not now** reads nothing and asks again in a later session, never twice in one. `/settings`, Session, Read my errors changes it any time. Nothing leaves the computer either way.",
         "id": "let-minnicode-s-helper-read-your-errors",
     },
     {
@@ -3481,16 +3470,6 @@ ENTRIES = (
         "cause": "the answer was Not now this session, Read my errors is off in Settings, or the run is a one-shot `-p` run, which has nobody to ask.",
         "fix": "turn on `/settings`, Session, Read my errors, or answer Yes the next time the chat asks. The chat still answers from the guides without it.",
         "id": "the-user-has-not-let-minnicode-s-6e620e",
-    },
-    {
-        "section": "24. Help in the chat (`minnicode_help`, `minnicode_state`, after 0.17.2)",
-        "heading": '"agent fleets are in MinniCode Desktop only, so there is no fleet to show here"',
-        "patterns": (
-            "agent\\s+fleets\\s+are\\s+in\\s+MinniCode\\s+Desktop\\s+only,\\s+so\\s+there\\s+is\\s+no\\s+fleet\\s+to\\s+show\\s+here",
-        ),
-        "cause": "the chat tried to read a fleet in the terminal or VS Code. Fleets run in MinniCode Desktop only.",
-        "fix": "open the project in MinniCode Desktop and ask there.",
-        "id": "agent-fleets-are-in-minnicode-9377af",
     },
     {
         "section": "24. Help in the chat (`minnicode_help`, `minnicode_state`, after 0.17.2)",
@@ -3515,7 +3494,7 @@ ENTRIES = (
         "heading": '"Let MinniCode\'s helper propose fixes?"',
         "patterns": ("Let\\s+MinniCode's\\s+helper\\s+propose\\s+fixes\\?",),
         "cause": "the chat has a fix to propose and Fix things for me is off. It is asked once in a session, the first time.",
-        "fix": "**Yes** keeps the choice for every session; **Not now** proposes nothing and asks again in a later session, never twice in one. `/settings`, Session, Fix things for me (Desktop: Settings) changes it any time. Even on, each fix still waits for Apply.",
+        "fix": "**Yes** keeps the choice for every session; **Not now** proposes nothing and asks again in a later session, never twice in one. `/settings`, Session, Fix things for me changes it any time. Even on, each fix still waits for Apply.",
         "id": "let-minnicode-s-helper-propose-fixes",
     },
     {
@@ -3530,22 +3509,12 @@ ENTRIES = (
     },
     {
         "section": "25. Fixes the chat proposes (`minnicode_propose`, after 0.17.2)",
-        "heading": '"agent fleets and playbooks are in MinniCode Desktop only, so the helper cannot propose that here"',
-        "patterns": (
-            "agent\\s+fleets\\s+and\\s+playbooks\\s+are\\s+in\\s+MinniCode\\s+Desktop\\s+only,\\s+so\\s+the\\s+helper\\s+cannot\\s+propose\\s+that\\s+here",
-        ),
-        "cause": "the chat tried to propose a fleet or playbook change in the terminal or VS Code.",
-        "fix": "open the project in MinniCode Desktop and ask there.",
-        "id": "agent-fleets-and-playbooks-are-6f94b8",
-    },
-    {
-        "section": "25. Fixes the chat proposes (`minnicode_propose`, after 0.17.2)",
         "heading": '"the helper cannot propose a change to … It may propose only these settings"',
         "patterns": (
             "the\\s+helper\\s+cannot\\s+propose\\s+a\\s+change\\s+to.*?It\\s+may\\s+propose\\s+only\\s+these\\s+settings",
         ),
         "cause": "the chat tried to propose a key, the sign-in, the Claude plan, the local model, saving sessions, the test command, allowed commands, auto mode or one of the helper's own permissions. Those are the person's alone.",
-        "fix": "change it in `/settings` (Desktop: Settings, or Add or change a key) yourself.",
+        "fix": "change it in `/settings` yourself.",
         "id": "the-helper-cannot-propose-a-f64997",
     },
     {
@@ -3555,7 +3524,7 @@ ENTRIES = (
             "a\\s+proposal\\s+cannot\\s+carry\\s+text\\s+that\\s+looks\\s+like\\s+a\\s+key,\\s+a\\s+password\\s+or\\s+a\\s+token",
         ),
         "cause": "the proposed change held something shaped like a credential, so it was not shown.",
-        "fix": "none needed; never paste a key into the chat. Keys go in `/settings` or Desktop's Add or change a key.",
+        "fix": "none needed; never paste a key into the chat. Keys go in `/settings`.",
         "id": "a-proposal-cannot-carry-text-563175",
     },
     {
@@ -3591,7 +3560,7 @@ ENTRIES = (
         "heading": '"Let MinniCode send reports to Minni?"',
         "patterns": ("Let\\s+MinniCode\\s+send\\s+reports\\s+to\\s+Minni\\?",),
         "cause": "a report was asked for and Send reports to Minni is off. It is asked once in a session, the first time.",
-        "fix": "**Yes** keeps the choice for every session and shows the report; **Not now** sends nothing and asks again in a later session. `/settings`, Session, Send reports to Minni (Desktop: Settings) changes it any time. Even on, each report waits for Send.",
+        "fix": "**Yes** keeps the choice for every session and shows the report; **Not now** sends nothing and asks again in a later session. `/settings`, Session, Send reports to Minni changes it any time. Even on, each report waits for Send.",
         "id": "let-minnicode-send-reports-to-minni",
     },
     {
@@ -3641,14 +3610,14 @@ ENTRIES = (
             "May\\s+Minni's\\s+AI\\s+coding\\s+tools\\s+read\\s+grouped\\s+counts\\s+that\\s+include\\s+this\\s+report\\?",
         ),
         "cause": "asked before the preview while AI reading of reports is Ask each time (the default). Minni groups reports into counts of each problem; the answer, `ai_ok` in the JSON, says whether Minni's AI coding tools may read the counts this report is part of. They never read the report itself or its feedback, which only named people at Minni read.",
-        "fix": "Yes or No for this report, or Always or Never to stop being asked; `/settings`, Session, AI reading of reports (Desktop: Settings) changes it. Closing the question sends nothing.",
+        "fix": "Yes or No for this report, or Always or Never to stop being asked; `/settings`, Session, AI reading of reports changes it. Closing the question sends nothing.",
         "id": "may-minni-s-ai-coding-tools-read-75e4bb",
     },
     {
         "section": "26. Reports to Minni (`/report`, after 0.17.2)",
         "heading": '"Sent to Minni: report …, kept until …"',
         "patterns": ("Sent\\s+to\\s+Minni:\\s+report.*?,\\s+kept\\s+until",),
-        "cause": 'minniai.com took the report. It keeps it 90 days; a copy of what was sent is in MinniCode\'s home, `reports/<id>.json`. The line ends "If you write to us at admin@minniai.com, quote this id." Desktop shows it as the Sent to Minni card: the id with Copy id, the day it is deleted, and See sent reports, which opens Settings.',
+        "cause": 'minniai.com took the report. It keeps it 90 days; a copy of what was sent is in MinniCode\'s home, `reports/<id>.json`. The line ends "If you write to us at admin@minniai.com, quote this id."',
         "fix": "nothing. To ask about it, write to admin@minniai.com with the id (Copy id copies exactly that). Settings, Reports to Minni, See my reports at Minni, lists each id and deletes it there (and the copy); Delete this computer's copies removes only the copies.",
         "id": "sent-to-minni-report-kept-until",
     },
@@ -3657,7 +3626,7 @@ ENTRIES = (
         "heading": '"A newer MinniCode may fix this: minnicode update."',
         "patterns": ("A\\s+newer\\s+MinniCode\\s+may\\s+fix\\s+this:\\s+minnicode\\s+update\\.",),
         "cause": "minniai.com said the report came from an older release than its newest. Many problems in older versions are fixed already.",
-        "fix": "`minnicode update` (Desktop: Settings, updates), then see whether it happens again.",
+        "fix": "`minnicode update`, then see whether it happens again.",
         "id": "a-newer-minnicode-may-fix-this-e0ed0e",
     },
     {
@@ -3751,7 +3720,7 @@ ENTRIES = (
             "Your\\s+MinniCode\\s+sign\\-in\\s+was\\s+not\\s+accepted,\\s+so\\s+nothing\\s+was\\s+sent\\.",
         ),
         "cause": "signed in, a report goes with the account; minniai.com did not accept the sign-in (it ended, or the account was switched off).",
-        "fix": "`minnicode login` (Desktop: sign in again), or `minnicode logout` to send without an account.",
+        "fix": "`minnicode login`, or `minnicode logout` to send without an account.",
         "id": "your-minnicode-sign-in-was-not-1fc1f8",
     },
     {
@@ -3858,7 +3827,7 @@ ENTRIES = (
         "id": "there-is-no-setting-named-x-the-1ece2a",
     },
     {
-        "section": "28. Running a command from a reply (`/run` in the terminal, the Run button in Desktop)",
+        "section": "28. Running a command from a reply (`/run`)",
         "heading": '"The last reply has no one-line command to run. /run runs a single line from a shell block; copy anything longer into your own terminal."',
         "patterns": (
             "The\\s+last\\s+reply\\s+has\\s+no\\s+one\\-line\\s+command\\s+to\\s+run\\.\\s+/run\\s+runs\\s+a\\s+single\\s+line\\s+from\\s+a\\s+shell\\s+block;\\s+copy\\s+anything\\s+longer\\s+into\\s+your\\s+own\\s+terminal\\.",
@@ -3868,7 +3837,7 @@ ENTRIES = (
         "id": "the-last-reply-has-no-one-line-e87b61",
     },
     {
-        "section": "28. Running a command from a reply (`/run` in the terminal, the Run button in Desktop)",
+        "section": "28. Running a command from a reply (`/run`)",
         "heading": '"usage: /run [number]. The last reply has 1."',
         "patterns": ("usage:\\s+/run\\s+\\[number\\]\\.\\s+The\\s+last\\s+reply\\s+has\\s+1\\.",),
         "cause": "`/run 3` named a command the reply does not have, or the word after `/run` was not a number. `/run` does not take a command of your own: that is `!<command>`.",
@@ -3876,7 +3845,7 @@ ENTRIES = (
         "id": "usage-run-number-the-last-reply-has-1",
     },
     {
-        "section": "28. Running a command from a reply (`/run` in the terminal, the Run button in Desktop)",
+        "section": "28. Running a command from a reply (`/run`)",
         "heading": '"PowerShell was not found on this computer."',
         "patterns": ("PowerShell\\s+was\\s+not\\s+found\\s+on\\s+this\\s+computer\\.",),
         "cause": "`/run` on a PowerShell line starts PowerShell 7 (`pwsh` on PATH) or Windows PowerShell in the system folder, and found neither.",

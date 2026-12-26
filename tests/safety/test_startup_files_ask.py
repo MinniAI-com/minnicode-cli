@@ -49,8 +49,8 @@ ORDINARY = [
     "bin/run",
     ".claude/settings.json",
     ".zshrc",  # in the project: a dotfiles repo
-    "~/Desktop/a.txt",
-    "~/Desktop/My Notes/bin/x",
+    "~/Documents/a.txt",
+    "~/Documents/My Notes/bin/x",
     "~/Documents/notes.md",
     "~/Downloads/x.csv",
     "~/other-project/.zshrc",

@@ -250,10 +250,10 @@ def test_turning_claude_off_with_no_other_key_is_refused(state, user_cfg):
     assert saved(user_cfg)["use_claude"] is True
 
 
-# --- Desktop's Settings (the control agent) ---
+# --- an app's Settings (the control agent) ---
 
 
-def test_in_desktop_turning_claude_on_makes_it_the_start_and_asks_nothing_more(
+def test_in_an_app_turning_claude_on_makes_it_the_start_and_asks_nothing_more(
     state, user_cfg, monkeypatch
 ):
     signed(monkeypatch, SIGNED_IN)
@@ -266,7 +266,7 @@ def test_in_desktop_turning_claude_on_makes_it_the_start_and_asks_nothing_more(
     assert "Claude is on." in state.buf.getvalue()
 
 
-def test_in_desktop_claude_already_on_offers_start_on_claude_and_saves_it(
+def test_in_an_app_claude_already_on_offers_start_on_claude_and_saves_it(
     state, user_cfg, monkeypatch
 ):
     # The reported bug: Claude saved on, sessions starting on a key, and "Use Claude for this
@@ -283,7 +283,7 @@ def test_in_desktop_claude_already_on_offers_start_on_claude_and_saves_it(
     assert state.switched_to == ("claude", "sonnet")
 
 
-def test_in_desktop_a_second_visit_still_reports_the_switch(state, user_cfg, monkeypatch):
+def test_in_an_app_a_second_visit_still_reports_the_switch(state, user_cfg, monkeypatch):
     # The control agent's state is kept between visits: already on Claude, it must still say so.
     signed(monkeypatch, SIGNED_IN)
     state.in_app = True

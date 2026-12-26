@@ -266,18 +266,45 @@ def _grep_options(args: list[str]) -> Optional[list[tuple[str, str, int, int]]]:
     return found
 
 
-def grep_prints(name: str, args: list[str]) -> bool:
-    """Whether a recursive grep with these words reads a file of this name. The last --include or
-    --exclude that matches it decides, as in grep; with none, it is read unless the first of them
-    is an --include. Words that cannot be read for certain leave nothing out."""
+def grep_prints(path: str, args: list[str], place: Optional[str] = None) -> bool:
+    """Whether a recursive grep with these words reads this file, a path below the folder `place`
+    (as the command writes it). The last --include or --exclude that matches it decides, as in grep;
+    with none, it is read unless the first of them is an --include. Words that cannot be read for
+    certain leave nothing out. macOS's grep holds an --include against the whole path as well:
+    `--include='*conf*'` reads conf/.env there. An --exclude counts by the name alone."""
     import fnmatch
 
     options = _grep_options(args) or []
     globs = [(kind, value) for kind, value, *_ in options if kind in ("include", "exclude")]
     read = not globs or globs[0][0] == "exclude"
+    name = path.rsplit("/", 1)[-1]
+    whole = (path, "./" + path, "/" + path, f"{(place or '.').rstrip('/')}/{path}")
     for kind, glob in globs:
         if fnmatch.fnmatchcase(name, glob):
             read = kind == "include"
+        elif kind == "include" and any(fnmatch.fnmatchcase(p, glob) for p in whole):
+            read = True
+    return read
+
+
+def rg_prints(path: str, args: list[str]) -> bool:
+    """The same for an rg and a path below the folder: a hidden one only when it is told to, and
+    the last -g that fits the name decides. A `!` with a folder in it leaves nothing out here."""
+    import fnmatch
+
+    if not shows_hidden(args) and any(part.startswith(".") for part in path.split("/")):
+        return False
+    given = (options("rg", args) or ({}, []))[0]
+    globs = [g for name in ("g", "glob", "iglob") for g in given.get(name, [])]
+    read = all(g.startswith("!") for g in globs)
+    for glob in globs:
+        if glob.startswith("!") and "/" in glob:
+            continue
+        name, last = os.path.basename(path), glob.lstrip("!").rsplit("/", 1)[-1]
+        if fnmatch.fnmatchcase(name, last):
+            read = not glob.startswith("!")
+        elif not glob.startswith("!") and fnmatch.fnmatchcase(name.lower(), last.lower()):
+            read = True  # --iglob
     return read
 
 
@@ -318,7 +345,7 @@ _OTHERS = {
     ),
 }
 _PRINTS_NAMES = {
-    "rg": _NAMES_ONLY,  # its -L follows links
+    "rg": _NAMES_ONLY | {"files"},  # its -L follows links
     "git": _NAMES_ONLY | {"L", "name-only"},
     "diff": frozenset({"name-only", "name-status", "quiet"}),
 }

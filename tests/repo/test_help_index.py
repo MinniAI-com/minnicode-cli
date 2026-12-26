@@ -1,8 +1,7 @@
 """The help is rendered from the user docs by scripts/render/render_help.py into one file per
 product. The terminal's (_generated/help_index.py) is fresh, holds every entry of its support
 runbook, leaves out what is for MinniCode's developers, and ships in the package.
-It never explains what only MinniCode Desktop has (Desktop has its own file). Desktop's file has the
-same checks beside its own tests."""
+An app that runs this engine has a file of its own, with the same checks beside its own tests."""
 
 import importlib.util
 import re
@@ -22,17 +21,6 @@ sys.modules["render_help"] = render
 spec.loader.exec_module(render)
 
 RUNBOOK = "docs/SUPPORT.md"
-# What only MinniCode Desktop has, by the words the docs use for it.
-DESKTOP_ONLY = re.compile(
-    r"\b[Ff]leets?\b|Safe Room|\b[Pp]laybooks?\b|[Nn]ight shift|\b[Pp]ipelines\b|MinniBrowser"
-    r"|Tools tab|[Bb]acklog|[Mm]erge queue|minnicode serve"
-)
-# The three places the terminal names them, to say they are in Desktop.
-POINTERS = (
-    "guide/minnicode-desktop-preview",
-    "support-runbook/agent-fleets-are-in-minnicode-desktop-only",
-    "support-runbook/agent-fleets-and-playbooks-are-in-minnicode-desktop-only",
-)
 
 
 def _support_entries(source: str) -> list:
@@ -56,7 +44,7 @@ _HIDDEN = ((0x200B, 0x200F), (0x202A, 0x202E), (0x2066, 0x2069), (0xFEFF, 0xFEFF
 
 
 def test_the_index_is_a_fresh_render_of_the_docs():
-    assert "help_index.py" in render.products()  # Desktop's too, where its package is
+    assert "help_index.py" in render.products()  # An app's too, where its package is
     for name in render.products():
         shipped = render.target_of(name).read_text(encoding="utf-8")
         assert shipped == render.render(name), "run: python scripts/render/render_help.py"
@@ -75,13 +63,6 @@ def test_sections_are_small_and_their_ids_unique():
     assert len({s[0] for s in CLI}) == len(CLI)
     assert all(len(s[4]) <= render.PART_CHARS for s in CLI)
     assert {s[2] for s in CLI} == {"README.md", "docs/GUIDE.md", "docs/SUPPORT.md"}
-
-
-def test_the_terminals_help_only_points_at_what_desktop_alone_has():
-    """Move the text to Desktop's own guide or runbook when this fails."""
-    named = [s[0] for s in CLI if DESKTOP_ONLY.search(f"{s[1]}\n{s[4]}")]
-    assert [sid for sid in named if not sid.startswith(POINTERS)] == []
-    assert len(named) == len(POINTERS)
 
 
 def check_left_out(sections):
@@ -111,7 +92,7 @@ def test_the_reference_rule():
     assert clean("Refused by name (`tests/safety/test_keys.py`).") == "Refused by name."
     assert clean("`llm/plan.py` holds the models.") == "MinniCode's code holds the models."
     assert clean("Run `minnicode diagnose` (`diagnose.py`).") == "Run `minnicode diagnose`."
-    kept = "Edit `~/.minni_code/config.json` or `.minnicode.json`; the branch is `fleet/<id>`."
+    kept = "Edit `~/.minni_code/config.json` or `.minnicode.json`; the branch is `task/<id>`."
     assert clean(kept) == kept
     assert not render.developer_ref("`memory/`")
     assert render.developer_ref("`extensions.current`")
@@ -135,10 +116,10 @@ def test_a_parenthesis_on_its_own_line_takes_its_line_break():
 
 def test_a_sentence_holding_two_references_is_left_out():
     text = (
-        "Fleets keep a record. Every kind in `src/minni_code/` has a reader in `redact.KINDS`.\n"
-        "It reads in Desktop."
+        "Tasks keep a record. Every kind in `src/minni_code/` has a reader in `redact.KINDS`.\n"
+        "It reads in the app."
     )
-    assert render._without_refs(text) == "Fleets keep a record. It reads in Desktop."
+    assert render._without_refs(text) == "Tasks keep a record. It reads in the app."
     row = "| `planned` | `subagent.run` and `sessions.save` | the task ids |"
     assert render._without_refs(row).startswith("| `planned` |")
 

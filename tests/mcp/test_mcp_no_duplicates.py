@@ -16,9 +16,6 @@ from minni_code.cli.commands import (
     SessionState,
     add_server,
     handle_command,
-    import_from_card,
-    mcp_new_servers,
-    mcp_view,
 )
 from minni_code.core import config as config_module
 from minni_code.core.config import Config
@@ -193,18 +190,6 @@ def test_typed_mcp_import_is_refused(tmp_path):
     assert set(_saved()) == {"pg"}
 
 
-def test_the_import_card_is_refused_when_the_server_arrived_since(tmp_path):
-    _cursor({"postgres": {"command": "pg-mcp"}})
-    state, buf = _state(tmp_path)
-    row = next(r for r in mcp_view(state)["external"] if r["name"] == "postgres")
-    _user({"pg": {"command": "C:/tools/pg-mcp.exe"}})
-    mcp_session.reset()
-    state.mcp = None
-    assert not import_from_card(state, "cursor", "postgres", "", row["digest"])
-    assert HAVE.format(name="pg") in buf.getvalue()
-    assert set(_saved()) == {"pg"}
-
-
 def test_add_user_entry_refuses_it_under_the_lock(tmp_path):
     _user({"pg": {"command": "pg-mcp", "args": ["--ro"]}})
     with pytest.raises(servers.McpConfigError) as e:
@@ -223,67 +208,3 @@ def test_mcp_add_github_is_refused_when_another_name_holds_github_s_server(tmp_p
 
 
 # --- the list: a shared name, and one server in two tools ---
-
-
-def test_a_different_server_with_a_taken_name_is_listed_with_why(tmp_path):
-    _user({"pg": {"command": "pg-mcp"}})
-    _cursor({"pg": {"command": "other-pg"}})
-    state, buf = _state(tmp_path)
-    view = mcp_view(state)
-    row = next(r for r in view["external"] if r["name"] == "pg")
-    taken = (
-        "MinniCode already has a different server named pg, so this one cannot be imported "
-        "under that name. /mcp remove pg first, or add this one under another name with "
-        "/mcp add."
-    )
-    assert row["refused"] == taken
-    assert row["entry"] == "" and row["digest"] == "" and row["new"] is False
-    assert view["servers"][0]["also_in"] == []
-    assert mcp_new_servers(state) == (0, [])
-    handle_command("/mcp", state)
-    assert taken in buf.getvalue()
-    assert "(new)" not in buf.getvalue()
-    handle_command("/mcp import pg", state)
-    assert buf.getvalue().count(taken) == 2
-    assert _saved() == {"pg": {"command": "pg-mcp"}}
-
-
-def test_a_taken_name_from_the_project_says_where_to_change_it(tmp_path):
-    _user({})
-    (tmp_path / ".minnicode.json").write_text(
-        json.dumps({"mcp_servers": {"pg": {"command": "team-pg"}}}), encoding="utf-8"
-    )
-    _cursor({"pg": {"command": "other-pg"}})
-    state, _ = _state(tmp_path)
-    row = next(r for r in mcp_view(state)["external"] if r["name"] == "pg")
-    assert "in this project's .minnicode.json" in row["refused"]
-    assert "Rename or remove that one there first" in row["refused"]
-
-
-def test_the_same_server_under_another_name_stays_out_of_found_and_marks_also_in(tmp_path):
-    _user({"pg": {"command": "pg-mcp"}})
-    _cursor({"postgres": {"command": r"C:\tools\pg-mcp.cmd"}})
-    state, buf = _state(tmp_path)
-    view = mcp_view(state)
-    assert view["external"] == []
-    assert view["servers"][0]["also_in"] == ["Cursor"]
-    handle_command("/mcp", state)
-    assert "(also in Cursor)" in buf.getvalue()
-
-
-def test_two_tools_holding_the_same_server_are_one_row_naming_both(tmp_path):
-    _cursor(
-        {
-            "pg": {"command": "npx", "args": ["-y", "pg-mcp"]},
-            "docs": {"url": "https://docs.example.com/mcp"},
-        }
-    )
-    _tool_file(".gemini/settings.json", {"pg": {"command": "npx.cmd", "args": ["-y", "pg-mcp"]}})
-    _tool_file(
-        ".codeium/windsurf/mcp_config.json",
-        {"docs": {"serverUrl": "https://Docs.example.com:443/mcp/"}},
-    )
-    state, _ = _state(tmp_path)
-    rows = {r["name"]: r["tools"] for r in mcp_view(state)["external"]}
-    assert rows == {"pg": ["Cursor", "Gemini CLI"], "docs": ["Cursor", "Windsurf"]}
-    assert mcp_new_servers(state) == (2, ["Cursor", "Windsurf", "Gemini CLI"])

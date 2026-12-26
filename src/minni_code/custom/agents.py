@@ -9,22 +9,25 @@ agent_servers.py) and recommend how its work is checked (`check`, agent_check.py
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass
 from typing import Optional
 
 from minni_code import extensions
-from minni_code.core import config, tool_records
+from minni_code.core import child_agent, config, tool_records
 from minni_code.custom import agent_check, agent_servers, library
 
 KEYS = ("name", "title", "about", "instructions", "tools", "skills", "mcp", "check")
 INSTRUCTIONS_CHARS = 2000
-# Folders of MinniCode's home where an app keeps files that may name an agent.
-APP_FOLDERS = ("steps", "playbooks")
+# The folders of MinniCode's home that are the terminal's. In any other, an app may keep a file that
+# names an agent.
+OWN_FOLDERS = frozenset(
+    "agents archived chrome locks logs mcp memory plugins projects reports sessions skills".split()
+)
+MAX_FILE_BYTES = 1_000_000
 MAX_SKILLS = 3
 # What each group lets an agent use, from each tool's record (tool_records.Tool.child). `read` is
 # always on. A tool in no group is either refused to every child (rules.REFUSED_TOOLS,
-# rules.HELP_TOOLS), a room tool, or in ALWAYS (tests/custom/test_fleet_agent_tools.py fails on
+# rules.HELP_TOOLS), a room tool, or in ALWAYS (tests/custom/test_child_agent_tools.py fails on
 # a new tool in none of them).
 GROUP_ORDER = ("read", "edit", "tests", "shell", "web")
 _IN_A_GROUP = sorted(
@@ -35,7 +38,7 @@ TOOL_GROUPS = {
     group: frozenset(t.name for t in _IN_A_GROUP if t.child.name == group) for group in GROUP_ORDER
 }
 # Planning a task, loading a tool's schema and asking the person (ask_user: a child's question
-# goes to the developer through the fleet's relay): no reach of their own.
+# goes to the developer): no reach of their own.
 ALWAYS = tool_records.names(lambda t: t.child == tool_records.ALWAYS) | {"load_tools"}
 GROUP_WORDS = {
     "read": "read files, search, git status and diff, recall memory",
@@ -48,7 +51,6 @@ GROUP_WORDS = {
 # plain words. An agent's `tools` names a whole group, or single tools of one; `read` is always
 # on whole.
 TOOL_WORDS = {t.name: t.child.words for t in _IN_A_GROUP}
-TOOLS_ENV = "MINNI_FLEET_TOOLS"  # what a fleet child's agent may use, set by the orchestrator
 
 
 @dataclass(frozen=True)
@@ -82,7 +84,7 @@ def problems(raw) -> list[str]:
     found: list[str] = []
     for key in raw:
         if key == "model":
-            found.append("an agent has no model of its own yet; it uses the fleet's")
+            found.append("an agent has no model of its own yet; it uses the plan's")
         elif key not in KEYS:
             found.append(f"an agent has no {key!r}; it holds only {', '.join(KEYS)}")
     found += KIND.name_problems(raw.get("name"))
@@ -175,15 +177,25 @@ def used_by(name: str) -> list:
     found = list(extensions.current().agent_used_by(name))
     if found:
         return found
-    for folder in APP_FOLDERS:
-        for path in sorted((config.user_home_dir() / folder).glob("*.json")):
-            try:
-                raw = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError, RecursionError):
-                continue
-            if _names_agent(raw, name):
-                found.append(f"{folder.removesuffix('s')} {path.stem}")
+    for path in _apps_files():
+        try:
+            text = path.read_text(encoding="utf-8")
+            raw = json.loads(text) if '"agent"' in text else None
+        except (OSError, ValueError, RecursionError):
+            continue
+        if _names_agent(raw, name):
+            found.append(f"{path.parent.name.removesuffix('s')} {path.stem}")
     return found
+
+
+def _apps_files() -> list:
+    """The small JSON files in the folders of MinniCode's home that are not the terminal's own."""
+    try:
+        folders = [e for e in sorted(config.user_home_dir().iterdir()) if e.is_dir()]
+    except OSError:
+        return []
+    files = [f for e in folders if e.name not in OWN_FOLDERS for f in sorted(e.glob("*.json"))]
+    return [f for f in files if f.is_file() and f.stat().st_size <= MAX_FILE_BYTES]
 
 
 def _names_agent(raw, name: str) -> bool:
@@ -248,9 +260,9 @@ def words(entries) -> str:
 
 
 def allowed_tools() -> Optional[frozenset]:
-    """The tools this fleet child's agent may use, from the orchestrator; None when
+    """The tools this child agent may use, from the program that started it; None when
     no agent narrows it. An unknown name gives nothing, so a garbled value leaves only `read`."""
-    raw = os.environ.get(TOOLS_ENV)
+    raw = child_agent.told("TOOLS")
     if raw is None:
         return None
     return expand(raw.split(","))
@@ -273,7 +285,7 @@ def leaves_out(tool_name: str) -> bool:
     return grouped(tool_name) is not None and tool_name not in allowed
 
 
-# -- as Desktop's Agents tab sends one -----------------------------------------------------------
+# -- as an app's Agents tab sends one -----------------------------------------------------------
 
 
 def from_message(raw) -> dict:

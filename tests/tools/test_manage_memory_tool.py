@@ -1,7 +1,7 @@
 """manage_memory (tools/memory_manage.py): the person changes their saved memory by
 asking in the chat. It only proposes: the exact change is shown and made only on the person's
-yes, in every mode; it is refused after outside text and where nobody can answer, and a fleet
-child never has it."""
+yes, in every mode; it is refused after outside text and where nobody can answer, and a child
+agent never has it."""
 
 from __future__ import annotations
 
@@ -15,8 +15,9 @@ from minni_code.core import config as config_module
 from minni_code.engine import agent
 from minni_code.memory import capture_setting, lifecycle, memorydir, proposals
 from minni_code.safety import AutoApprove
-from minni_code.safety import child_rules as fleet_rules
+from minni_code.safety import child_rules as rules
 from minni_code.tools import help_tools, memory_manage
+from tests import child_env
 from tests.cases import each_case
 from tests.memory.test_memory_capture_trial import _two
 
@@ -28,7 +29,7 @@ def cfg(tmp_path, monkeypatch):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_text("x", encoding="utf-8")
     monkeypatch.chdir(root)
-    monkeypatch.delenv("MINNI_FLEET_CHILD", raising=False)
+    monkeypatch.delenv(child_env.CHILD, raising=False)
     monkeypatch.delenv("MINNI_RUN_PARENT", raising=False)
     return config_module.load_config(argparse.Namespace(), notes_in_home=True)
 
@@ -129,8 +130,8 @@ def _unwatched(auto, _mp):
     auto.non_interactive = True
 
 
-def _fleet_child(_auto, mp):
-    mp.setenv("MINNI_FLEET_CHILD", "1")
+def _child_agent(_auto, mp):
+    mp.setenv(child_env.CHILD, "1")
 
 
 def _run_child(_auto, mp):
@@ -141,7 +142,7 @@ def test_refused_after_outside_text_and_where_nobody_answers(cfg, monkeypatch):
     each_case(
         _case_refused,
         "setup",
-        [_outside, _one_shot, _unwatched, _fleet_child, _run_child],
+        [_outside, _one_shot, _unwatched, _child_agent, _run_child],
         cfg=cfg,
         monkeypatch=monkeypatch,
     )
@@ -155,8 +156,8 @@ def test_auto_mode_and_every_approval_on_still_ask(cfg, monkeypatch):
     assert _text(cfg, "deploy-day") is not None
 
 
-def test_a_fleet_child_never_has_the_tool():
-    assert "manage_memory" in fleet_rules.REFUSED_TOOLS
+def test_a_child_agent_never_has_the_tool():
+    assert "manage_memory" in rules.REFUSED_TOOLS
 
 
 def test_a_standing_instruction_is_not_changed_here(cfg, monkeypatch):

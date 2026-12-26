@@ -84,7 +84,7 @@ def test_the_tool_is_offered_as_a_question_never_an_approval():
     names = [t["function"]["name"] for t in TOOL_SCHEMAS]
     assert "ask_user" in names and "ask_user" in EXECUTORS
     assert DANGER_CLASS["ask_user"] == "safe"  # no approval is asked on top of the question
-    assert "ask_user" not in rules.REFUSED_TOOLS  # a fleet child asks its developer
+    assert "ask_user" not in rules.REFUSED_TOOLS  # a child agent asks its developer
 
 
 def test_bad_questions_are_refused_with_what_to_fix():
@@ -166,7 +166,7 @@ def test_no_approval_mode_answers_a_question(reader):
     assert result.startswith("The person chose") and len(menu.asked) == 1
 
 
-def test_a_fleet_child_with_no_answer_decides_instead_of_stopping(reader, monkeypatch):
+def test_a_child_agent_with_no_answer_decides_instead_of_stopping(reader, monkeypatch):
     reader(_App(None))
     monkeypatch.setattr(rules, "is_child", lambda: True)
     result, _ = _run()

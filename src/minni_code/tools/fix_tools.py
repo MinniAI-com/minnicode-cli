@@ -73,10 +73,6 @@ HIDDEN = (
 )
 MAX_REASON = 300
 MIN_TAKEN_OUT = 4
-NOT_PROPOSED = (
-    "That change is not one MinniCode's helper proposed in this session, or it was answered "
-    "already, so nothing changed."
-)
 NEEDS_WHY = "Tool error: say why, in a sentence or two, in why. Nothing was proposed."
 OUTSIDE = (
     "The helper suggested this after the chat read text from outside (a web page, a tool's "
@@ -440,7 +436,7 @@ def _build(cfg, kind: str, change: dict):
 
 
 def _clean_card(proposal: Proposal) -> None:
-    """The card's summary and lines as plain text, as its why: names from a plan or a fleet's
+    """The card's summary and lines as plain text, as its why: names from a plan or its
     record reach them too, and the change itself was refused with a hidden character."""
     proposal.summary = _unhidden(proposal.summary)
     proposal.details = [_unhidden(line) for line in proposal.details]
@@ -561,16 +557,6 @@ def settle(proposal: Proposal, ok: bool, said: str) -> dict:
         proposal.said = str(said or "")
     proposal.record(proposal.outcome, said)
     return {"id": proposal.id, "outcome": proposal.outcome, "text": proposal.said}
-
-
-def refuse_apply(msg: dict, said: str) -> dict:
-    """The `helper_result` for a settings_set MinniCode did not apply, for the card it names:
-    the waiting proposal it shows exactly is answered, refused with `said`; anything else
-    (answered already, ended by a later message, another change) is NOT_PROPOSED."""
-    proposal = claim(msg)
-    if proposal is not None:
-        return settle(proposal, False, said)
-    return {"id": str(msg.get("id") or ""), "outcome": "refused", "text": NOT_PROPOSED}
 
 
 def expire() -> None:
