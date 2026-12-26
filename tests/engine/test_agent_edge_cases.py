@@ -9,6 +9,7 @@ from rich.console import Console
 
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
+from minni_code.engine import session_life
 from minni_code.llm.client import BackendError
 from minni_code.safety import AutoApprove
 from minni_code.tools import git, shell
@@ -50,9 +51,9 @@ class _Reader:
 
 def _run(monkeypatch, root, lines, client=None):
     client = client or _Recorder()
-    monkeypatch.setattr(agent_mod, "DirectClient", lambda *a, **k: client)
-    monkeypatch.setattr(agent_mod, "InputReader", lambda console, **kw: _Reader(lines))
-    code = agent_mod.run_session(_cfg(root), save_sessions=False)
+    monkeypatch.setattr(session_life, "DirectClient", lambda *a, **k: client)
+    monkeypatch.setattr(session_life, "InputReader", lambda console, **kw: _Reader(lines))
+    code = session_life.run_session(_cfg(root), save_sessions=False)
     return code, client
 
 
@@ -83,24 +84,24 @@ def test_plan_with_multiline_task(monkeypatch, tmp_path):
     _run(monkeypatch, tmp_path, ["/plan add tests\nfor everything", "/go"], client)
     assert client.prompts[0].endswith("Task: add tests\nfor everything")
     # /go puts the plan's numbered steps on the todo list and says so.
-    assert client.prompts[1].startswith(agent_mod.GO_INSTRUCTION)
+    assert client.prompts[1].startswith(session_life.GO_INSTRUCTION)
     assert client.prompts[1].endswith("[ ] do it")
 
 
 def test_plan_without_numbered_steps_sends_the_plain_go(monkeypatch, tmp_path):
     client = _Recorder(reply="Read the file, then change it.")
     _run(monkeypatch, tmp_path, ["/plan tidy", "/go"], client)
-    assert client.prompts[1] == agent_mod.GO_INSTRUCTION
+    assert client.prompts[1] == session_life.GO_INSTRUCTION
 
 
 def test_plan_todos_reads_numbered_steps_only():
     plan = "Plan:\n1. Read app.py\n2) **Fix** the parser\n- a bullet\n10. Run tests\n3.x no"
-    assert [t["text"] for t in agent_mod.plan_todos(plan)] == [
+    assert [t["text"] for t in session_life.plan_todos(plan)] == [
         "Read app.py",
         "**Fix** the parser",
         "Run tests",
     ]
-    assert all(t["status"] == "pending" for t in agent_mod.plan_todos(plan))
+    assert all(t["status"] == "pending" for t in session_life.plan_todos(plan))
 
 
 def test_list_shaped_tool_args_are_reported_not_crashed(tmp_path):
@@ -203,8 +204,8 @@ def test_json_mode_with_failed_turn_reports_ok_false(monkeypatch, tmp_path, caps
             raise BackendError("down")
             yield  # pragma: no cover
 
-    monkeypatch.setattr(agent_mod, "DirectClient", lambda *a, **k: _Fail())
-    code = agent_mod.run_session(
+    monkeypatch.setattr(session_life, "DirectClient", lambda *a, **k: _Fail())
+    code = session_life.run_session(
         _cfg(tmp_path), one_shot="x", save_sessions=False, json_output=True
     )
     data = json.loads(capsys.readouterr().out)
@@ -224,13 +225,13 @@ class _CtrlC(_Reader):
 def test_one_ctrl_c_at_the_prompt_clears_it_and_two_in_a_row_exit(monkeypatch, tmp_path, capsys):
     """One Ctrl+C with "/help" typed used to end the session (seen on macOS)."""
     client = _Recorder()
-    monkeypatch.setattr(agent_mod, "DirectClient", lambda *a, **k: client)
+    monkeypatch.setattr(session_life, "DirectClient", lambda *a, **k: client)
     reader = _CtrlC(["^C", "still here", "^C", "^C", "never read"])
-    monkeypatch.setattr(agent_mod, "InputReader", lambda console, **kw: reader)
-    code = agent_mod.run_session(_cfg(tmp_path), save_sessions=False)
+    monkeypatch.setattr(session_life, "InputReader", lambda console, **kw: reader)
+    code = session_life.run_session(_cfg(tmp_path), save_sessions=False)
     assert code == 0 and client.prompts == ["still here"]
     assert reader.lines == ["never read"]  # the second Ctrl+C in a row left
-    assert agent_mod.CTRL_C_HINT in capsys.readouterr().out
+    assert session_life.CTRL_C_HINT in capsys.readouterr().out
 
 
 class _SlowCtrlC(_CtrlC):
@@ -249,23 +250,23 @@ def test_a_ctrl_c_long_after_the_last_only_clears_the_prompt(monkeypatch, tmp_pa
     monkeypatch.setattr(_SlowCtrlC, "now", 100.0)
     monkeypatch.setattr(agent_mod.time, "monotonic", lambda: _SlowCtrlC.now)
     client = _Recorder()
-    monkeypatch.setattr(agent_mod, "DirectClient", lambda *a, **k: client)
+    monkeypatch.setattr(session_life, "DirectClient", lambda *a, **k: client)
     reader = _SlowCtrlC(["^C", "^C", "hi", "^C"])
-    monkeypatch.setattr(agent_mod, "InputReader", lambda console, **kw: reader)
-    agent_mod.run_session(_cfg(tmp_path), save_sessions=False)
+    monkeypatch.setattr(session_life, "InputReader", lambda console, **kw: reader)
+    session_life.run_session(_cfg(tmp_path), save_sessions=False)
     assert client.prompts == ["hi"]
 
 
 def test_exit_after_a_turn_says_the_session_was_saved(monkeypatch, tmp_path, capsys):
     """/exit used to leave with no word of where the session went."""
-    monkeypatch.setattr(agent_mod, "DirectClient", lambda *a, **k: _Recorder())
-    monkeypatch.setattr(agent_mod, "InputReader", lambda console, **kw: _CtrlC(["hi", "/exit"]))
-    assert agent_mod.run_session(_cfg(tmp_path)) == 0
-    assert agent_mod.RESUME_NOTE in capsys.readouterr().out
+    monkeypatch.setattr(session_life, "DirectClient", lambda *a, **k: _Recorder())
+    monkeypatch.setattr(session_life, "InputReader", lambda console, **kw: _CtrlC(["hi", "/exit"]))
+    assert session_life.run_session(_cfg(tmp_path)) == 0
+    assert session_life.RESUME_NOTE in capsys.readouterr().out
 
 
 def test_exit_says_nothing_of_a_save_when_sessions_are_not_saved(monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr(agent_mod, "DirectClient", lambda *a, **k: _Recorder())
-    monkeypatch.setattr(agent_mod, "InputReader", lambda console, **kw: _CtrlC(["hi", "/exit"]))
-    agent_mod.run_session(_cfg(tmp_path), save_sessions=False)
-    assert agent_mod.RESUME_NOTE not in capsys.readouterr().out
+    monkeypatch.setattr(session_life, "DirectClient", lambda *a, **k: _Recorder())
+    monkeypatch.setattr(session_life, "InputReader", lambda console, **kw: _CtrlC(["hi", "/exit"]))
+    session_life.run_session(_cfg(tmp_path), save_sessions=False)
+    assert session_life.RESUME_NOTE not in capsys.readouterr().out

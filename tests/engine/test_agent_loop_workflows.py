@@ -15,13 +15,11 @@ from minni_code.cli.commands import SessionState
 from minni_code.core import events, interrupt
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
-from minni_code.engine.agent import (
-    FAILURE_NUDGE_AFTER,
-    STEER_PREFIX,
-    TODO_NUDGE,
-    _run_tool_loop,
-)
+from minni_code.engine import compact_timing
+from minni_code.engine import nudges as nudges_mod
+from minni_code.engine.agent import STEER_PREFIX, _run_tool_loop
 from minni_code.engine.compaction import BackgroundSummary
+from minni_code.engine.nudges import FAILURE_NUDGE_AFTER, TODO_NUDGE
 from minni_code.memory import loader as memory_loader
 from minni_code.safety import AutoApprove
 from minni_code.tools import todo
@@ -465,9 +463,9 @@ def test_a_between_turns_summary_runs_in_the_background_and_is_adopted(tmp_path,
     state = _state(tmp_path, client, _long_history())
     before = len(state.messages)
 
-    agent_mod._start_background_compact(state)
+    compact_timing._start_background_compact(state)
     assert state.pending_summary is not None  # the prompt is back while it runs
-    assert agent_mod._finish_background_compact(state) is True
+    assert compact_timing._finish_background_compact(state) is True
 
     assert len(state.messages) < before
     assert any("BETWEEN" in str(m.get("content")) for m in state.messages)
@@ -481,12 +479,12 @@ def test_a_between_turns_summary_runs_in_the_background_and_is_adopted(tmp_path,
 def test_a_between_turns_summary_is_dropped_when_the_history_changed(tmp_path):
     client = Scripted([], summary="STALE")
     state = _state(tmp_path, client, _long_history())
-    agent_mod._start_background_compact(state)
+    compact_timing._start_background_compact(state)
     state.pending_summary.wait(5)
     state.messages.append({"role": "user", "content": "!dir output"})
     before = list(state.messages)
 
-    assert agent_mod._finish_background_compact(state) is False
+    assert compact_timing._finish_background_compact(state) is False
     assert state.messages == before
 
 
@@ -494,9 +492,9 @@ def test_a_failed_between_turns_summary_is_reported_and_the_history_kept(tmp_pat
     client = Scripted([], summary=RuntimeError("provider down"))
     state = _state(tmp_path, client, _long_history())
     before = list(state.messages)
-    agent_mod._start_background_compact(state)
+    compact_timing._start_background_compact(state)
 
-    assert agent_mod._finish_background_compact(state) is False
+    assert compact_timing._finish_background_compact(state) is False
     assert state.messages == before
     assert "provider down" in state.console.file.getvalue()
 
@@ -504,7 +502,7 @@ def test_a_failed_between_turns_summary_is_reported_and_the_history_kept(tmp_pat
 def test_no_background_summary_when_none_is_due(tmp_path):
     state = _state(tmp_path, Scripted([]), _long_history())
     state.stats["context_tokens"] = 10
-    agent_mod._start_background_compact(state)
+    compact_timing._start_background_compact(state)
     assert state.pending_summary is None
 
 
@@ -663,7 +661,7 @@ def test_turn_outcomes(tmp_path, recorded):
     for exc, outcome in (
         (interrupt.Interrupted(), "interrupted"),
         (RuntimeError("bug"), "error"),
-        (KeyboardInterrupt(), "cancelled"),
+        (KeyboardInterrupt(), "interrupted"),  # as Esc: "cancelled" is Desktop's own
     ):
         recorded.clear()
         agent_mod.run_turn(
@@ -817,7 +815,7 @@ def _writes(start, n):
 
 def test_edits_with_no_todo_update_put_the_list_on_the_result(tmp_path, recorded):
     script = [[("update_todos", {"items": _todos("in_progress", "pending")})]]
-    script += _writes(1, agent_mod.TODO_STALE_EDITS) + ["All done."]
+    script += _writes(1, nudges_mod.TODO_STALE_EDITS) + ["All done."]
     client = Scripted(script)
     messages = [{"role": "user", "content": "build it"}]
 
@@ -834,16 +832,16 @@ def test_edits_with_no_todo_update_put_the_list_on_the_result(tmp_path, recorded
     tool_results = [m["content"] for m in messages if m["role"] == "tool"]
     hinted = [r for r in tool_results if "file changes since your todo list" in r]
     assert len(hinted) == 1
-    assert hinted[0] is tool_results[agent_mod.TODO_STALE_EDITS]  # on the last write's result
+    assert hinted[0] is tool_results[nudges_mod.TODO_STALE_EDITS]  # on the last write's result
     assert "step 1" in hinted[0] and "step 2" in hinted[0]
     assert events.Nudged("todo_stale") in recorded
 
 
 def test_an_update_between_edits_resets_the_count(tmp_path):
     script = [[("update_todos", {"items": _todos("in_progress", "pending")})]]
-    script += _writes(1, agent_mod.TODO_STALE_EDITS - 1)
+    script += _writes(1, nudges_mod.TODO_STALE_EDITS - 1)
     script += [[("update_todos", {"items": _todos("done", "in_progress")})]]
-    script += _writes(10, agent_mod.TODO_STALE_EDITS - 1) + ["All done."]
+    script += _writes(10, nudges_mod.TODO_STALE_EDITS - 1) + ["All done."]
     client = Scripted(script)
     messages = [{"role": "user", "content": "build it"}]
 
@@ -863,7 +861,7 @@ def test_an_update_between_edits_resets_the_count(tmp_path):
 def test_no_list_or_a_finished_list_gets_no_stale_hint(tmp_path):
     for first in ([], [[("update_todos", {"items": _todos("done", "done")})]]):
         todo.clear_todos()
-        client = Scripted(first + _writes(1, agent_mod.TODO_STALE_EDITS + 1) + ["Done."])
+        client = Scripted(first + _writes(1, nudges_mod.TODO_STALE_EDITS + 1) + ["Done."])
         messages = [{"role": "user", "content": "build it"}]
         _run_tool_loop(
             _console(),

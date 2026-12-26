@@ -9,7 +9,7 @@ import pytest
 from rich.console import Console
 
 from minni_code.core import config as config_module
-from minni_code.engine import agent
+from minni_code.engine import session_life
 from minni_code.memory import memorydir, usage
 from minni_code.tools import memory_tools
 from minni_code.tools.fs import ToolError
@@ -32,7 +32,7 @@ def _save(root, name="deploy-port", scope="project"):
 def _start(root, monkeypatch, **kw):
     monkeypatch.setenv("MINNI_NVIDIA_API_KEY", "test-key")
     cfg = config_module.Config(provider="nvidia", model=None, root=str(root))
-    state, _ = agent.start_session(cfg, Console(file=io.StringIO(), width=120), None, **kw)
+    state, _ = session_life.start_session(cfg, Console(file=io.StringIO(), width=120), None, **kw)
     return state
 
 

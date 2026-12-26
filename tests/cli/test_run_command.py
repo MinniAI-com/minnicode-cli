@@ -305,13 +305,13 @@ class _Reader:
 
 
 def _session(monkeypatch, tmp_path, reply, lines):
-    from minni_code.engine import agent as agent_mod
+    from minni_code.engine import session_life
 
     client = _Client(reply)
-    monkeypatch.setattr(agent_mod, "DirectClient", lambda *a, **k: client)
-    monkeypatch.setattr(agent_mod, "InputReader", lambda console, **kw: _Reader(lines))
+    monkeypatch.setattr(session_life, "DirectClient", lambda *a, **k: client)
+    monkeypatch.setattr(session_life, "InputReader", lambda console, **kw: _Reader(lines))
     cfg = Config(provider="nvidia", model=None, root=str(tmp_path))
-    assert agent_mod.run_session(cfg, save_sessions=False) == 0
+    assert session_life.run_session(cfg, save_sessions=False) == 0
     return client
 
 

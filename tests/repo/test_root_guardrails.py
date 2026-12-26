@@ -9,7 +9,7 @@ import pytest
 
 from minni_code.core import config as config_module
 from minni_code.core.config import Config
-from minni_code.engine import agent as agent_mod
+from minni_code.engine import session_life
 from minni_code.memory import load_project_memory
 from minni_code.tools import fs, git, github, search, shell
 from minni_code.tools.fs import ToolError
@@ -112,9 +112,9 @@ def test_tools_work_in_an_allowed_root(tmp_path):
 
 def test_run_session_refuses_a_refused_root(refused_root, monkeypatch, capsys):
     created = []
-    monkeypatch.setattr(agent_mod, "DirectClient", lambda *a, **k: created.append(1))
+    monkeypatch.setattr(session_life, "DirectClient", lambda *a, **k: created.append(1))
 
-    code = agent_mod.run_session(_cfg(refused_root), one_shot="hi", save_sessions=False)
+    code = session_life.run_session(_cfg(refused_root), one_shot="hi", save_sessions=False)
 
     assert code == 2 and created == []
     assert "MinniCode refuses to work in" in capsys.readouterr().out

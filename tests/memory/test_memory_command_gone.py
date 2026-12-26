@@ -311,11 +311,13 @@ def test_the_measurement_counts_it_and_the_wider_rule(tmp_path):
 
 def test_the_engines_start_passes_its_reader(tmp_path, monkeypatch):
     from minni_code.core.config import Config
-    from minni_code.engine import agent
+    from minni_code.engine import session_life
 
     seen = {}
-    monkeypatch.setattr(agent, "_own_new_session", lambda *_a: True)
+    monkeypatch.setattr(session_life, "_own_new_session", lambda *_a: True)
     monkeypatch.setattr(upkeep, "enabled", lambda: True)
     monkeypatch.setattr(upkeep, "at_session_start", lambda root, **kw: seen.update(kw) or [])
-    agent._memory_upkeep(Config(provider="nvidia", model="m", root=str(tmp_path)), None, False)
+    session_life._memory_upkeep(
+        Config(provider="nvidia", model="m", root=str(tmp_path)), None, False
+    )
     assert seen == {"put_away": True, "sessions": capture_fields.project_commands}

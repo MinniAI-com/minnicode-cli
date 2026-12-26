@@ -90,6 +90,22 @@ def test_a_change_at_the_end_of_the_turn_loop_reaches_the_tests_that_call_run_tu
     assert reached & quick.LOOP_ENTRIES  # so the full set is asked for
 
 
+def test_a_change_to_a_part_of_the_turn_loop_is_a_change_to_the_loop(monkeypatch):
+    """What the loop is made of stands in files of its own. A change to one asks for the full set,
+    and picks the tests that call run_turn, as when all of it was in agent.py."""
+    path = "src/minni_code/engine/turn_record.py"
+    assert path in quick.LOOP_FILES
+    monkeypatch.setattr(
+        quick, "touched", lambda point, f: {"_note_failure"} if f == path else set()
+    )
+    assert "run_turn" in quick.in_loop([path], "x") and quick.in_the_loop([path], "x")
+    chosen, _why = quick.pick([path], "x")
+    assert "tests/engine/test_anchored_edits.py" in chosen
+    assert not quick.in_the_loop(["src/minni_code/engine/stuck.py"], "x")
+    for file in quick.LOOP_FILES:
+        assert (quick.ROOT / file).exists(), file
+
+
 def test_a_change_to_the_package_always_runs_the_layers_check():
     chosen, _why = quick.pick(["src/minni_code/memory/contradict.py"])
     assert quick.LAYERS_TESTS <= set(chosen)

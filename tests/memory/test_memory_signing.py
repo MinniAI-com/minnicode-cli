@@ -17,6 +17,7 @@ from minni_code.cli.commands import SessionState
 from minni_code.core import config as config_module
 from minni_code.memory import delivery, lifecycle, manage, memorydir, signing, upkeep
 from minni_code.safety import AutoApprove
+from tests.memory.old_notes import saved_before_0_26
 
 YOU = memorydir.Origin(by="you", session="s")
 MODEL = memorydir.Origin(by="model", session="s")
@@ -206,6 +207,7 @@ def test_a_file_changed_outside_minnicode_never_reaches_the_prompts_index(cfg):
 
     _save(cfg)
     _save(cfg, "page-tip", "The page said so.", origin=MODEL)
+    saved_before_0_26(cfg.root, "page-tip")
     _planted(cfg, "planted-here")
     _planted(cfg, "planted-everywhere", scope="user")
     memorydir.rebuild_index(cfg.root, "project")
@@ -255,11 +257,11 @@ def test_without_a_signing_key_the_persons_memories_stay_in_the_index(cfg, monke
 
 
 def _start(cfg, monkeypatch, out, resume=None):
-    from minni_code.engine import agent
+    from minni_code.engine import session_life
 
     monkeypatch.setenv("MINNI_NVIDIA_API_KEY", "test-key")
     run = config_module.Config(provider="nvidia", model=None, root=cfg.root)
-    return agent.start_session(run, Console(file=out, width=200), None, resume=resume)[0]
+    return session_life.start_session(run, Console(file=out, width=200), None, resume=resume)[0]
 
 
 def test_a_new_session_says_once_what_the_index_left_out(cfg, monkeypatch):

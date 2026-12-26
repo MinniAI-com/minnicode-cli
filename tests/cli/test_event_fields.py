@@ -4,6 +4,7 @@ drawing function has an event branch, and the fields of a tool's result, a diff 
 import inspect
 
 from minni_code.cli import event_fields, ui
+from minni_code.core import toolresult
 
 EXEMPT = {"print_models", "print_usage"}  # they fall back to notes through EventConsole.print
 
@@ -36,7 +37,8 @@ def test_diff_data_gaps_and_cap():
 def test_tool_result_fields_cases():
     edit = event_fields.tool_result_fields("edit_file", {"path": "m.py"}, "ok", EDIT_PREVIEW)
     assert edit["summary"] == "+2 -1" and edit["diff"]["added"] == 2
-    failed = event_fields.tool_result_fields("read_file", {}, "Tool error: No such file: x", "")
+    gone = toolresult.Failure("Tool error: No such file: x")
+    failed = event_fields.tool_result_fields("read_file", {}, gone, "")
     assert failed["summary"] == "Tool error: No such file: x"
     shell = event_fields.tool_result_fields("run_shell", {}, "exit code: 1\nline\nFAILED x", "")
     assert shell["summary"] == "exit code 1: FAILED x" and shell["body"] == "line\nFAILED x"

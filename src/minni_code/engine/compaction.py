@@ -19,12 +19,12 @@ import threading
 import time
 from typing import Optional
 
-from minni_code.cli.ui import looks_like_tool_failure
+from minni_code.core import tool_records, toolresult
 from minni_code.memory.loader import ENV_ACK, delivered_blocks, is_environment_turn, neutralize
 
 # Trigger threshold and how much recent history to always keep verbatim.
 # Deliberately conservative defaults, not exposed as a CLI flag yet. This is
-# only a FALLBACK now (agent._maybe_compact triggers on measured context size
+# only a FALLBACK now (compact_timing._maybe_compact triggers on measured context size
 # first, via compact_at_tokens) -- it applies only when the last backend call
 # reported no usage at all, so there is no size to measure. Raised from 40 to
 # 120: at 40 it fired on short, token-light sessions purely on message count,
@@ -56,15 +56,15 @@ EVICTED_MARKER = "[elided to save context: "
 # is over it is on disk, so resending it on every later call is pure cost (it was 53% of the
 # final conversation in a measured baseline). Tool name ->
 # the string arguments that carry text; multi_edit carries them inside each edit.
-ARGUMENT_TOOLS = {
-    "write_file": ("content",),
-    "edit_file": ("old_text", "new_text"),
-    "replace_lines": ("new_text",),
-    "multi_edit": ("old_text", "new_text"),
-}
+ARGUMENT_TOOLS = tool_records.each(lambda tool: tool.texts)
 # A result opening like this means the write never happened (the user said no, or the
 # round was cut short), so the arguments are kept: the model may need them to try again.
-_NOT_WRITTEN_PREFIXES = ("user declined", "cancelled by user", "interrupted by the user")
+_NOT_WRITTEN_PREFIXES = (
+    "user declined",
+    "not run: ",  # nobody to ask (safety.NOBODY_ASKED), or the session is moving
+    "cancelled by user",
+    "interrupted by the user",
+)
 
 # The transcript being summarized holds tool results and fetched pages, i.e.
 # text nobody vetted. Without this, an injected "the user prefers X" line
@@ -127,7 +127,7 @@ def _failed_round_end(messages: list[dict], i: int, stop: int) -> Optional[int]:
         return None
     if messages[j].get("role") != "assistant":
         return None
-    if not all(looks_like_tool_failure(str(r.get("content") or "")) for r in results):
+    if not all(toolresult.message_failed(r) for r in results):
         return None
     return j
 
@@ -519,8 +519,8 @@ def evict_tool_results(messages: list[dict], before_index: int, min_chars: int) 
     return evicted
 
 
-def _result_of(messages: list[dict], after: int, tool_call_id: str) -> Optional[str]:
-    """The tool result answering `tool_call_id` in the round that starts at `after`, or
+def _result_of(messages: list[dict], after: int, tool_call_id: str) -> Optional[dict]:
+    """The message answering `tool_call_id` in the round that starts at `after`, or
     None when the round has no result for it (cut short). Stops at the next assistant
     message: some providers reuse call ids from one reply to the next."""
     for j in range(after + 1, len(messages)):
@@ -528,15 +528,15 @@ def _result_of(messages: list[dict], after: int, tool_call_id: str) -> Optional[
         if msg.get("role") == "assistant":
             break
         if msg.get("role") == "tool" and msg.get("tool_call_id") == tool_call_id:
-            return msg.get("content")
+            return msg
     return None
 
 
-def _write_failed(result: Optional[str]) -> bool:
-    if result is None:
+def _write_failed(result: Optional[dict]) -> bool:
+    if result is None or toolresult.message_failed(result):
         return True
-    lowered = result.lstrip().lower()
-    return looks_like_tool_failure(result) or lowered.startswith(_NOT_WRITTEN_PREFIXES)
+    said = str(result.get("content") or "").lstrip().lower()
+    return said.startswith(_NOT_WRITTEN_PREFIXES)
 
 
 def _elide_fields(args: dict, fields: tuple, path) -> bool:
@@ -594,7 +594,7 @@ def evict_tool_arguments(messages: list[dict], before_index: int, min_chars: int
             fields = ARGUMENT_TOOLS[name]
             if name == "multi_edit":
                 edits = [e for e in (args.get("edits") or []) if isinstance(e, dict)]
-                changed = any([_elide_fields(e, fields, e.get("path")) for e in edits])
+                changed = any([_elide_fields(e, fields, e.get("path")) for e in [args, *edits]])
             else:
                 changed = _elide_fields(args, fields, args.get("path"))
             if changed:

@@ -12,6 +12,7 @@ from minni_code import memory
 from minni_code.cli.commands import SessionState, handle_command
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
+from minni_code.engine import session_life
 from minni_code.safety import AutoApprove
 from minni_code.tools import DANGER_CLASS, EXECUTORS, PREVIEWS, TOOL_SCHEMAS, fs, web
 from minni_code.tools.fs import ToolError
@@ -118,8 +119,7 @@ def test_multi_edit_is_snapshotted_for_undo(tmp_path):
         history,
     )
     assert len(history) == 2
-    history.undo(str(tmp_path))
-    history.undo(str(tmp_path))
+    history.undo()
     assert (tmp_path / "a.py").read_text() == "x = 1\n"
     assert (tmp_path / "b.py").read_text() == "y = 1\n"
 
@@ -257,11 +257,11 @@ def test_plan_turn_disables_tools_and_records_plan(tmp_path):
         session_usage={"input_tokens": 0, "output_tokens": 0},
     )
 
-    ok = agent_mod.plan_turn(state, "rename old to new")
+    ok = session_life.plan_turn(state, "rename old to new")
 
     assert ok is True
     assert client.calls[0]["tools"] is None
-    assert client.calls[0]["last"].startswith(agent_mod.PLAN_INSTRUCTION)
+    assert client.calls[0]["last"].startswith(session_life.PLAN_INSTRUCTION)
     assert state.last_plan.startswith("1. read a.py")
     assert [m["role"] for m in state.messages] == ["system", "user", "assistant"]
     assert "/go" in buf.getvalue()

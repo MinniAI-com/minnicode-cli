@@ -5,7 +5,9 @@ write AGENTS.md: this one command, after a yes typed or clicked in the person's 
 The model explores and drafts; it never writes the file. Its reply carries the whole file
 between BEGIN and END lines; MinniCode then shows it (or a diff naming every removed line) and
 asks, Enter and Esc declining, in every mode. A yes writes it whole (atomic.py), trusts exactly
-that text for the terminal's notes gate (notes_trust), and commits nothing. Plain /init and
+that text for the terminal's notes gate (notes_trust), and commits nothing. An AGENTS.md that
+changed meanwhile stays: MinniCode cannot tell the person's own save from a command's, so it
+neither puts the old text back nor writes over the new one. Plain /init and
 MINNI.md are unchanged. Refused: a -p run (nobody to say yes), a fleet child, and MinniCode
 Desktop's memory stub (memory/engine_layout.py keeps that AGENTS.md)."""
 
@@ -14,14 +16,14 @@ import os
 from dataclasses import dataclass
 from typing import Optional
 
+from minni_code.core import tool_records
+
 HOST = "AGENTS.md"
 TITLE = "MinniCode asks"  # the app's card, as ask_user's (one name for the parity runner)
 BESIDE = "AGENTS.minnicode.md"
 BEGIN, END = "<<<AGENTS.md", ">>>"
 MAX_LINES = 300
-EDIT_TOOLS = frozenset(
-    {"write_file", "edit_file", "multi_edit", "replace_lines", "move_file", "delete_file"}
-)
+EDIT_TOOLS = tool_records.CHANGES_FILES
 
 ONE_SHOT = (
     "/init agents writes AGENTS.md only after your yes, and a -p run cannot ask. Run minnicode "
@@ -42,7 +44,13 @@ EDIT_REFUSED = (
     f"AGENTS.md in your reply between a line {BEGIN} and a line {END}; MinniCode shows it to "
     "them and writes it."
 )
-PUT_BACK = "AGENTS.md changed during /init agents without your yes, so it was put back."
+CHANGED = (
+    "AGENTS.md changed while MinniCode was drafting. It stays as it is, and the draft can only go "
+    "beside it."
+)
+CHANGED_AT_THE_QUESTION = (
+    "AGENTS.md changed while you were reading, so it stays as it is and the draft went beside it."
+)
 
 
 @dataclass
@@ -203,16 +211,15 @@ def _choose(console, question: str, options: list) -> Optional[str]:
     return settings.plain_choose(console)(TITLE, question, options, "no")
 
 
-def _put_back(draft: Draft) -> None:
-    from minni_code.core import atomic
-
-    if draft.before is None:
-        try:
-            os.remove(draft.path)
-        except OSError:
-            pass
-    else:
-        atomic.write_bytes(draft.path, draft.before)
+def _beside(folder: str, text: str) -> str:
+    """The name the draft gets beside AGENTS.md: one that is free, or that says the same, so an
+    older draft the person has written in stays."""
+    stem, ext = os.path.splitext(BESIDE)
+    n, name = 1, BESIDE
+    while _read(os.path.join(folder, name)) not in (None, text.encode("utf-8")):
+        n += 1
+        name = f"{stem}-{n}{ext}"
+    return name
 
 
 def finish(console, cfg, draft: Draft, reply: str) -> str:
@@ -228,9 +235,10 @@ def finish(console, cfg, draft: Draft, reply: str) -> str:
         console.print(f"[dim]{escape(text)}[/dim]")
         return text
 
-    if _read(draft.path) != draft.before:
-        _put_back(draft)
-        console.print(f"[yellow]{escape(PUT_BACK)}[/yellow]")
+    now = _read(draft.path)
+    changed = now != draft.before
+    if changed:
+        console.print(f"[yellow]{escape(CHANGED)}[/yellow]")
     text = extract(reply)
     if text is None:
         return say(NO_DRAFT)
@@ -239,21 +247,27 @@ def finish(console, cfg, draft: Draft, reply: str) -> str:
         return say(CREDENTIAL)
     if len(text.splitlines()) > MAX_LINES:
         return say(TOO_LONG)
-    before = draft.before.decode("utf-8", "replace") if draft.before is not None else None
+    before = now.decode("utf-8", "replace") if now is not None else None
     if before is not None and before.replace("\r\n", "\n") == text:
         return say(SAME)
     console.print()
     console.print(escape(preview(before, text)))
     console.print()
-    options = [("write", f"Yes, write {HOST}")]
-    if before is not None:
-        options.append(("beside", f"Write it to {BESIDE} instead"))
+    folder = os.path.dirname(draft.path)
+    beside = _beside(folder, text)
+    options = [] if changed else [("write", f"Yes, write {HOST}")]
+    if changed or before is not None:
+        options.append(("beside", f"Write it to {beside}{'' if changed else ' instead'}"))
     options.append(("no", "No, write nothing"))
-    picked = _choose(console, f"Write this {HOST}?", options)
-    if picked not in ("write", "beside"):
+    asked = f"Write this draft to {beside}?" if changed else f"Write this {HOST}?"
+    picked = _choose(console, asked, options)
+    if picked not in [value for value, _ in options] or picked == "no":
         return say(f"{HOST} was not written.")
-    name = HOST if picked == "write" else BESIDE
-    path = os.path.join(os.path.dirname(draft.path), name)
+    if picked == "write" and _read(draft.path) != now:
+        console.print(f"[yellow]{escape(CHANGED_AT_THE_QUESTION)}[/yellow]")
+        picked = "beside"
+    name = HOST if picked == "write" else _beside(folder, text)
+    path = os.path.join(folder, name)
     atomic.write_text(path, text)
     if picked == "write":
         sha = notes_trust._sha(path)

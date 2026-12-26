@@ -36,8 +36,7 @@ def test_a_rule_said_for_this_project_is_saved_for_this_project(tmp_path):
         "From now on every function you write in this project must have type hints.",
         [[_save(1, "user", "type-hints")]],
     )
-    assert "Remembered for this project: type-hints desc" in out
-    assert "Remembered for you" not in out
+    assert "own note for this project: type-hints desc" in out and "own note for you" not in out
     assert memorydir.read_memory(str(tmp_path), "type-hints")
     assert not memorydir.on_demand_dir(str(tmp_path), "user").exists()
     tool_results = [m["content"] for m in messages if m.get("role") == "tool"]
@@ -61,7 +60,7 @@ def test_a_rule_for_every_project_stays_with_the_person(tmp_path):
         "Always write type hints, in every project.",
         [[_save(1, "user", "type-hints")]],
     )
-    assert "Remembered for you: type-hints desc" in out
+    assert "own note for you: type-hints desc" in out
 
 
 def test_a_project_save_is_left_alone(tmp_path):

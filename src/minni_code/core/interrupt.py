@@ -4,7 +4,7 @@ Esc to interrupt a running turn, the way Claude Code does it.
 While a turn runs, a background thread watches the keyboard for Esc. Pressing it
 sets a flag; the turn loop, the model stream and running shell commands check that
 flag and stop. Work already done is kept (edited files stay edited, finished tool
-results stay in history), unlike Ctrl+C, which throws the whole turn away.
+results stay in history), as Ctrl+C does.
 
 The main thread is often blocked on a network read while the model thinks, which
 no key press can interrupt, so the stream itself is consumed on a worker thread
@@ -253,10 +253,10 @@ class _Watcher:
 
 WATCHER = _Watcher()
 
-# Remote mode (`minnicode serve`): no
-# keyboard. The app's messages stand in for the keys: `fire` is Esc, `request_cancel` is Ctrl+C,
-# `queue_message` is a line typed and sent with Enter. The stream still runs on a worker thread,
-# so a `fire` from the reader thread ends a wait on the network.
+# Remote mode (`minnicode serve`): no keyboard. The app's messages stand in for the keys: `fire`
+# is Esc, `request_cancel` is its Cancel, `queue_message` is a line typed and sent with Enter. The
+# stream still runs on a worker thread, so a `fire` from the reader thread ends a wait on the
+# network.
 _REMOTE = False
 _CANCEL = threading.Event()
 
@@ -278,7 +278,8 @@ def fire() -> None:
 
 
 def request_cancel() -> None:
-    """Cancel the running turn, as Ctrl+C does: an interrupt plus a flag run_turn reads."""
+    """Cancel the running turn: an interrupt plus a flag run_turn reads, so the app is told it was
+    cancelled. The message and the finished steps stay, as with Ctrl+C."""
     _CANCEL.set()
     WATCHER.fired.set()
 

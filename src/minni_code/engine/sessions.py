@@ -132,6 +132,8 @@ def save(
     interrupted_at: int = 0,
     capture: Optional[dict] = None,
     delivered: Optional[list] = None,
+    known_files: Optional[dict] = None,
+    typed_here: bool = True,
 ) -> Path:
     sessions_dir = sessions_dir or SESSIONS_DIR
     sessions_dir.mkdir(parents=True, exist_ok=True)
@@ -159,11 +161,15 @@ def save(
         # How it ran (chat, -p, a fleet's or a pipeline's child): capture learns from a chat only.
         from minni_code.engine import capture_fields
 
-        payload[capture_fields.RUN_KEY] = capture_fields.run_kind()
+        payload[capture_fields.RUN_KEY] = capture_fields.run_kind(typed_here)
     # The saved memories this session already delivered on their triggers (memory/delivery.py),
     # so a resume does not deliver them again. Labels only, never a memory's text.
     if delivered:
         payload["memory_delivered"] = delivered
+    # The files it read or wrote itself, each with a digest of what it saw
+    # (AutoApprove.known_files): a resume may replace these while they still hold that.
+    if known_files is not None:
+        payload["known_files"] = known_files
     # Saved at the start of a step inside a running turn: if the next save never comes, the
     # turn stopped part way (a crash, a closed window) at this step.
     if interrupted_at:
@@ -265,7 +271,7 @@ def _searchable_texts(messages: list) -> list[str]:
     """What a search reads of a conversation: your messages and the model's replies, as the
     transcript shows them. Never a tool call or result, which can hold a file's contents, nor
     the ENVIRONMENT turn or the memory files delivered inside a message, which are MinniCode's."""
-    from minni_code.engine import agent, transcript
+    from minni_code.engine import nudges, transcript
     from minni_code.memory import loader
 
     texts = []
@@ -275,7 +281,7 @@ def _searchable_texts(messages: list) -> list[str]:
         content = message.get("content")
         if loader.is_environment_turn(message) or (
             isinstance(content, str)
-            and (agent.is_nudge(content) or content.strip() == loader.ENV_ACK)
+            and (nudges.is_nudge(content) or content.strip() == loader.ENV_ACK)
         ):
             continue
         if isinstance(content, str):

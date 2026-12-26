@@ -15,7 +15,7 @@ from minni_code.core import crashreport
 _LAZY = {
     "config_module": ("minni_code.core.config", None),
     "sessions": ("minni_code.engine.sessions", None),
-    "run_session": ("minni_code.engine.agent", "run_session"),
+    "run_session": ("minni_code.engine.session_life", "run_session"),
     "load_config": ("minni_code.core.config", "load_config"),
 }
 
@@ -502,7 +502,7 @@ def _main():
     from minni_code.core import config as config_module
     from minni_code.core.config import load_config
     from minni_code.engine import sessions
-    from minni_code.engine.agent import run_session
+    from minni_code.engine.session_life import run_session
 
     workspace_cli.enter(project or args.project or "", one_shot=args.prompt is not None)
     workspace_cli.leave_refused_folder(one_shot=args.prompt is not None)
@@ -638,7 +638,7 @@ def _moves(args, cfg, code: int, allow_shell: bool) -> int:
     folder's carries over."""
     from minni_code.core import config as config_module
     from minni_code.core.config import load_config
-    from minni_code.engine.agent import run_session
+    from minni_code.engine.session_life import run_session
     from minni_code.workspace import folder_move
 
     while True:

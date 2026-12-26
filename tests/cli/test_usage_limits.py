@@ -8,7 +8,7 @@ import pytest
 from rich.console import Console
 
 from minni_code.cli import ui
-from minni_code.engine import agent
+from minni_code.engine import agent, session_life
 from minni_code.llm import claudecli
 from tests.cases import each_case
 
@@ -37,13 +37,13 @@ def test_requests_label_on_claude_says_claude_subscription(monkeypatch):
         {"status": "allowed", "rateLimitType": "five_hour", "resetsAt": 9e9},
     ):
         monkeypatch.setattr(claudecli, "LAST_LIMIT", limit)
-        label = agent._requests_label(SimpleNamespace(provider="claude"), None)
+        label = session_life._requests_label(SimpleNamespace(provider="claude"), None)
         assert label == "Claude Subscription"
     parts = ui.status_bar_text("claude", "opus", label, "Tokens Used: 1k in / 2 out")
     line = "".join(text for _, text in parts)
     assert "Claude Subscription" in line and "five hour" not in line and "resets" not in line
     assert (
-        agent._usage_label({"input_tokens": 12345, "output_tokens": 800})
+        session_life._usage_label({"input_tokens": 12345, "output_tokens": 800})
         == "Tokens Used: 12.3k in / 800 out"
     )
 

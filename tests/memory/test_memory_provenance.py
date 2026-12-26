@@ -20,6 +20,7 @@ from minni_code.safety import AutoApprove
 from minni_code.tools import memory_tools
 from minni_code.tools.fs import ToolError
 from tests.cases import each_case
+from tests.memory.old_notes import saved_before_0_26
 
 SESSION = "20261128-140301-ab12cd"
 
@@ -58,7 +59,7 @@ def _session_ids(monkeypatch):
 
 def test_trimmed_writes_when_who_session_and_the_outside_mark(tmp_path):
     meta = _save(tmp_path, outside=True, fleet=True)
-    assert set(_fields(meta)) == {"saved", "by", "session", "outside"}
+    assert set(_fields(meta)) == {"saved", "by", "session", "outside", "said"}
     assert meta["by"] == "model" and meta["session"] == SESSION and meta["outside"] == "yes"
     assert memorydir._parse_stamp(meta["saved"]) is not None
 
@@ -71,9 +72,11 @@ def test_full_adds_the_model_the_first_save_and_fleet(tmp_path):
     assert again["first_saved"] == first["saved"]
 
 
-def test_off_writes_only_the_outside_mark_and_nothing_on_a_clean_memory(tmp_path):
-    assert _fields(_save(tmp_path, "clean", level="off")) == {}
-    assert _fields(_save(tmp_path, "tainted", level="off", outside=True)) == {"outside": "yes"}
+def test_off_writes_only_the_safety_marks(tmp_path):
+    assert _fields(_save(tmp_path, "clean", level="off")) == {"said": "-"}
+    tainted = _fields(_save(tmp_path, "tainted", level="off", outside=True))
+    assert tainted == {"outside": "yes", "said": "-"}
+    assert _fields(_save(tmp_path, "mine", level="off", by="you")) == {}
 
 
 def test_an_unknown_level_reads_as_trimmed():
@@ -110,6 +113,7 @@ def test_a_file_from_before_still_lists_recalls_and_gains_the_fields(tmp_path):
 
 def test_the_index_is_unchanged_by_provenance(tmp_path):
     _save(tmp_path, level="full", outside=True)
+    saved_before_0_26(tmp_path, "git-rules")
     index = memorydir.load_memory_index(str(tmp_path))
     assert index == "# Memory\n- git-rules: Never push to main"
 

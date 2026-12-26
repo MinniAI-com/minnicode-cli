@@ -519,6 +519,24 @@ def test_a_download_lands_only_inside_the_project(tmp_path):
         chrome.run_action(page, str(root), "download", url="data:text/plain,x", path="a.txt")
 
 
+def test_a_file_saved_while_chrome_worked_is_not_written_over(tmp_path):
+    """The guard read the file before the download began, and a download can take a minute."""
+    mine = tmp_path / "a.txt"
+
+    class Slow(_MovedPage):
+        def call(self, method, params=None):
+            if method in ("IO.read", "Page.captureScreenshot"):
+                mine.write_text("saved meanwhile\n", encoding="utf-8")
+            return super().call(method, params)
+
+    for action, more in (("download", {"url": "https://x.io/a.txt"}), ("screenshot", {})):
+        mine.write_text("mine\n", encoding="utf-8")
+        page = Slow("https://x.io/", "https://x.io/")
+        with pytest.raises(ToolError, match="changed while Chrome worked"):
+            chrome.run_action(page, str(tmp_path), action, path="a.txt", **more)
+        assert mine.read_text(encoding="utf-8") == "saved meanwhile\n"
+
+
 def test_an_upload_never_sends_a_secrets_file_or_a_refused_one(tmp_path):
     root = tmp_path / "proj"
     root.mkdir()

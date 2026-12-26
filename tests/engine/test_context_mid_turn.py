@@ -10,7 +10,7 @@ from rich.console import Console
 
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
-from minni_code.engine import compaction
+from minni_code.engine import compact_timing, compaction
 from minni_code.safety import AutoApprove
 
 
@@ -106,7 +106,7 @@ def test_old_results_inside_one_message_become_stubs_past_half_the_summary_point
     assert ok
     results = _tool_results(messages)
     assert len(results) == 7
-    assert agent_mod.EVICT_AT_SHARE == 0.5
+    assert compact_timing.EVICT_AT_SHARE == 0.5
     # Stubbed only when that removes EVICT_MIN_SAVING of the conversation, so the oldest
     # are stubs and the newest two rounds are always whole.
     assert results[0]["content"].startswith(compaction.EVICTED_MARKER)
@@ -133,7 +133,7 @@ def test_a_stub_that_saves_little_does_not_rewrite_history(tmp_path):
         {"input_tokens": 0, "output_tokens": 0}, "fix big.py", stats={},
     )  # fmt: skip
     assert ok
-    assert agent_mod.EVICT_MIN_SAVING == 0.25
+    assert compact_timing.EVICT_MIN_SAVING == 0.25
     assert not any(
         r["content"].startswith(compaction.EVICTED_MARKER) for r in _tool_results(messages)
     )

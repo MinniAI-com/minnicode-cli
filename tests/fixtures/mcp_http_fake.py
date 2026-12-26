@@ -5,7 +5,7 @@ test can check what MinniCode sent and where.
 mode: "json" answers each request with one JSON body; "sse" answers with an event stream that
 first carries a ping request and a log notification, then the answer.
 redirect: None, or a URL a POST to /mcp is sent to with a 307 instead of being answered.
-status: None, or an HTTP status every POST gets (401, 500).
+status: None, or an HTTP status every POST gets (401, 500), with `error` as its body.
 expire_after: None, or how many requests are answered before the session is "lost" (404).
 oauth: False, or True to require a bearer token it issued itself: the same server then plays
 the protected-resource metadata, the authorization server (metadata, registration, authorize,
@@ -43,6 +43,7 @@ class FakeHttpServer:
         self.mode = mode
         self.redirect = None
         self.status = None
+        self.error: dict = {"error": "nope"}
         self.expire_after = None
         self.content_type = None  # overrides the answer's content type
         self.oauth = False
@@ -210,7 +211,7 @@ class FakeHttpServer:
                 h.end_headers()
                 return
         if self.status:
-            text = b'{"error": "nope"}'
+            text = json.dumps(self.error).encode()
             h.send_response(self.status)
             h.send_header("Content-Type", "application/json")
             h.send_header("Content-Length", str(len(text)))

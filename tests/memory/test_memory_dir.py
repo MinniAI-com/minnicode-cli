@@ -146,7 +146,7 @@ def test_update_replaces_content_and_description(tmp_path):
     result = memorydir.write_memory(
         str(tmp_path), "s1", "second description", "note", "second content", origin=model
     )
-    assert "saved s1 (updated, 1 memory)" == result
+    assert result.startswith("saved s1 (updated, 1 memory)")
 
     text = memorydir.read_memory(str(tmp_path), "s1")
     assert "description: second description" in text
@@ -321,7 +321,7 @@ def test_save_memory_runs_without_a_question_and_says_so(tmp_path):
     )
     assert "saved s1" in result
     assert memorydir.read_memory(str(tmp_path), "s1")
-    assert "Remembered for this project: the test command" in buf.getvalue()
+    assert "MinniCode's own note for this project: the test command" in buf.getvalue()
 
 
 def test_save_memory_approved_with_y(tmp_path):

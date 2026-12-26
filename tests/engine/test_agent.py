@@ -129,7 +129,7 @@ def test_identical_failing_call_stops_after_the_nudge_not_the_checkpoint(tmp_pat
 
     assert ok is False
     assert client.call_count == 4
-    assert "repeated again after a nudge" in console.file.getvalue()
+    assert "asked 4 times in a row for the same step" in console.file.getvalue()
 
 
 def _make_dirs_for_infinite_client(tmp_path, count=None):
@@ -170,7 +170,7 @@ def test_tool_loop_keeps_going_past_max_turns_while_making_progress(tmp_path):
 def test_tool_loop_stops_after_the_failure_streak_when_every_call_fails(tmp_path):
     # A run of rounds that all fail is caught by the failure streak (a nudge after
     # FAILURE_NUDGE_AFTER, a stop after FAILURE_STOP_AFTER), long before the 25-call checkpoint.
-    from minni_code.engine.agent import FAILURE_NUDGE_AFTER, FAILURE_STOP_AFTER
+    from minni_code.engine.nudges import FAILURE_NUDGE_AFTER, FAILURE_STOP_AFTER
 
     console = _console()
     client = _AlwaysFailingToolClient()
@@ -183,7 +183,7 @@ def test_tool_loop_stops_after_the_failure_streak_when_every_call_fails(tmp_path
     nudges = [m for m in messages if m["role"] == "user" and "all failed" in m["content"]]
     assert len(nudges) == 1 and f"last {FAILURE_NUDGE_AFTER} rounds" in nudges[0]["content"]
     out = console.file.getvalue()
-    assert "rounds of tool calls all failed" in out
+    assert "steps all failed. The last error: " in out
     assert "Still working..." not in out  # never printed the auto-continue note
 
 
@@ -249,19 +249,22 @@ class _FailsOnSecondCallClient:
             raise BackendError("simulated rate limit")
 
 
-def test_tool_loop_backend_error_on_turn_2_rolls_back_entire_failed_exchange(tmp_path):
+def test_tool_loop_backend_error_on_turn_2_leaves_every_call_with_its_result(tmp_path):
     # Regression test for the bug where messages.pop() on a mid-loop failure
     # only removed the last message (a tool result), orphaning the
     # assistant tool_calls message before it and permanently corrupting the
     # session -- every OpenAI-compatible provider rejects an unpaired
-    # tool_calls message on the next request.
+    # tool_calls message on the next request. The finished step stays
+    # (tests/engine/test_turn_rollback.py).
     messages = [{"role": "user", "content": "do something"}]
 
     _run_tool_loop(
         _console(), _cfg(tmp_path), _FailsOnSecondCallClient(), AutoApprove(), messages, _usage()
     )
 
-    assert messages == []
+    assert [m["role"] for m in messages] == ["user", "assistant", "tool", "assistant"]
+    assert messages[1]["tool_calls"][0]["id"] == messages[2]["tool_call_id"]
+    assert not messages[3]["tool_calls"]
 
 
 class _TruncatedToolCallClient:
@@ -287,8 +290,8 @@ def test_tool_loop_discards_response_truncated_mid_tool_call(tmp_path):
     )
 
     # first cut: one nudge to redo it smaller; second cut: discarded entirely,
-    # not left as a broken assistant tool_calls message, and rolled back to
-    # before the user turn like every other failure path
+    # not left as a broken assistant tool_calls message, and, since no step
+    # had finished, rolled back to before the user turn
     assert ok is False
     assert messages == []
     out = console.file.getvalue()
@@ -674,7 +677,7 @@ def test_identical_tool_call_oscillation_nudges_once_then_stops(tmp_path):
     assert ok is False
     out = console.file.getvalue()
     assert out.count("repeated tool call detected") == 1
-    assert "repeated again after a nudge" in out
+    assert "asked 4 times in a row for the same step" in out
     # Caught per round trip, not at the batch boundary: the third identical
     # call nudges, the fourth stops. Waiting for the 25-call checkpoint spent
     # half the free tier's daily requests on a visibly stuck model.

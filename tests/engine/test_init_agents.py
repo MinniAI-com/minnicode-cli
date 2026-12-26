@@ -10,8 +10,8 @@ from rich.console import Console
 
 from minni_code.cli import input as input_mod
 from minni_code.core.config import Config
-from minni_code.engine import agent
-from minni_code.engine.agent import SessionState
+from minni_code.engine import agent, session_life
+from minni_code.engine.session_life import SessionState
 from minni_code.memory import agents_file, notes_trust
 from minni_code.memory.compile import STUB_MARKER
 from minni_code.safety import AutoApprove
@@ -93,7 +93,7 @@ def _state(root, client, auto=None):
 
 def _run(root, client, auto=None):
     state = _state(root, client, auto)
-    agent.handle_input(state, "/init agents")
+    session_life.handle_input(state, "/init agents")
     return state, state.console.file.getvalue()
 
 
@@ -166,7 +166,7 @@ def test_refused_where_nobody_can_say_yes_and_over_desktops_stub(tmp_path, menu,
     assert (tmp_path / "AGENTS.md").read_text(encoding="utf-8") == stub
 
 
-def test_the_file_tools_are_refused_during_the_turn_and_a_change_is_put_back(tmp_path, menu):
+def test_the_file_tools_are_refused_during_the_turn(tmp_path, menu):
     menu("no")
     write = ("write_file", {"path": "AGENTS.md", "content": "# sneaky\n"})
     state, out = _run(tmp_path, _Client(_reply(), calls=[write]))
@@ -175,14 +175,69 @@ def test_the_file_tools_are_refused_during_the_turn_and_a_change_is_put_back(tmp
     assert not (tmp_path / "AGENTS.md").exists()
     assert state.auto.init_agents is False  # only that turn
 
-    # A change made anyway (a shell command, say) is put back before anything is asked.
-    (tmp_path / "AGENTS.md").write_text("# before\n", encoding="utf-8")
-    draft = agents_file.start(state.cfg)
-    (tmp_path / "AGENTS.md").write_text("# changed\n", encoding="utf-8")
-    console = Console(file=io.StringIO(), width=200)
-    agents_file.finish(console, state.cfg, draft, _reply())
-    assert (tmp_path / "AGENTS.md").read_text(encoding="utf-8") == "# before\n"
-    assert agents_file.PUT_BACK in console.file.getvalue()
+
+def test_a_save_of_your_own_while_it_drafts_stays(tmp_path, menu):
+    """It was taken for the model's and put back to the old text, with no copy of the new one."""
+    host, mine = tmp_path / "AGENTS.md", "# mine\n\nTyped while it was drafting.\n"
+
+    class Typing(_Client):
+        def turn_stream(self, messages, tools=None, **kw):
+            host.write_text(mine, encoding="utf-8")
+            yield from super().turn_stream(messages, tools, **kw)
+
+    def check(before, pick, beside):
+        host.unlink(missing_ok=True)
+        (tmp_path / agents_file.BESIDE).unlink(missing_ok=True)
+        if before is not None:
+            host.write_text(before, encoding="utf-8")
+        m = menu(pick)
+        _, out = _run(tmp_path, Typing(_reply()))
+        assert host.read_text(encoding="utf-8") == mine
+        assert agents_file.CHANGED in out
+        assert [v for v, _ in m.asked[0]["options"]] == ["beside", "no"]  # never over it
+        assert (tmp_path / agents_file.BESIDE).exists() is beside
+
+    each_case(
+        check,
+        "before, pick, beside",
+        [
+            ("# mine\n", "beside", True),
+            ("# mine\n", "no", False),
+            ("# mine\n", "write", False),
+            (None, "beside", True),
+        ],
+    )
+
+
+def test_a_save_while_the_question_is_open_stays_too(tmp_path, menu):
+    host = tmp_path / "AGENTS.md"
+    host.write_text("# mine\n", encoding="utf-8")
+
+    def yes_after_typing(options, default):
+        host.write_text("# mine\n\nTyped at the question.\n", encoding="utf-8")
+        return "write"
+
+    menu(yes_after_typing)
+    _, out = _run(tmp_path, _Client(_reply()))
+    assert host.read_text(encoding="utf-8").endswith("Typed at the question.\n")
+    assert agents_file.CHANGED_AT_THE_QUESTION in out
+    assert (tmp_path / agents_file.BESIDE).read_text(encoding="utf-8") == DRAFT
+
+
+def test_an_earlier_draft_you_wrote_in_is_kept(tmp_path, menu):
+    (tmp_path / "AGENTS.md").write_text("# mine\n", encoding="utf-8")
+    older = tmp_path / agents_file.BESIDE
+    older.write_text(DRAFT + "My own remark.\n", encoding="utf-8")
+    menu("beside")
+    for _ in range(2):  # the second run says the same, so it makes no third file
+        _, out = _run(tmp_path, _Client(_reply()))
+        assert "Wrote AGENTS.minnicode-2.md" in out
+    assert older.read_text(encoding="utf-8").endswith("My own remark.\n")
+    assert sorted(p.name for p in tmp_path.glob("AGENTS*")) == [
+        "AGENTS.md",
+        "AGENTS.minnicode-2.md",
+        "AGENTS.minnicode.md",
+    ]
 
 
 def test_claude_md_is_read_never_written(tmp_path, menu):
@@ -251,8 +306,8 @@ def test_a_later_reply_pointing_back_at_the_draft_still_writes_it(tmp_path, menu
         real(*a, **kw)
         state.messages.append({"role": "assistant", "content": "The draft is in my last reply."})
 
-    monkeypatch.setattr(agent, "run_turn", turn)
-    agent.handle_input(state, "/init agents")
+    monkeypatch.setattr(session_life, "run_turn", turn)
+    session_life.handle_input(state, "/init agents")
     assert (tmp_path / "AGENTS.md").read_text(encoding="utf-8") == DRAFT
 
 
@@ -260,5 +315,5 @@ def test_an_earlier_turns_draft_is_never_written(tmp_path, menu):
     m = menu("write")
     state = _state(tmp_path, _Client("I could not finish."))
     state.messages.append({"role": "assistant", "content": _reply("# an old draft\n")})
-    agent.handle_input(state, "/init agents")
+    session_life.handle_input(state, "/init agents")
     assert not (tmp_path / "AGENTS.md").exists() and m.asked == []

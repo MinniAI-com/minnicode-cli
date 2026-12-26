@@ -332,7 +332,10 @@ def glob(root: str, pattern: str, path: str = ".") -> str:
     found.sort(key=lambda item: (-item[0], item[1]))
     paths = [rel for _, rel in found[:MAX_GLOB_RESULTS]]
     if len(found) > MAX_GLOB_RESULTS:
-        paths.append(f"[...{len(found) - MAX_GLOB_RESULTS} more; narrow the pattern...]")
+        paths.append(
+            f"[...{len(found) - MAX_GLOB_RESULTS} more; narrow the pattern, or for one change in "
+            "all of them call multi_edit with files...]"
+        )
     return _noted(walk, "\n".join(paths))
 
 

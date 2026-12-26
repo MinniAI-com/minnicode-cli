@@ -93,7 +93,7 @@ _FORMAT = {
     ("minni_code/memory/memorydir.py", 'if meta.get("by") == "you" or signing.key() is not None:'),
     (
         "minni_code/memory/memorydir.py",
-        'if origin is None or origin.by != "you":',
+        'elif origin is None or origin.by != "you":',
     ),  # who is saving now
     (
         "minni_code/memory/signing.py",

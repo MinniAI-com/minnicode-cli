@@ -9,6 +9,7 @@ an API client with a token to manage.
 
 import subprocess
 
+from minni_code.core import toolresult
 from minni_code.tools.fs import ToolError, assert_allowed_root
 from minni_code.tools.git import (
     _PROTECTED_BRANCHES,
@@ -16,6 +17,7 @@ from minni_code.tools.git import (
     _current_branch,
     _origin_url,
     _run_git,
+    below,
     env_for_gh,
 )
 
@@ -77,5 +79,12 @@ def pr_create(root: str, title: str, body: str = "") -> str:
         root, ["pr", "create", "--title", title, "--body", body, "--head", branch, "--base", "main"]
     )
     if result.returncode != 0:
-        return f"gh pr create failed (exit {result.returncode}): {result.stderr.strip()}"
+        return toolresult.Failure(
+            f"gh pr create failed (exit {result.returncode}): {result.stderr.strip()}"
+        )
     return result.stdout.strip() or "PR created."
+
+
+# What the model's pr_create runs (core/tool_records.py names them), as tools/git.py's own do.
+pr_create_below = below(pr_create)
+preview_pr_create_below = below(preview_pr_create)

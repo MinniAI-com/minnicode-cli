@@ -13,6 +13,7 @@ from minni_code.engine import agent
 from minni_code.memory import correction, loader, memorydir
 from minni_code.safety import child_rules as fleet_rules
 from tests.cases import each_case
+from tests.memory.old_notes import saved_before_0_26
 
 SECRET = "Install with npm ci and never with npm install"
 PM = ("package-manager", "Which package manager this project uses", SECRET)
@@ -21,6 +22,8 @@ PM = ("package-manager", "Which package manager this project uses", SECRET)
 def _save(root, name, description, content, by="model", scope="project"):
     origin = memorydir.Origin(by=by) if by else None
     memorydir.write_memory(root, name, description, "project", content, scope=scope, origin=origin)
+    if by == "model":  # one saved since is not named at all (test_memory_own_words.py)
+        saved_before_0_26(root, name, scope)
     if by is None:  # saved before provenance: no `by` at all
         path = memorydir._memory_path(root, name, scope)
         text = path.read_text(encoding="utf-8")
@@ -111,6 +114,7 @@ def _named(tmp_path, text, names):
             [t.strip() for t in triggers.split(",") if t.strip()] or None,
             origin=memorydir.Origin(by="model"),
         )
+        saved_before_0_26(root, name)
     assert _for_turn(root, text)[1] == names, text
 
 

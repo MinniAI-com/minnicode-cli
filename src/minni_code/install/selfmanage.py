@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from minni_code import IS_RELEASE, __version__
+from minni_code.core import pids
 
 UPDATE_HOST = "minniai.com"
 # Every request the update and the start's check make names the installed version (no key, no
@@ -695,34 +696,12 @@ def _update_desktop(http, exe: Path, out, version: str, mode: str) -> None:
         )
 
 
-def _pid_running(pid: int) -> bool:
-    if sys.platform == "win32":
-        import ctypes
-
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-        if not handle:
-            return False
-        try:
-            code = ctypes.c_ulong()
-            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
-                return False
-            return code.value == 259  # STILL_ACTIVE
-        finally:
-            kernel32.CloseHandle(handle)
-    try:
-        os.kill(pid, 0)
-    except OSError:
-        return False
-    return True
-
-
 def finish_desktop(
     executable=None,
     wait_pid: Optional[int] = None,
     relaunch: bool = False,
     out=print,
-    alive: Callable[[int], bool] = _pid_running,
+    alive: Callable[[int], bool] = pids.running,
     sleep: Callable[[float], None] = time.sleep,
     launch: Optional[Callable[[list], None]] = None,
     timeout: float = 60.0,

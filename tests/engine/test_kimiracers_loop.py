@@ -10,7 +10,7 @@ import json
 from rich.console import Console
 
 from minni_code.core.config import Config
-from minni_code.engine import agent, attachments
+from minni_code.engine import agent, attachments, nudges
 from minni_code.engine.agent import _parse_call, _run_tool_loop
 from minni_code.llm.client import BackendError
 from minni_code.safety import AutoApprove
@@ -80,21 +80,26 @@ def test_a_failure_of_a_step_after_the_reply_keeps_the_turn(tmp_path, monkeypatc
     assert agent.KEPT_REPLY in shown
 
 
-def test_work_done_after_the_reply_goes_and_the_reply_stays(tmp_path, monkeypatch):
+def test_work_done_after_the_reply_stays_with_it(tmp_path, monkeypatch):
     monkeypatch.setitem(agent.EXECUTORS, "look", lambda root, path: "picture of the file sent")
     script = [EDIT, REPLY, [("look", {"path": "frame.png"})], BackendError("HTTP 503")]
 
     ok, messages, _ = _run(tmp_path, monkeypatch, script)
 
-    assert ok is False and messages[-1]["content"] == REPLY
-    assert [m["role"] for m in messages] == ["user", "assistant", "tool", "assistant"]
+    assert ok is False
+    assert [m["role"] for m in messages[:4]] == ["user", "assistant", "tool", "assistant"]
+    assert messages[3]["content"] == REPLY
+    assert messages[-2]["content"].startswith("picture of the file sent")
+    assert messages[-1]["content"].startswith(agent.FAILED_START)
 
 
-def test_a_failure_before_any_reply_still_drops_the_turn(tmp_path, monkeypatch):
+def test_a_failure_before_any_reply_keeps_the_finished_step(tmp_path, monkeypatch):
     ok, messages, shown = _run(tmp_path, monkeypatch, [EDIT, BackendError("HTTP 503")])
 
-    assert ok is False and messages == []
-    assert agent.KEPT_REPLY not in shown
+    assert ok is False and [m["role"] for m in messages] == ["user", "assistant", "tool"] + [
+        "assistant"
+    ]
+    assert agent.KEPT_REPLY not in shown and agent.KEPT_TURN in shown
 
 
 def test_a_number_or_a_yes_or_no_sent_as_text_is_made_one():
@@ -131,7 +136,7 @@ def test_the_ways_a_reply_says_it_did_not_look():
     at the screen." The frame nudge did not fire on it."""
 
     def check(text, expected):
-        assert bool(agent._NOT_LOOKED.search(text)) is expected, text
+        assert bool(nudges._NOT_LOOKED.search(text)) is expected, text
 
     each_case(
         check,

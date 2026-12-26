@@ -957,6 +957,8 @@ def write_plan(root: str, plan: Plan, history=None, today: str | None = None) ->
     from minni_code.memory import engine_layout
 
     engine_layout.sync(root, layout.source)
+    if history is not None:
+        history.settle()
     return [archive] + [rel for rel, _ in writes] + [layout.manifest]
 
 
@@ -1162,9 +1164,13 @@ def restore(root: str, layout: Layout, history=None, today: str | None = None) -
     gone, and the module files removed only where they still match the manifest; an edited one
     is kept and named, and an edited stub is archived first, so no hand edit is lost."""
     plan = plan_restore(root, layout)
-    if history is not None and plan.paths:
+    recorded = history is not None and bool(plan.paths)
+    if recorded:
         history.snapshot_group(root, plan.paths)
-    return do_restore(root, plan, today)
+    message = do_restore(root, plan, today)
+    if recorded:
+        history.settle()
+    return message
 
 
 def section_target(root: str, memory_file: str, section: str, local: bool = False) -> str:

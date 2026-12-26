@@ -111,7 +111,7 @@ def test_a_coding_instruction_keeps_the_image_path_and_attaches_it(tmp_path, mon
     # The model must still see which file to open or edit.
     from types import SimpleNamespace
 
-    from minni_code.engine import agent
+    from minni_code.engine import session_life
 
     logo = _png_file(tmp_path / "logo.png")
     words = f"replace {logo} with a 64px version"
@@ -120,7 +120,7 @@ def test_a_coding_instruction_keeps_the_image_path_and_attaches_it(tmp_path, mon
         console=None,
         cfg=SimpleNamespace(provider="nvidia", model="nvidia/nemotron-3.5-super-vl-120b-a12b"),
     )
-    sent = agent.take_attachments(state, words)
+    sent = session_life.take_attachments(state, words)
     assert sent.startswith(words)
     assert attachments.IMAGE_MARKER.search(sent) and "logo.png" in sent
     assert state.pending_attachments == []
@@ -138,12 +138,12 @@ def test_a_path_to_nothing_or_not_an_image_stays_text(tmp_path):
 def test_alt_v_attaches_the_clipboard_image(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
-    from minni_code.engine import agent
+    from minni_code.engine import session_life
 
     image = _png_file(tmp_path / "clip.png")
     monkeypatch.setattr(attachments, "clipboard_image", lambda: image)
     state = SimpleNamespace(pending_attachments=[])
-    assert agent.paste_image_for_prompt(state) == "[Image #1]"
+    assert session_life.paste_image_for_prompt(state) == "[Image #1]"
     assert state.pending_attachments == [image]
 
 

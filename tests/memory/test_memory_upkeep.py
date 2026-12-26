@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from rich.console import Console
 
 from minni_code.core import config as config_module
-from minni_code.engine import agent
+from minni_code.engine import session_life
 from minni_code.memory import memorydir, signing, upkeep, usage
 from minni_code.tools.fs import ToolError
 from tests.cases import each_case
@@ -194,7 +194,7 @@ def _start(root, monkeypatch, buf=None):
     monkeypatch.setenv("MINNI_NVIDIA_API_KEY", "test-key")
     cfg = config_module.Config(provider="nvidia", model=None, root=str(root))
     console = Console(file=buf or io.StringIO(), width=200)
-    state, _ = agent.start_session(cfg, console, None)
+    state, _ = session_life.start_session(cfg, console, None)
     return state
 
 

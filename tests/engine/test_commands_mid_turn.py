@@ -5,7 +5,7 @@ command stays on the line and runs at the prompt after the turn (interrupt.is_co
 
 from minni_code.core import interrupt
 from minni_code.core.config import Config
-from minni_code.engine import agent as agent_mod
+from minni_code.engine import session_life
 from tests.cases import each_case
 
 
@@ -64,12 +64,12 @@ class _TypesExit:
 
 def test_the_session_ends_after_a_turn_where_exit_was_typed(monkeypatch, tmp_path, capsys):
     client = _TypesExit()
-    monkeypatch.setattr(agent_mod, "DirectClient", lambda *a, **k: client)
+    monkeypatch.setattr(session_life, "DirectClient", lambda *a, **k: client)
     monkeypatch.setattr(
-        agent_mod, "InputReader", lambda console, **kw: _Reader(["first", "second"])
+        session_life, "InputReader", lambda console, **kw: _Reader(["first", "second"])
     )
     try:
-        code = agent_mod.run_session(
+        code = session_life.run_session(
             Config(provider="nvidia", model=None, root=str(tmp_path)), save_sessions=False
         )
     finally:

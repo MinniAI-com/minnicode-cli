@@ -5,7 +5,7 @@ import os
 
 from minni_code import safety
 from minni_code.cli import commands, ui, workspace_cli
-from minni_code.engine import agent
+from minni_code.engine import agent, nudges
 from minni_code.tools import fs
 from tests.cases import each_case
 
@@ -48,8 +48,8 @@ def test_a_plain_request_is_not_a_preference():
 
 
 def test_the_preference_note_tells_the_model_to_save_it():
-    assert "save_memory" in agent.PREFERENCE_NOTE and "scope user" in agent.PREFERENCE_NOTE
-    assert "not from the user" in agent.PREFERENCE_NOTE
+    assert "save_memory" in nudges.PREFERENCE_NOTE and "scope user" in nudges.PREFERENCE_NOTE
+    assert "not from the user" in nudges.PREFERENCE_NOTE
 
 
 # S11: an indented line in an edit preview is not hidden text.

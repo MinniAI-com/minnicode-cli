@@ -1,4 +1,4 @@
-"""A local model that stops before doing the work is nudged to do it (agent.py,
+"""A local model that stops before doing the work is nudged to do it (nudges.py,
 _read_it_yourself_nudge). On qwen2.5-coder 7b: "Please provide the relevant
 code snippet" with app.py in the folder, then "I'll fix this" with no edit."""
 
@@ -7,7 +7,7 @@ import io
 from rich.console import Console
 
 from minni_code.core.config import Config
-from minni_code.engine import agent
+from minni_code.engine import nudges as nudges_mod
 from minni_code.engine.agent import run_turn
 from minni_code.safety import AutoApprove
 
@@ -43,11 +43,11 @@ def _turn(tmp_path, provider, replies):
 def test_stopping_short_is_nudged_up_to_the_limit_then_the_turn_ends(tmp_path):
     replies = ["Please provide the relevant code snippet so I can fix it."] + [
         "I'll fix this now."
-    ] * agent.READ_NUDGES_MAX
+    ] * nudges_mod.READ_NUDGES_MAX
     client, messages = _turn(tmp_path, "local", replies)
-    nudges = [m for m in messages if m.get("content") == agent.READ_IT_YOURSELF_NUDGE]
-    assert len(nudges) == agent.READ_NUDGES_MAX
-    assert len(client.seen) == agent.READ_NUDGES_MAX + 1  # the last one ends the turn
+    nudges = [m for m in messages if m.get("content") == nudges_mod.READ_IT_YOURSELF_NUDGE]
+    assert len(nudges) == nudges_mod.READ_NUDGES_MAX
+    assert len(client.seen) == nudges_mod.READ_NUDGES_MAX + 1  # the last one ends the turn
 
 
 def test_a_cloud_model_and_a_real_answer_are_never_nudged(tmp_path):
@@ -65,23 +65,23 @@ def test_what_counts_as_stopping_short():
         "Understood. I'll read the app.py file to see the function.",
         "The bug is a minus sign. I'll fix this and then prove it works.",
     ):
-        assert agent._stops_short(text), text
+        assert nudges_mod._stops_short(text), text
     for text in ("Fixed: add returns a + b now.", "Done. The tests pass.", ""):
-        assert not agent._stops_short(text), text
+        assert not nudges_mod._stops_short(text), text
 
 
 def test_haiku_announcing_a_step_and_stopping_is_nudged(tmp_path):
     """Haiku on the claude provider: one sentence, 250 blanks, "<br>", no tool call."""
     said = "I'll start by mapping the game and finding the current item code." + " " * 250 + "<br>"
-    assert agent._only_announces(said) and agent._stops_short(said)
+    assert nudges_mod._only_announces(said) and nudges_mod._stops_short(said)
     client, messages = _turn(tmp_path, "claude", [said, "Done: items changed, 40 tests pass."])
     assert len(client.seen) == 2
-    assert [m for m in messages if m.get("content") == agent.READ_IT_YOURSELF_NUDGE]
+    assert [m for m in messages if m.get("content") == nudges_mod.READ_IT_YOURSELF_NUDGE]
     for answer in (
         "Done. The tests pass.",
         "I'll fix the second bug next if you want. Shall I?",
         "The cause is the minus sign. " * 30 + "I'll fix this now.",
     ):
-        assert not agent._only_announces(answer), answer
+        assert not nudges_mod._only_announces(answer), answer
     client, _ = _turn(tmp_path, "claude", ["Fixed: add returns a + b now."])
     assert len(client.seen) == 1

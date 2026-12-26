@@ -6,7 +6,7 @@ import io
 from rich.console import Console
 
 from minni_code.core import config as config_module
-from minni_code.engine import agent
+from minni_code.engine import session_life
 
 
 def test_a_resume_of_an_interrupted_session_says_where_it_stopped(tmp_path, monkeypatch):
@@ -20,8 +20,8 @@ def test_a_resume_of_an_interrupted_session_says_where_it_stopped(tmp_path, monk
         "turns": 1,
         "interrupted_at_step": 7,
     }
-    state, _ = agent.start_session(cfg, Console(file=buf, width=120), None, resume=resume)
+    state, _ = session_life.start_session(cfg, Console(file=buf, width=120), None, resume=resume)
     try:
         assert "The last turn stopped part way, at step 7." in buf.getvalue()
     finally:
-        agent.end_session(state)
+        session_life.end_session(state)

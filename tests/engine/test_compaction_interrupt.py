@@ -13,7 +13,7 @@ from minni_code.cli import ui
 from minni_code.cli.commands import SessionState
 from minni_code.core import interrupt
 from minni_code.core.config import Config
-from minni_code.engine import agent as agent_mod
+from minni_code.engine import compact_timing
 from minni_code.safety import AutoApprove
 
 
@@ -60,7 +60,7 @@ def test_ctrl_c_during_the_summary_skips_it_and_the_session_goes_on(tmp_path):
 
     state = _state(tmp_path, _Client(ctrl_c))
     before = [dict(m) for m in state.messages]
-    agent_mod._maybe_compact(state)  # must not raise
+    compact_timing._maybe_compact(state)  # must not raise
     assert state.messages == before
     assert "compaction skipped" in state.console.file.getvalue()
 
@@ -78,7 +78,7 @@ def test_esc_during_a_summary_that_hangs_skips_it_at_once(tmp_path):
     interrupt.WATCHER.start(read_key=lambda: next(presses, None))
     started = time.monotonic()
     try:
-        agent_mod._maybe_compact(state)
+        compact_timing._maybe_compact(state)
     finally:
         release.set()
     assert time.monotonic() - started < 5

@@ -234,10 +234,10 @@ def test_strip_thinking():
 
 def test_every_session_uses_the_direct_client(tmp_path):
     from minni_code.core.config import Config
-    from minni_code.engine import agent as agent_mod
+    from minni_code.engine import session_life
 
     cfg = Config(provider="nvidia", model=None, root=str(tmp_path), nvidia_api_key="nv")
-    assert isinstance(agent_mod.make_client(cfg), DirectClient)
+    assert isinstance(session_life.make_client(cfg), DirectClient)
 
 
 def test_no_key_for_the_session_is_said_at_once_and_never_retried_as_busy():

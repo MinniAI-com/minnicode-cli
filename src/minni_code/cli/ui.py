@@ -19,7 +19,7 @@ from rich.table import Table
 from rich.text import Text
 
 from minni_code import extensions
-from minni_code.core import interrupt
+from minni_code.core import interrupt, tool_records, toolresult
 
 # Terminal control sequences arriving in model text, tool output or a backend
 # error body are not display: they retitle the window (OSC 0), write the
@@ -1726,27 +1726,7 @@ def _stream_events(
 # listed is summarised rather than printed: dumping the raw dict would make a single
 # write_file scroll the whole file body past the user, burying the actual
 # conversation.
-_TOOL_KEY_ARGS = {
-    "read_file": ("path",),
-    "write_file": ("path",),
-    "edit_file": ("path",),
-    "multi_edit": (),
-    "move_file": ("src", "dest"),
-    "delete_file": ("path",),
-    "list_dir": ("path",),
-    "search_files": ("query", "path"),
-    "run_shell": ("command",),
-    "stop_background": ("pid",),
-    "read_output": ("pid",),
-    "look": ("pid", "path"),
-    "delegate_task": ("task",),
-    "run_tests": ("command",),
-    "git_commit": ("message",),
-    "git_checkout_branch": ("branch",),
-    "fetch_url": ("url",),
-    "file_outline": ("path",),
-    "update_todos": (),
-}
+_TOOL_KEY_ARGS = {t.name: t.summary for t in tool_records.TOOLS if t.summary is not None}
 
 _MAX_ARG_CHARS = 60
 
@@ -1792,83 +1772,10 @@ RESULT_MORE = "     "
 RUN_MARK = "▷"  # before a line that names /run under a reply (commands.offer_run)
 
 # What a tool is called in the transcript, Claude Code style: Read(path), Bash(command).
-_TOOL_LABELS = {
-    "read_file": "Read",
-    "file_outline": "Outline",
-    "write_file": "Write",
-    "edit_file": "Update",
-    "multi_edit": "Update",
-    "replace_lines": "Update",
-    "delete_file": "Delete",
-    "move_file": "Move",
-    "list_dir": "List",
-    "search_files": "Search",
-    "glob": "Glob",
-    "repo_map": "Map",
-    "run_shell": "Bash",
-    "run_tests": "Test",
-    "stop_background": "Stop",
-    "read_output": "Output",
-    "look": "Look",
-    "delegate_task": "Task",
-    "git_status": "Git status",
-    "git_diff": "Git diff",
-    "git_commit": "Commit",
-    "git_checkout_branch": "Branch",
-    "git_push": "Push",
-    "pr_create": "Pull request",
-    "fetch_url": "Fetch",
-    "web_search": "Web search",
-    "update_todos": "Update Todos",
-    "save_memory": "Remember",
-    "recall_memory": "Recall",
-    "search_memory": "Search memory",
-    "mcp_tools": "MCP",
-    "mcp_call": "MCP",
-    "mcp_add": "Add MCP",
-    "github_token": "GitHub token",
-    "minnicode_help": "Help",
-    "minnicode_state": "MinniCode state",
-    "minnicode_propose": "Propose a fix",
-    "manage_memory": "Manage memory",
-}
+_TOOL_LABELS = tool_records.each(lambda tool: tool.label)
 # The one argument shown in the brackets.
-_TOOL_MAIN_ARG = {
-    "read_file": "path",
-    "file_outline": "path",
-    "write_file": "path",
-    "edit_file": "path",
-    "replace_lines": "path",
-    "delete_file": "path",
-    "move_file": "path",
-    "list_dir": "path",
-    "search_files": "pattern",
-    "glob": "pattern",
-    "repo_map": "path",
-    "run_shell": "command",
-    "run_tests": "command",
-    "stop_background": "pid",
-    "read_output": "pid",
-    "look": "pid",
-    "delegate_task": "task",
-    "git_diff": "path",
-    "git_commit": "message",
-    "git_checkout_branch": "branch",
-    "fetch_url": "url",
-    "web_search": "query",
-    "save_memory": "name",
-    "recall_memory": "name",
-    "search_memory": "query",
-    "mcp_tools": "server",
-    "mcp_call": "tool",
-    "mcp_add": "server",
-    "github_token": "action",
-    "minnicode_help": "query",
-    "minnicode_state": "what",
-    "minnicode_propose": "kind",
-    "manage_memory": "action",
-}
-_EDIT_TOOLS = {"write_file", "edit_file", "multi_edit", "replace_lines"}
+_TOOL_MAIN_ARG = tool_records.each(lambda tool: tool.arg)
+_EDIT_TOOLS = tool_records.EDITS_TEXT
 _MAX_LABEL_ARG = 80
 
 
@@ -1890,7 +1797,11 @@ def _tool_label(name: str, args) -> str:
         value = args.get("path")
     if name == "move_file" and args.get("new_path"):
         value = f"{args.get('path')} -> {args.get('new_path')}"
-    if name == "multi_edit" and isinstance(args.get("edits"), list):
+    if name == "multi_edit" and args.get("files"):
+        value = args.get("files")
+    elif name == "multi_edit" and getattr(args.get("edits"), "bulk", False):
+        value = f"{args['edits'].pattern}, {_plural(len(args['edits']), 'file')}"
+    elif name == "multi_edit" and isinstance(args.get("edits"), list):
         paths = sorted({str(e.get("path")) for e in args["edits"] if isinstance(e, dict)})
         value = ", ".join(paths)
     if name in ("save_memory", "recall_memory") and value:
@@ -1912,9 +1823,7 @@ def _tool_label(name: str, args) -> str:
 # Calls that only read: in the terminal each is one line, "Read(README.md) · 24 lines", and a
 # run of them has no blank lines between, so many reads do not fill the screen. A failure, or
 # anything printed between the call and its result, is shown the long way.
-FOLDED_TOOLS = frozenset(
-    {"read_file", "file_outline", "list_dir", "search_files", "glob", "repo_map"}
-)
+FOLDED_TOOLS = tool_records.names(lambda tool: tool.folded)
 _FOLD: dict = {"pending": None, "run": False}
 _FOLD_VERBS = ("Read ", "Listed ", "Found ", "Mapped ")
 
@@ -1976,50 +1885,18 @@ def print_tool_call(console: Console, name: str, args: dict, fold: bool = False)
 _MAX_RESULT_LINES = 6
 
 
-_TOOL_FAILURE_PREFIXES = (
-    "error",  # a tool's own text that plainly opens with "Error: ..."
-    "failed",
-    "refus",  # "Refused: ..." (shell.py's gate) -- most ToolError text
-    # itself does NOT start with these words (fs.py raises "No such file:
-    # ...", "'{path}' is refused: ..." mid-sentence, etc.); every one of
-    # them reaches here through _execute_tool's own fixed wrapper text,
-    # which is what actually needs to be matched:
-    "tool error",  # agent._execute_tool: `f"Tool error: {e}"` (any ToolError)
-    "unexpected error",  # agent._execute_tool: last-resort Exception catch
-    "invalid",  # "Invalid arguments for ..." / "Invalid JSON arguments ..."
-    "malformed",  # "Malformed tool call from the model: ..."
-    "unknown tool",  # agent._execute_tool: name not in EXECUTORS
-    "cannot",
-    "not allowed",
-    "[timed out after",  # shell.py: a command killed at its timeout
-)
-
-
 def _exited_nonzero(name: str, result: str) -> bool:
     """True for a shell or test command that ran and ended with a code other than 0."""
-    if name not in ("run_shell", "run_tests"):
+    if name not in tool_records.RUNS_COMMANDS:
         return False
     m = re.match(r"exit code: (-?\d+)\s*$", result.lstrip().split("\n", 1)[0])
     return bool(m) and int(m.group(1)) != 0
 
 
-def looks_like_tool_failure(result: str) -> bool:
-    """Same heuristic print_tool_result uses to colour a result red, pulled
-    out so agent.py's auto-continue check (did this batch make any real
-    progress) reads exactly the same signal, never a second guess of it.
-    The list matches _execute_tool's wrapper text as well as a tool's own
-    message text, so a genuine ToolError, a malformed call or bad JSON
-    args -- the exact no-progress cases the batch check exists to catch --
-    count as no progress and are coloured red. A
-    deliberate user decline ("User declined to run this action...") is not
-    a failure and correctly matches nothing here."""
-    lowered = str(result or "").lstrip().lower()
-    return lowered.startswith(_TOOL_FAILURE_PREFIXES)
-
-
 _HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 _MAX_DIFF_LINES = 24
 _RESULT_DIFF_LINES = 6  # an edit's diff in the transcript, before "... +N lines"
+_BULK_RESULT_LINES = 16
 
 
 def creates_file(name: str, preview: str) -> bool:
@@ -2163,7 +2040,9 @@ def _fenced_body(lines: list) -> list:
 
 def _memory_summary(lines: list) -> Optional[str]:
     """A recalled memory's description, or its first line of text: never the "---" that opens
-    its front matter."""
+    its front matter, nor MinniCode's own line before it (memorydir.whose_words)."""
+    if lines and lines[0].startswith("(MinniCode: "):
+        lines = lines[1:]
     body = lines
     if lines and lines[0].strip() == "---":
         end = next((i for i, ln in enumerate(lines[1:], 1) if ln.strip() == "---"), 0)
@@ -2202,8 +2081,11 @@ def failure_line(name: Optional[str], result: str) -> str:
     low = str(result or "").lstrip().lower()
     reason = next((short for start, short in _FAILED_SHORT if low.startswith(start)), None)
     if reason is None:
-        first = (str(result or "").strip().splitlines() or ["failed"])[0]
-        reason = first
+        # The fence around a server's answer is for the model, and its own words are on the line
+        # below the one that names it.
+        lines = [ln for ln in str(result or "").splitlines() if ln.strip()]
+        lines = [ln.strip() for ln in lines if not ln.startswith("=== ")] or ["failed"]
+        reason = " ".join(lines[:2]) if lines[0].startswith("MCP tool error") else lines[0]
     line = f"{name}: {reason}" if name else reason
     return _fit(line, FAILURE_LINE_CHARS)
 
@@ -2339,16 +2221,16 @@ def print_tool_result(
             call_id=console.close_call(),
             # A command that ran and failed is not a broken tool call (the loop still counts
             # it as progress), but its card must not look like a success.
-            ok=not looks_like_tool_failure(str(result or ""))
-            and not _exited_nonzero(name, str(result or "")),
+            ok=not toolresult.failed(result) and not _exited_nonzero(name, str(result or "")),
             **fields,
         )
         return
+    failed = toolresult.failed(result)
     result = str(result or "")
     args = args if isinstance(args, dict) else {}
     shown = result if len(result) <= max_chars else result[:max_chars] + "..."
     pending = _FOLD["pending"]
-    if pending is not None and pending[0] == name and not looks_like_tool_failure(shown):
+    if pending is not None and pending[0] == name and not failed:
         summary = _result_summary(pending[0], args, result)
         if summary is not None:
             _FOLD["pending"] = None
@@ -2356,10 +2238,15 @@ def print_tool_result(
             _print_folded(console, pending[1], summary)
             return
     flush_folded_call(console)
-    if looks_like_tool_failure(shown):
+    if failed:
         _print_failure(console, name, result)
         return
     _LAST_FAILURE.update(key=None, count=0)
+    if getattr(args.get("edits"), "bulk", False):
+        # What it changed and what it left out, then the change once: it is the same in each.
+        rows = diff_rows(preview)[2][:_RESULT_DIFF_LINES]
+        _print_result_lines(console, [*result.splitlines(), *rows], "", _BULK_RESULT_LINES)
+        return
     if name in _EDIT_TOOLS:
         added, removed, rows = diff_rows(preview)
         path = args.get("path") or (
@@ -2391,7 +2278,7 @@ def print_tool_result(
             count = len(str(args.get("content") or "").splitlines())
             _print_result_lines(console, [f"Wrote {_plural(count, 'line')} to {path}"], "", 1)
             return
-    if name in ("run_shell", "run_tests"):
+    if name in tool_records.RUNS_COMMANDS:
         lines = shown.splitlines()
         bg = _BACKGROUND_START.match(lines[0]) if lines else None
         if bg:  # the rest of the note tells the model how to stop it

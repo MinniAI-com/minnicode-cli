@@ -51,7 +51,9 @@ Commands:
   /diff [path]          unstaged git diff
   /run [n]              run the one-line command from the last reply yourself (the nth
                         when it has several); nothing runs until you type it
-  /undo                 put back every file the agent changed in its last turn (no git needed)
+  /undo                 put back every file the agent changed in its last turn (no git needed);
+                        a file that changed since stays as it is, and /undo force puts that
+                        one back too, after keeping a copy of it
   /test                 run the project's configured test_command (.minnicode.json)
   /plan <task>          ask for a numbered plan only (no tools run); then /go executes it
   /go                   execute the last plan
@@ -152,7 +154,7 @@ Commands:
 Input: Up/Down history, / lists commands and skills, Alt+Enter or a trailing \\ continues a line.
 Approval prompt keys: y = once, a = auto-approve file edits for the session,
 s = always allow a shell command in this folder, q = quit.
-While it works: Esc stops it and keeps what is done; Ctrl+C throws the whole turn away."""
+While it works: Esc or Ctrl+C stops it and keeps what is done."""
 
 
 @dataclass
@@ -179,7 +181,7 @@ class SessionState:
     # The repo notes auto mode asked about this session (settle_notes): Esc is not asked again.
     # None until looked at; looked at again when auto mode is turned on.
     notes_asked: Optional[dict] = None
-    # A between-turns summary running in the background (agent._start_background_compact),
+    # A between-turns summary running in the background (compact_timing._start_background_compact),
     # adopted before the next model call or dropped if the history changed meanwhile.
     pending_summary: Optional[object] = None
     # Numbered inputs this process handled, and how long the undo stack was when each began
@@ -188,7 +190,7 @@ class SessionState:
     turn_marks: dict = field(default_factory=dict)
     # Paths for the next model message (/attach, /paste, the Desktop app's attachments).
     pending_attachments: list = field(default_factory=list)
-    # The per-step save's unsubscribe (agent.start_session), called at end_session.
+    # The per-step save's unsubscribe (session_life.start_session), called at end_session.
     step_saver: Optional[object] = None
     # The saved memories memory upkeep put away as this session started (memory/upkeep.py).
     put_away: list = field(default_factory=list)
@@ -216,25 +218,6 @@ def context_line(cfg, client, context_tokens: int) -> str:
     return f"context:  {context_tokens:,} tokens ({when})"
 
 
-def _turn_mark(state) -> Optional[int]:
-    """Where the newest input that changed files began (turn_marks), or None when no input's
-    mark is behind the undo stack (changes made outside a numbered input) or it was trimmed."""
-    history = state.history
-    now = history.position()
-    marks = [m for m in getattr(state, "turn_marks", {}).values() if m < now]
-    if not marks or not history.mark_available(max(marks)):
-        return None
-    return max(marks)
-
-
-def undo_paths(state) -> list:
-    """The files /undo is about to put back (Desktop's files_changed)."""
-    mark = _turn_mark(state)
-    if mark is None:
-        return state.history.last_paths()
-    return state.history.paths_since_position(mark)
-
-
 def _dirty(root: str, paths: list) -> Optional[set]:
     """The paths git shows as changed from the last commit, or None when git cannot say (no
     repository, a refused config). Read only, hooks off."""
@@ -249,32 +232,81 @@ def _dirty(root: str, paths: list) -> Optional[set]:
     return {line[3:].strip().strip('"') for line in result.stdout.splitlines() if line[3:]}
 
 
-def undo_last_turn(state) -> str:
-    """/undo: every file change of the newest input that changed files, whole (never one edit of
-    a two-file change undone and the other kept). Says when a
-    file put back was in the last commit, since git now shows it changed again."""
-    history, root = state.history, state.cfg.root
-    mark = _turn_mark(state)
-    if mark is None:
-        return history.undo(root)
-    paths = history.paths_since_position(mark)
-    before = _dirty(root, paths)
-    history.restore_to(root, mark)
-    names = ", ".join(paths)
-    said = (
-        f"Undid the last change to {names}."
-        if len(paths) == 1
-        else f"Undid the last turn's changes to {len(paths)} files: {names}."
+_NAMED = 20  # files put back that /undo names before "and 144 more"
+
+
+def _named(paths: list, most: Optional[int] = None) -> str:
+    more = len(paths) - (most or len(paths))
+    return ", ".join(str(p) for p in paths[:most]) + (f" and {more} more" if more > 0 else "")
+
+
+def _count(ran: dict) -> str:
+    """'2 commands and 1 MCP call'"""
+    parts = [f"{n} {what}{'' if n == 1 else 's'}" for what, n in ran.items() if n]
+    return " and ".join([", ".join(parts[:-1]), parts[-1]] if len(parts) > 1 else parts)
+
+
+def _what_stays(done) -> str:
+    """What the turn ran, and how far /undo reaches into it. A command that ran where git shows
+    what changes had its files put back; a git step, a command nobody could follow and a program
+    left running did not."""
+    one = sum(done.ran.values()) == 1
+    nothing = not (done.back or done.left or done.failed)
+    ran = f"The last turn {'' if nothing else 'also '}ran {_count(done.ran)}"
+    if done.unseen or done.ran.get("git step"):
+        unknown = f"so what {'it' if one else 'they'} changed is not known"
+        why = "".join(f" {reason}, {unknown}." for reason in done.unseen)
+        if nothing:
+            that = "that" if one else "those"
+            return f"{ran}, and MinniCode cannot undo {that}. No file was put back.{why}"
+        return f"{ran}. MinniCode cannot undo {'that' if one else 'those'}.{why}"
+    if nothing:
+        return f"{ran}, and no file changed here that MinniCode can put back."
+    return (
+        f"{ran}. What {'it' if one else 'they'} changed outside this folder, or in files git "
+        "ignores, stays."
     )
-    after = _dirty(root, paths)
-    if before is not None and after is not None:
-        committed = sorted(after - before)
-        if committed:
-            said += (
-                f" {', '.join(committed)} had been committed since, so git now shows "
-                f"{'it' if len(committed) == 1 else 'them'} as changed."
-            )
-    return said
+
+
+def undo_last_turn(state, force: bool = False) -> str:
+    """/undo: every file change of the newest turn, whole (never one edit of a two-file change
+    undone and the other kept). Says which file it left alone because it changed since, what the
+    turn ran that no undo takes back, and when a file put back was in the last commit, since git
+    now shows it changed again. `force` (/undo force) also puts back a file that changed since,
+    and says where the copy of it is."""
+    history, root = state.history, state.cfg.root
+    paths = history.last_paths()
+    before = _dirty(root, paths) if paths else None
+    done = history.undo(force)
+    said = []
+    if done.back:
+        many = len(done.back) > 1
+        what = f"the last changes to {len(done.back)} files:" if many else "the last change to"
+        said.append(f"Undid {what} {_named(done.back, _NAMED)}.")
+    if done.left:
+        one = len(done.left) == 1
+        said.append(
+            f"{_named(done.left)} {'stays as it is: it' if one else 'stay as they are: they'} "
+            f"changed after MinniCode's last edit. /undo force puts the old version back and "
+            f"keeps a copy of {'this one' if one else 'these'}."
+        )
+    for path, why in done.failed:
+        said.append(f"{path} could not be put back: {why}. /undo force tries it again.")
+    for path, copy in done.copies.items():
+        said.append(f"What {path} said until now is kept in {copy}")
+    said += done.about_commands()
+    if done.ran:
+        said.append(_what_stays(done))
+        if not (done.back or done.left or done.failed) and history.more_to_undo():
+            said[-1] += " /undo once more takes back the turn before."
+    after = _dirty(root, done.back) if done.back and before is not None else None
+    committed = sorted((after or set()) - (before or set()))
+    if committed:
+        said.append(
+            f"{_named(committed)} had been committed since, so git now shows "
+            f"{'it' if len(committed) == 1 else 'them'} as changed."
+        )
+    return "\n".join(said)
 
 
 def _screen_here(console) -> bool:
@@ -413,7 +445,7 @@ def _run_from_reply(state: SessionState, arg: str) -> None:
     """/run [n]: run the last reply's command yourself, as `!` runs what you type: no model, no
     approval prompt (typing /run is the yes), the same refusals. A PowerShell line goes to
     PowerShell; `!` alone would hand it to cmd.exe."""
-    from minni_code.engine import agent, run_blocks
+    from minni_code.engine import run_blocks, session_life
 
     commands = run_blocks.commands_in(run_blocks.last_reply(state.messages))
     command, why = run_blocks.pick(commands, arg)
@@ -421,7 +453,7 @@ def _run_from_reply(state: SessionState, arg: str) -> None:
         ui.print_error(state.console, why)
         return
     runner = shell.run_powershell_line if command.kind == run_blocks.POWERSHELL else None
-    agent._shell_escape(state, command.line, runner=runner)
+    session_life._shell_escape(state, command.line, runner=runner)
 
 
 def handle_command(text: str, state: SessionState) -> bool:
@@ -485,8 +517,11 @@ def handle_command(text: str, state: SessionState) -> bool:
         except ToolError as e:
             ui.print_error(console, str(e))
     elif cmd == "/undo":
+        if arg and arg.strip().lower() != "force":
+            ui.print_error(console, "usage: /undo, or /undo force")
+            return True
         try:
-            console.print(undo_last_turn(state), markup=False)
+            console.print(undo_last_turn(state, bool(arg)), markup=False, highlight=False)
         except ToolError as e:
             if str(e).startswith("Nothing to undo"):
                 # An answer, not a failure (no "Error:").
@@ -537,9 +572,13 @@ def handle_command(text: str, state: SessionState) -> bool:
 
         todo.clear_todos()
         fix_tools.drop()  # the report on its proposals was about this conversation
+        from minni_code.mcp import kept
+
+        kept.clear()  # the long MCP results it could read on from
         if state.auto is not None:
             state.auto.read_outside = False  # the pages are gone with the conversation
             state.auto.session_read = False  # and every file and output read in it
+            state.auto.known_files = {}
         if state.stats is not None:
             state.stats["context_tokens"] = 0  # unknown until the next call, as after compaction
         console.print(f"[dim](conversation cleared: {dropped} messages dropped)[/dim]")
@@ -578,14 +617,14 @@ def handle_command(text: str, state: SessionState) -> bool:
         )
     elif cmd == "/context":
         from minni_code.cli import contextview
-        from minni_code.engine import agent
+        from minni_code.engine import agent, compact_timing
 
         lines = contextview.render(
             state.messages,
             agent.session_tool_schemas(state.cfg),
             state.cfg.provider,
             measured=int(state.stats.get("context_tokens") or 0),
-            compact_at=int(agent._compact_point(state.cfg, state.client) or 0),
+            compact_at=int(compact_timing._compact_point(state.cfg, state.client) or 0),
         )
         for line in lines:
             console.print(line, markup=False, highlight=False)
@@ -1105,6 +1144,7 @@ def _memory_apply(state: SessionState, flags: str) -> None:
     except (OSError, ToolError) as e:
         _report_stopped(state, "/memory apply", e)
         return
+    state.history.settle()
     if not cfg.memory_root and ensure_local_excluded(cfg.root, cfg.memory_file):
         state.console.print(
             "[dim].git/info/exclude: the old .minnicode/ line now reads .minnicode/worktrees/, "
@@ -1116,9 +1156,10 @@ def _memory_apply(state: SessionState, flags: str) -> None:
 def _report_stopped(state: SessionState, command: str, error: Exception) -> None:
     """A memory write that failed: when nothing had changed yet its undo step is dropped (so the
     next /undo is not a no-op) and /undo is not offered; otherwise /undo is named."""
-    if state.history.drop_if_unchanged(config_module.mem_root(state.cfg)):
+    if state.history.drop_if_unchanged():
         ui.print_error(state.console, f"{command}: {error}. Nothing was changed.")
     else:
+        state.history.settle()
         ui.print_error(
             state.console,
             f"{command} stopped part-way: {error}. /undo puts back every file it changed.",
@@ -1161,6 +1202,7 @@ def _memory_restore(state: SessionState) -> None:
     except (OSError, ToolError) as e:
         _report_stopped(state, "/memory restore", e)
         return
+    state.history.settle()
     state.messages[0] = {"role": "system", "content": load_system_prompt(cfg)}
 
 
@@ -1606,12 +1648,10 @@ def _session_diff(state: SessionState, path: Optional[str]) -> str:
     no repo), from the undo snapshots. The turn's "changed:" line promises /diff shows them."""
     root = state.cfg.root
     out = git.git_diff(root, path)
-    changed = state.history.paths_since(0)
+    changed = state.history.every_path()
     if path:
         changed = [p for p in changed if p.replace("\\", "/") == path.replace("\\", "/")]
-    extra = [
-        state.history.diff_from_first_snapshot(root, p) for p in git.not_diffable(root, changed)
-    ]
+    extra = [state.history.diff_from_first_snapshot(p) for p in git.not_diffable(root, changed)]
     extra = [d for d in extra if d]
     if not extra:
         return out
@@ -3284,8 +3324,8 @@ INSTRUCTIONS_USAGE = (
     "Usage: /instructions (what is in force), /instructions check (what held this session), "
     "/instructions add [--here] [--when w1,w2] "
     "[--never-run PATTERN] [--never-edit GLOB] [--require PATTERN] [--require-tests] <rule>, "
-    "/instructions remove <name>, /instructions undo (the last change). --here keeps it for "
-    "this project only; --when loads it only "
+    "/instructions remove <name>, /instructions undo (the last change; undo force when its file "
+    "changed since). --here keeps it for this project only; --when loads it only "
     "when a message has one of those words; the --never and --require flags make MinniCode "
     "enforce it (quote a pattern with spaces)."
 )
@@ -3340,10 +3380,10 @@ def _instructions(state: SessionState, arg: str) -> None:
         for line in active.check_lines(state.cfg):
             console.print(line, markup=False)
         return
-    if arg.strip() == "undo":
+    if arg.split() in (["undo"], ["undo", "force"]):
         from minni_code.custom import changes, levels
 
-        console.print(changes.undo(), markup=False)
+        console.print(changes.undo(force=rest.strip() == "force"), markup=False, highlight=False)
         levels.unpin()  # the undone file is read again for the next request
     elif verb == "remove" and rest.strip():
         gone = custom_instructions.remove(state.cfg, rest.strip())

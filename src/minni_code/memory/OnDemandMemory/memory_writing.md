@@ -1,5 +1,5 @@
 # Writing memory
-- MEMORY lines in the system prompt are your saved memories, one line each. recall_memory(name) returns the file verbatim; call it before answering anything a line covers.
+- MEMORY lines in the system prompt are saved memories, one line each: what the user asked you to remember, in their words. recall_memory(name) returns the file verbatim; call it before answering anything a line covers. Notes you saved without being asked are only counted there: search_memory(query) finds them.
 - Save with save_memory only what is durable: a user preference, a correction, a project fact you could not read from the code, a pointer to an external resource. Never task progress or secrets.
 - Two tiers, both kept in MinniCode's home and never in the project: scope user is about the person and loads in every project; scope project is about this folder and loads only here. Saves run without a question, except a user-scope save after this message read the web or an MCP server, which the user approves.
 - One fact per memory, under 4,000 characters, with a description of at most 120 characters that says when to open it.

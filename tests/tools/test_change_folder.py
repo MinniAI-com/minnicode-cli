@@ -14,7 +14,7 @@ from rich.console import Console
 from minni_code import __main__ as main_mod
 from minni_code import safety
 from minni_code.core import config as config_module
-from minni_code.engine import agent
+from minni_code.engine import agent, session_life
 from minni_code.safety import AutoApprove
 from minni_code.safety import child_rules as rules
 from minni_code.tools import EXECUTORS
@@ -205,7 +205,7 @@ def test_main_starts_again_there_with_the_conversation(tmp_path, monkeypatch):
         started.append((os.getcwd(), cfg.root, cfg.provider, cfg.model, kw))
         return 0
 
-    monkeypatch.setattr("minni_code.engine.agent.run_session", fake_run_session)
+    monkeypatch.setattr("minni_code.engine.session_life.run_session", fake_run_session)
     args = argparse.Namespace(prompt=None, yes=False, auto=False, no_save=False)
     assert main_mod._moves(args, cfg, 0, False) == 0
     [(cwd, root, provider, model, kw)] = started
@@ -239,12 +239,12 @@ def test_the_new_folders_own_notes_wait_for_a_yes(tmp_path, monkeypatch):
     cfg.provider = "nvidia"
     console = Console(file=io.StringIO(), width=120)
     resume = {"id": "s1", "messages": [{"role": "user", "content": "hi"}], "usage": {}}
-    state, _ = agent.start_session(cfg, console, None, resume=resume)
+    state, _ = session_life.start_session(cfg, console, None, resume=resume)
     try:
         assert "ARR-MARKER-7" not in str(state.messages)  # not loaded until trusted
         assert "AGENTS.md" in notes_trust.blocked(cfg)
     finally:
-        agent.end_session(state)
+        session_life.end_session(state)
 
 
 def test_a_page_read_before_the_move_still_counts_after_it(monkeypatch):
@@ -262,11 +262,11 @@ def test_a_page_read_before_the_move_still_counts_after_it(monkeypatch):
         ],
         "usage": {},
     }
-    state, _ = agent.start_session(cfg, Console(file=io.StringIO()), None, resume=resume)
+    state, _ = session_life.start_session(cfg, Console(file=io.StringIO()), None, resume=resume)
     try:
         assert state.auto.read_outside is True  # saves still ask, as before the move
     finally:
-        agent.end_session(state)
+        session_life.end_session(state)
 
 
 def test_only_the_persons_own_message_moves_at_once(tmp_path, monkeypatch):
@@ -305,10 +305,12 @@ def test_a_moved_session_is_saved_in_its_new_folder_before_any_turn(tmp_path, mo
         found.append(sessions.latest_for_root(str(target), tmp_path / "sessions"))
         return True
 
-    monkeypatch.setattr(agent, "run_turn", first_turn)
+    monkeypatch.setattr(session_life, "run_turn", first_turn)
     said = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"}]
     moved = {"id": "20261205-120000-abcd", "messages": said * 3, "turns": 0}
-    agent.run_session(cfg, one_shot="go", resume={**moved, "moved": True}, save_sessions=True)
+    session_life.run_session(
+        cfg, one_shot="go", resume={**moved, "moved": True}, save_sessions=True
+    )
     assert found and found[0] is not None and found[0]["id"] == moved["id"]
     # The count is the conversation's, not this run's (it said "1 earlier turn(s)" after 3).
     assert "3 earlier turn(s)" in capsys.readouterr().out

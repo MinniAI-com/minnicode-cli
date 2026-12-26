@@ -10,6 +10,7 @@ from minni_code.cli.commands import SessionState, handle_command
 from minni_code.cli.input import set_active_reader
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
+from minni_code.engine import session_life
 from minni_code.safety import AutoApprove
 
 
@@ -57,7 +58,12 @@ def test_mcp_arguments_read_as_lines_not_json():
     assert lines.splitlines()[0].startswith("owner") and "MinniAI-com" in lines
     assert '["bug"]' in lines and "{" not in lines.splitlines()[0]
     assert argument_lines({}) == "(no arguments)"
-    assert argument_lines({"q": "x" * 300}).endswith("...")
+    assert argument_lines({"q": "x" * 300}) == "q  " + "x" * 300  # whole: the box folds it
+    assert argument_lines({"q": "a\nlimit  1", "n": 2}).splitlines() == [
+        "q  a",
+        "   limit  1",  # set in: it does not read as another argument
+        "n  2",
+    ]
 
 
 def test_json_results_are_summarised_for_the_reader():
@@ -119,10 +125,10 @@ def test_the_session_console_replays_and_does_not_highlight(monkeypatch, tmp_pat
         def read(self, prompt=""):
             raise EOFError
 
-    monkeypatch.setattr(agent_mod, "InputReader", Reader)
-    monkeypatch.setattr(agent_mod, "DirectClient", lambda *a, **k: object())
+    monkeypatch.setattr(session_life, "InputReader", Reader)
+    monkeypatch.setattr(session_life, "DirectClient", lambda *a, **k: object())
     cfg = Config(provider="nvidia", model=None, root=str(tmp_path))
-    assert agent_mod.run_session(cfg, save_sessions=False) == 0
+    assert session_life.run_session(cfg, save_sessions=False) == 0
     [console] = given
     assert isinstance(console, ui.ReplayConsole)  # a resize prints the session again
     assert console.render_str("42 files in /srv/app").spans == []  # no numbers coloured at random

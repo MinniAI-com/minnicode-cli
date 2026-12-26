@@ -15,6 +15,8 @@ auto mode or saved rule answers it, and a proposal's scripted driver declines it
 
 from typing import Optional
 
+from minni_code.core import toolresult
+
 MAX_QUESTION = 300
 MAX_OPTION = 80
 MIN_OPTIONS, MAX_OPTIONS = 2, 4
@@ -147,7 +149,7 @@ def run(console, auto, args: dict, one_shot: bool, in_child: bool) -> str:
     args = args if isinstance(args, dict) else {}
     problem, options, rec, allow_other = check(args)
     if problem:
-        return f"Error: {problem}"
+        return toolresult.Failure(f"Error: {problem}")
     if one_shot:
         return NOBODY
     asked = getattr(auto, "questions_asked", 0)

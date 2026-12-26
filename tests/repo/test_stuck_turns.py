@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "measur
 
 import stuck_turns  # noqa: E402
 
+from minni_code.core import tool_records  # noqa: E402
 from minni_code.engine import capture_fields, compaction, stuck  # noqa: E402
 
 KEY = "E   KeyError: 'total' at src/app/calc.py:41"
@@ -54,6 +55,16 @@ def _write(folder, name, messages, **extra):
     (folder / f"{name}.json").write_text(
         json.dumps({"messages": messages, **extra}), encoding="utf-8"
     )
+
+
+def test_the_edits_it_counts_are_the_tools_records():
+    """A list of its own would miss the next tool that edits."""
+    assert stuck_turns.EDIT_TOOLS == tool_records.EDITS_TEXT
+    assert stuck_turns.CHECK_TOOLS == tool_records.RUNS_COMMANDS
+    edits = {"edits": [{"path": "a.py"}, {"path": "b.py"}, {"path": "a.py"}]}
+    assert stuck_turns._paths("multi_edit", edits) == ["a.py", "b.py"]
+    assert stuck_turns._paths("multi_edit", {"files": "*.py"}) == ["*.py"]
+    assert stuck_turns._paths("edit_file", {}) == [None]
 
 
 def test_a_stuck_message_fires_and_a_quiet_one_does_not(tmp_path, capsys):

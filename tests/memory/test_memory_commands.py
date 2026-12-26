@@ -9,6 +9,7 @@ from minni_code.cli.commands import SessionState, handle_command
 from minni_code.core.config import Config
 from minni_code.memory import memorydir, signing
 from minni_code.safety import AutoApprove
+from tests.memory.old_notes import saved_before_0_26
 
 
 def _cfg(root, **kw) -> Config:
@@ -167,6 +168,7 @@ def _model_memory(root, name, content, saved=None):
             origin=memorydir.Origin(by="model"),
         ),
     )
+    saved_before_0_26(root, name)  # one saved since is only counted (test_memory_own_words.py)
     if saved:
         path = memorydir.on_demand_dir(str(root)) / f"{name}.md"
         meta, body = memorydir.parse_memory_file(path.read_text(encoding="utf-8"))

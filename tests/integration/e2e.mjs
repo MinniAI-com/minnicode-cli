@@ -127,7 +127,7 @@ function oneShot(task) {
       env: childEnv,
     },
   );
-  // --json prints the result object last, indented over several lines (agent.py,
+  // --json prints the result object last, indented over several lines (session_life.py,
   // json.dumps(..., indent=2)): parse from the last line that opens it to the end.
   let data = null;
   try {

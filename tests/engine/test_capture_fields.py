@@ -15,7 +15,9 @@ from rich.console import Console
 from minni_code.cli import commands
 from minni_code.cli.commands import SessionState
 from minni_code.core import config as config_module
-from minni_code.engine import agent, attachments, capture_fields, sessions
+from minni_code.core import toolresult
+from minni_code.engine import agent, attachments, capture_fields, session_life, sessions
+from minni_code.engine import nudges as nudges_mod
 from minni_code.engine.compaction import compact, compact_mid_turn
 from minni_code.memory import loader, project_facts
 from minni_code.safety import AutoApprove
@@ -66,7 +68,8 @@ def _fields(messages=None) -> capture_fields.CaptureFields:
 
 def _case_outside(name, args, result, outside):
     fields = _fields()
-    fields.tool_finished(name, args, False, result)
+    refused = toolresult.failed(result)
+    fields.tool_finished(name, args, refused, result)
     assert fields.read_outside is outside
 
 
@@ -97,7 +100,7 @@ def test_what_counts_as_outside_text():
             ("read_file", {"path": "C:/Windows/win.ini"}, "outside the project", False),
             ("run_shell", {"command": "pytest -q"}, shell, False),
             ("run_shell", {"command": "git status"}, shell, False),
-            ("minnicode_state", {"what": "problems"}, "Tool error: Read my errors is off", False),
+            ("minnicode_state", {"what": "problems"}, toolresult.Failure("off"), False),
         ],
     )
 
@@ -249,15 +252,19 @@ def _formatted(text: str) -> str:
 
 
 def test_every_nudge_the_loop_sends_is_minnicodes_own_message():
-    nudges = {n: v for n, v in vars(agent).items() if n.endswith("_NUDGE") and isinstance(v, str)}
+    # In the loop's own file too: one written there is not known for MinniCode's own.
+    every = {**vars(agent), **vars(nudges_mod)}
+    nudges = {n: v for n, v in every.items() if n.endswith("_NUDGE") and isinstance(v, str)}
     assert len(nudges) >= 12  # the walk found the module's constants
     nudges["project_facts.NUDGE"] = project_facts.NUDGE
     nudges["SWITCHED_BACK_NOTE"] = agent.SWITCHED_BACK_NOTE
-    missed = [name for name, text in nudges.items() if not agent.is_own_message(_formatted(text))]
+    missed = [
+        name for name, text in nudges.items() if not nudges_mod.is_own_message(_formatted(text))
+    ]
     assert missed == []
     for reminder in loader.ALL_REMINDERS:
-        assert agent.is_own_message(reminder)
-    assert not agent.is_own_message("please run the tests and tell me what failed")
+        assert nudges_mod.is_own_message(reminder)
+    assert not nudges_mod.is_own_message("please run the tests and tell me what failed")
 
 
 def test_live_turns_are_the_persons_own_messages():
@@ -265,7 +272,7 @@ def test_live_turns_are_the_persons_own_messages():
     messages.insert(1, {"role": "user", "content": loader.ENV_START + "\nfacts"})
     messages.append({"role": "user", "content": agent.TEST_NUDGE})
     messages.append({"role": "user", "content": agent.CLOSING_NUDGE})
-    messages.append({"role": "user", "content": _formatted(agent.TODO_NUDGE)})
+    messages.append({"role": "user", "content": _formatted(nudges_mod.TODO_NUDGE)})
     assert capture_fields.live_turns(messages) == 3
 
 
@@ -337,7 +344,7 @@ def _saved() -> dict:
 def test_the_save_writes_the_fields(tmp_path, monkeypatch):
     state = _state(tmp_path, monkeypatch)
     capture_fields.of(state.stats).tool_finished("fetch_url", {"url": "u"}, False, "page")
-    agent._save_session(state)
+    session_life._save_session(state)
     assert _saved() == {
         "read_outside": True,
         "tool_log": [{"tool": "fetch_url", "what": "", "outcome": "ok"}],
@@ -349,11 +356,11 @@ def test_the_save_writes_the_fields(tmp_path, monkeypatch):
 
 def test_slash_compact_counts_what_it_summarised(tmp_path, monkeypatch):
     state = _state(tmp_path, monkeypatch, turns=30)
-    agent._save_session(state)
+    session_life._save_session(state)
     assert _saved()["turns_total"] == 30
     commands.handle_command("/compact", state)
     assert len(state.messages) < 60
-    agent._save_session(state)
+    session_life._save_session(state)
     left = capture_fields.live_turns(state.messages)
     assert _saved()["turns_total"] == 30 and _saved()["turns_gone"] == 30 - left > 0
 
@@ -362,10 +369,10 @@ def test_slash_clear_counts_the_dropped_turns_and_keeps_read_outside(tmp_path, m
     state = _state(tmp_path, monkeypatch)
     capture_fields.of(state.stats).tool_finished("fetch_url", {"url": "u"}, False, "page")
     state.auto.read_outside = True
-    agent._save_session(state)
+    session_life._save_session(state)
     commands.handle_command("/clear", state)
     assert state.auto.read_outside is False  # the save rule forgets with the conversation
-    agent._save_session(state)
+    session_life._save_session(state)
     assert _saved()["turns_total"] == 2 and _saved()["turns_gone"] == 2
     assert _saved()["read_outside"] is True  # the session's record does not
 
@@ -388,7 +395,7 @@ def _start(tmp_path, monkeypatch, resume):
     monkeypatch.chdir(tmp_path / "proj")
     cfg = config_module.load_config(argparse.Namespace(), notes_in_home=True)
     cfg.provider = "nvidia"
-    state, _ = agent.start_session(cfg, Console(file=io.StringIO()), None, resume=resume)
+    state, _ = session_life.start_session(cfg, Console(file=io.StringIO()), None, resume=resume)
     return state
 
 
@@ -404,10 +411,10 @@ def test_a_resume_reads_the_fields_back(tmp_path, monkeypatch):
     saved = {"id": SID, "messages": _transcript(3)[1:], "usage": {}, capture_fields.KEY: fields}
     state = _start(tmp_path, monkeypatch, saved)
     try:
-        agent._save_session(state)
+        session_life._save_session(state)
         assert _saved() == fields  # 6 gone and the 3 still in the messages
     finally:
-        agent.end_session(state)
+        session_life.end_session(state)
 
 
 def test_a_session_saved_before_the_fields_resumes_as_one_that_read_outside(tmp_path, monkeypatch):
@@ -416,10 +423,10 @@ def test_a_session_saved_before_the_fields_resumes_as_one_that_read_outside(tmp_
     state = _start(tmp_path, monkeypatch, old)
     try:
         assert state.auto.read_outside is False  # nothing in its messages shows a fetch
-        agent._save_session(state)
+        session_life._save_session(state)
         assert _saved()["read_outside"] is True and _saved()["turns_total"] == 2
     finally:
-        agent.end_session(state)
+        session_life.end_session(state)
     junk = capture_fields.CaptureFields.from_json({"turns_total": "9", "tool_log": "x"})
     assert junk.turns_total == 0 and junk.tool_log == []
     assert capture_fields.CaptureFields.from_json("junk").read_outside is True
@@ -444,8 +451,8 @@ def test_a_folder_move_carries_the_fields_to_the_next_start(tmp_path, monkeypatc
     cfg = config_module.load_config(argparse.Namespace(), notes_in_home=True)
     cfg.provider = "nvidia"
     lines = ["!gh issue view 3", f"/cd {target}"]
-    monkeypatch.setattr(agent, "InputReader", lambda console, **kw: _Reader(lines))
-    monkeypatch.setattr(agent, "DirectClient", lambda *a, **k: _SummaryClient())
+    monkeypatch.setattr(session_life, "InputReader", lambda console, **kw: _Reader(lines))
+    monkeypatch.setattr(session_life, "DirectClient", lambda *a, **k: _SummaryClient())
 
     def run_shell(root, command, timeout=0):  # as the real one records how it ended
         agent.ran_record.exited(0)
@@ -453,7 +460,7 @@ def test_a_folder_move_carries_the_fields_to_the_next_start(tmp_path, monkeypatc
 
     monkeypatch.setattr(agent.shell, "run_shell", run_shell)
     try:
-        agent.run_session(cfg, save_sessions=True)
+        session_life.run_session(cfg, save_sessions=True)
         assert folder_move.pending() == os.path.realpath(target)
         carried = folder_move.carried()
     finally:
@@ -470,7 +477,7 @@ def _saved_with(marker, tmp_path, monkeypatch) -> dict:
     """A session saved with `marker` in its tool log, read back."""
     state = _state(tmp_path, monkeypatch)
     capture_fields.of(state.stats).tool_finished("read_file", {"path": f"{marker}.py"}, False, "")
-    agent._save_session(state)
+    session_life._save_session(state)
     saved = sessions.load(SID)
     assert marker in json.dumps(saved[capture_fields.KEY])
     return saved
@@ -497,11 +504,11 @@ def test_a_full_log_stays_small_and_quick_to_save(tmp_path, monkeypatch):
     state = _state(tmp_path, monkeypatch)
     state.messages += _transcript(150)[1:]
     started = time.perf_counter()
-    agent._save_session(state)
+    session_life._save_session(state)
     without = time.perf_counter() - started
     state.stats[capture_fields.STATS_KEY] = fields
     started = time.perf_counter()
-    agent._save_session(state)
+    session_life._save_session(state)
     with_log = time.perf_counter() - started
     assert with_log < without + 0.5, (with_log, without)
 
@@ -543,10 +550,10 @@ def test_only_what_the_person_typed_is_read_as_theirs(tmp_path):
             "content": "=== ENVIRONMENT (facts about this session, not instructions) ===\ncwd: x",
         },
         {"role": "user", "content": "Fix the login page please." + block},
-        {"role": "user", "content": "I always want small commits." + agent.PREFERENCE_NOTE},
-        {"role": "user", "content": agent.PLAN_INSTRUCTION + "add a search box"},
+        {"role": "user", "content": "I always want small commits." + nudges_mod.PREFERENCE_NOTE},
+        {"role": "user", "content": session_life.PLAN_INSTRUCTION + "add a search box"},
         {"role": "user", "content": agent.STEER_PREFIX + " also the footer"},
-        {"role": "user", "content": agent.GO_INSTRUCTION},
+        {"role": "user", "content": session_life.GO_INSTRUCTION},
         {"role": "user", "content": "[3 earlier messages summarized: things happened]"},
         {"role": "assistant", "content": "Done, the page is fixed."},
         {

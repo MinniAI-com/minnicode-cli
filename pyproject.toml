@@ -1,6 +1,6 @@
 [project]
 name = "minnicode"
-version = "0.25.2"
+version = "0.26.0"
 description = "MinniCode: our own low-cost, open-model coding agent"
 requires-python = ">=3.10"
 license = "MIT"
@@ -11,6 +11,25 @@ dependencies = [
     "python-dotenv==1.2.4",
     "prompt_toolkit==3.0.53",
 ]
+authors = [{ name = "Minni AI Corp." }]
+keywords = ["ai", "coding-agent", "cli", "terminal", "llm", "open-models", "ollama", "openrouter", "mcp"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development",
+]
+
+[project.urls]
+Homepage = "https://minniai.com/minnicode"
+Source = "https://github.com/MinniAI-com/minnicode-cli"
+Issues = "https://github.com/MinniAI-com/minnicode-cli/issues"
+Changelog = "https://github.com/MinniAI-com/minnicode-cli/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/MinniAI-com/minnicode-cli/blob/main/docs/GUIDE.md"
 
 [project.scripts]
 minni-code = "minni_code.__main__:main"

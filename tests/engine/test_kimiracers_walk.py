@@ -17,7 +17,7 @@ from rich.console import Console
 
 from minni_code.core import events
 from minni_code.core.config import Config
-from minni_code.engine import agent, attachments
+from minni_code.engine import agent, attachments, session_life
 from minni_code.engine.agent import _run_tool_loop
 from minni_code.memory import loader as memory_loader
 from minni_code.safety import AutoApprove
@@ -280,12 +280,12 @@ def test_the_rules_and_refusals_point_at_look_with_path(tmp_path):
 
 def test_the_status_line_says_how_much_of_the_input_was_cached():
     assert (
-        agent._usage_label(
+        session_life._usage_label(
             {"input_tokens": 19_556_726, "cached_input_tokens": 18_474_208, "output_tokens": 39_200}
         )
         == "Tokens Used: 19.6M in (94% cached) / 39.2k out"
     )
-    assert agent._usage_label({"input_tokens": 12_300, "output_tokens": 800}) == (
+    assert session_life._usage_label({"input_tokens": 12_300, "output_tokens": 800}) == (
         "Tokens Used: 12.3k in / 800 out"
     )
-    assert agent._usage_label({}) == ""
+    assert session_life._usage_label({}) == ""

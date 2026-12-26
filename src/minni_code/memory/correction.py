@@ -4,7 +4,10 @@ When the person's message reads as a correction (custom/learning.is_correction) 
 with a saved memory's name, description or triggers, the turn gets a short fenced note naming
 that memory: if the message corrects it, save it again under the same name. A memory the person
 saved (`by: you`, or with no `by`, as upkeep reads it) is named only so the model tells them; it
-is never asked to rewrite one. The note carries names and scopes only, never a memory's text,
+is never asked to rewrite one; nor is one that holds the person's own words. A memory the model
+saved unasked (lifecycle.unasked) is named on the person's screen only: its name is the model's
+text, so the note says that there is one and that search_memory finds it. The note carries names
+and scopes only, never a memory's text,
 and each memory is named once a session (its delivered key, kept by loader.sync_delivered). No
 model call, no write.
 
@@ -45,6 +48,12 @@ SAVE_IT = (
     'with save_memory under the same name with scope "{scope}", with the corrected text. If '
     "it does not, ignore this."
 )
+FIND_IT = (
+    "This message may correct a note you saved earlier ({where}) that is not listed to you: "
+    "search_memory finds it by the words of this message. If it does correct it, save it again "
+    'with save_memory under its own name with scope "{scope}", with the corrected text. If it '
+    "does not, ignore this."
+)
 TELL_THEM = (
     "This message may correct the saved memory {name} ({where}), which the person saved. If it "
     "does, tell them and suggest they edit it (Settings > Memory in MinniCode Desktop, or "
@@ -66,10 +75,11 @@ class Match:
     scope: str  # "project" or "user"
     by_person: bool  # by: you, or no `by` at all: never the model's to rewrite
     outside: bool = False  # written or changed outside MinniCode: not known to be the person's
+    unlisted: bool = False  # the model saved it unasked: no prompt holds its name
 
     @property
     def label(self) -> str:
-        return LABEL + self.name
+        return LABEL + ("unlisted" if self.unlisted else self.name)
 
 
 Words = Callable[[str], set]
@@ -127,6 +137,7 @@ def matches(root: str, text: str, words: Words) -> list[Match]:
                             scope,
                             lifecycle.never_the_models(meta),
                             lifecycle.whose(meta) is lifecycle.Whose.OUTSIDE,
+                            lifecycle.unasked(meta),
                         ),
                     )
                 )
@@ -143,13 +154,15 @@ def matches(root: str, text: str, words: Words) -> list[Match]:
 
 def _fenced(match: Match) -> str:
     said = TELL_THEM_OUTSIDE if match.outside else TELL_THEM if match.by_person else SAVE_IT
+    said = FIND_IT if match.unlisted else said
     note = said.format(name=match.name, where=_SCOPES[match.scope], scope=match.scope)
     return f"\n\n{loader.MEMORY_FENCE}{match.label} ===\n{note}\n{loader.MEMORY_END}"
 
 
 def for_message(root: str, text: str, words: Words, loaded: set) -> tuple[str, list[str]]:
-    """(text to append to the person's message, names it names): each matching memory not
-    named already this session, at most MAX_NAMED."""
+    """(text to append to the person's message, names for the line on their screen): each
+    matching memory not named already this session, at most MAX_NAMED; of the ones the text does
+    not name, one a session."""
     out, names = "", []
     for match in matches(root, text, words):
         if len(names) == MAX_NAMED:

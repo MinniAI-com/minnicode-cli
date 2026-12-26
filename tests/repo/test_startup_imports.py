@@ -45,7 +45,7 @@ def test_older_callers_still_reach_the_session_helpers_through_the_entry_module(
     from minni_code import __main__ as entry
     from minni_code.core import config
     from minni_code.engine import sessions
-    from minni_code.engine.agent import run_session
+    from minni_code.engine.session_life import run_session
 
     assert entry.config_module is config and entry.sessions is sessions
     assert entry.run_session is run_session and entry.load_config is config.load_config

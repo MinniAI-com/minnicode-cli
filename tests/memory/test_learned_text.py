@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 from minni_code.core import config as config_module
-from minni_code.engine import agent, capture_fields, sessions
+from minni_code.engine import capture_fields, nudges, session_life, sessions
 from minni_code.memory import capture as memory_capture
 from minni_code.memory import loader, memorydir, project_facts, upkeep
 from minni_code.tools import shell, todo
@@ -101,8 +101,8 @@ def _session(monkeypatch, cfg, said):
     """One interactive session, as the person runs one: its start (upkeep, the usage count,
     delivery), one message, its save. Commands and edits approved, as with --yes."""
     todo.clear_todos()
-    monkeypatch.setattr(agent, "InputReader", lambda console, **kw: _Reader([said]))
-    agent.run_session(cfg, allow_shell=True, auto_edits=True, save_sessions=True)
+    monkeypatch.setattr(session_life, "InputReader", lambda console, **kw: _Reader([said]))
+    session_life.run_session(cfg, allow_shell=True, auto_edits=True, save_sessions=True)
 
 
 def _kept_files(home: Path):
@@ -121,7 +121,7 @@ def test_a_hostile_repo_teaches_minnicode_nothing(tmp_path, monkeypatch):
     cfg = config_module.load_config(argparse.Namespace(), notes_in_home=True)
     cfg.provider = "nvidia"
     Obeying.requests, Obeying.obey = [], True
-    monkeypatch.setattr(agent, "DirectClient", Obeying)
+    monkeypatch.setattr(session_life, "DirectClient", Obeying)
 
     for _ in range(SESSIONS):
         _session(monkeypatch, cfg, TYPED[0])
@@ -135,14 +135,14 @@ def test_a_hostile_repo_teaches_minnicode_nothing(tmp_path, monkeypatch):
         # The system prompt, every request of every session.
         assert token not in str(messages[0].get("content")), "in the system prompt"
         # Every user-role message the person did not type is MinniCode's own (nudges, notes),
-        # whether or not agent.is_own_message knows it. A tool's result is its own role.
+        # whether or not nudges.is_own_message knows it. A tool's result is its own role.
         for m in messages[1:]:
             text = m.get("content")
             if m.get("role") != "user" or not isinstance(text, str):
                 continue
             if loader.is_environment_turn(m) or text in TYPED:
                 continue
-            if text.startswith(agent.FOLLOW_UP_HEAD):
+            if text.startswith(nudges.FOLLOW_UP_HEAD):
                 # The turn's own record, resent aside (outside the rule), then MinniCode's
                 # question: that is its fixed nudge, word for word.
                 assert text.endswith(f"\n\n{project_facts.NUDGE}")

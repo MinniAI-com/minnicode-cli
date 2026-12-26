@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from minni_code import extensions
-from minni_code.core import config
+from minni_code.core import config, tool_records
 from minni_code.custom import agent_check, agent_servers, library
 
 KEYS = ("name", "title", "about", "instructions", "tools", "skills", "mcp", "check")
@@ -22,43 +22,21 @@ INSTRUCTIONS_CHARS = 2000
 # Folders of MinniCode's home where an app keeps files that may name an agent.
 APP_FOLDERS = ("steps", "playbooks")
 MAX_SKILLS = 3
-# What each group lets an agent use. `read` is always on. A tool in no group is either refused to
-# every child (rules.REFUSED_TOOLS, rules.HELP_TOOLS), a room tool, or in ALWAYS
-# (tests/custom/test_fleet_agent_tools.py fails on a new tool in none of them).
-TOOL_GROUPS = {
-    "read": frozenset(
-        {
-            "read_file",
-            "list_dir",
-            "glob",
-            "search_files",
-            "file_outline",
-            "repo_map",
-            "git_status",
-            "git_diff",
-            "recall_memory",
-            "search_memory",
-        }
-    ),
-    "edit": frozenset(
-        {
-            "write_file",
-            "edit_file",
-            "multi_edit",
-            "replace_lines",
-            "move_file",
-            "delete_file",
-            "save_memory",
-        }
-    ),
-    "tests": frozenset({"run_tests"}),
-    "shell": frozenset({"run_shell", "stop_background", "read_output", "look"}),
-    "web": frozenset({"fetch_url", "web_search"}),
-}
+# What each group lets an agent use, from each tool's record (tool_records.Tool.child). `read` is
+# always on. A tool in no group is either refused to every child (rules.REFUSED_TOOLS,
+# rules.HELP_TOOLS), a room tool, or in ALWAYS (tests/custom/test_fleet_agent_tools.py fails on
+# a new tool in none of them).
 GROUP_ORDER = ("read", "edit", "tests", "shell", "web")
+_IN_A_GROUP = sorted(
+    (t for t in tool_records.TOOLS if isinstance(t.child, tool_records.Group)),
+    key=lambda t: (GROUP_ORDER.index(t.child.name), t.child.place),
+)
+TOOL_GROUPS = {
+    group: frozenset(t.name for t in _IN_A_GROUP if t.child.name == group) for group in GROUP_ORDER
+}
 # Planning a task, loading a tool's schema and asking the person (ask_user: a child's question
 # goes to the developer through the fleet's relay): no reach of their own.
-ALWAYS = frozenset({"update_todos", "load_tools", "ask_user"})
+ALWAYS = tool_records.names(lambda t: t.child == tool_records.ALWAYS) | {"load_tools"}
 GROUP_WORDS = {
     "read": "read files, search, git status and diff, recall memory",
     "edit": "write, edit, move and delete files, save memory",
@@ -69,32 +47,7 @@ GROUP_WORDS = {
 # Each tool an agent may be given on its own, in the order the Agents tab lists them, with its
 # plain words. An agent's `tools` names a whole group, or single tools of one; `read` is always
 # on whole.
-TOOL_WORDS = {
-    "read_file": "read a file",
-    "list_dir": "list a folder",
-    "glob": "find files by name",
-    "search_files": "search file contents",
-    "file_outline": "outline a file",
-    "repo_map": "map the repository",
-    "git_status": "git status",
-    "git_diff": "git diff",
-    "recall_memory": "recall a memory",
-    "search_memory": "search memories",
-    "write_file": "write a whole file",
-    "edit_file": "edit part of a file",
-    "multi_edit": "make several edits in one file",
-    "replace_lines": "replace lines by number",
-    "move_file": "move or rename a file",
-    "delete_file": "delete a file",
-    "save_memory": "save a memory",
-    "run_tests": "run the project's tests",
-    "run_shell": "run a command",
-    "stop_background": "stop a command it started",
-    "read_output": "read a started command's output",
-    "look": "look at a window it started",
-    "fetch_url": "read a web page (asks)",
-    "web_search": "search the web (asks)",
-}
+TOOL_WORDS = {t.name: t.child.words for t in _IN_A_GROUP}
 TOOLS_ENV = "MINNI_FLEET_TOOLS"  # what a fleet child's agent may use, set by the orchestrator
 
 

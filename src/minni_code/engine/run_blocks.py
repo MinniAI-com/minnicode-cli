@@ -47,7 +47,7 @@ _FENCE = re.compile(
     re.DOTALL | re.MULTILINE,
 )
 
-# The replies MinniCode writes itself are not the model's reply (agent._shell_escape and the
+# The replies MinniCode writes itself are not the model's reply (session_life._shell_escape and the
 # memory loader's acknowledgements).
 _SCRIPTED = ("Noted.",)
 

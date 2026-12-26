@@ -14,7 +14,7 @@ from rich.console import Console
 from minni_code import memory
 from minni_code.cli.commands import SessionState, handle_command
 from minni_code.core import config as config_module
-from minni_code.engine import agent
+from minni_code.engine import agent, session_life
 from minni_code.memory import loader, project
 from minni_code.safety import AutoApprove
 from minni_code.tools import fs
@@ -161,14 +161,14 @@ def test_the_file_tools_reach_this_projects_notes_and_nothing_else_in_the_home(
 def test_init_names_the_notes_folder_and_a_model_write_refreshes_it(tmp_path, monkeypatch):
     root = _project(tmp_path)
     cfg = _load(root, monkeypatch)
-    text = agent.init_instruction(cfg)
+    text = session_life.init_instruction(cfg)
     assert os.path.join(cfg.memory_root, "MINNI.md") in text
     assert "Never write MINNI.md or .minnicode/ inside the project" in text
     full = os.path.join(cfg.memory_root, "MINNI.md")
     assert agent._memory_paths(cfg, "write_file", {"path": full}) == ["MINNI.md"]
     assert agent._memory_paths(cfg, "write_file", {"path": "src/a.py"}) == []
     hand_built = config_module.Config(provider="nvidia", model=None, root=str(root))
-    assert agent.init_instruction(hand_built) == agent.INIT_INSTRUCTION.format(
+    assert session_life.init_instruction(hand_built) == session_life.INIT_INSTRUCTION.format(
         memory_file="MINNI.md"
     )
 

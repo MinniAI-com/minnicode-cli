@@ -12,8 +12,7 @@ from rich.console import Console
 from minni_code.cli.commands import SessionState, handle_command
 from minni_code.core import config as config_module
 from minni_code.core.config import Config
-from minni_code.engine import agent as agent_mod
-from minni_code.engine import compaction
+from minni_code.engine import compact_timing, compaction
 from minni_code.safety import AutoApprove
 from minni_code.tools import DANGER_CLASS, EXECUTORS, TOOL_SCHEMAS, fs, testing
 from minni_code.tools.fs import ToolError
@@ -157,11 +156,11 @@ def test_compacts_by_measured_context_size(tmp_path):
         session_usage={"input_tokens": 0, "output_tokens": 0},
     )
     state.stats["context_tokens"] = 4000
-    agent_mod._maybe_compact(state)
+    compact_timing._maybe_compact(state)
     assert client.calls == 0 and len(state.messages) == 9  # below threshold, below 40 messages
 
     state.stats["context_tokens"] = 6000
-    agent_mod._maybe_compact(state)
+    compact_timing._maybe_compact(state)
     assert client.calls == 1
     head = compaction.head_length(state.messages)  # system + the ENVIRONMENT turn
     assert head == 3  # the ENVIRONMENT turn is put back

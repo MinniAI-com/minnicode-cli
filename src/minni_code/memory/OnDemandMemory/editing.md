@@ -1,5 +1,6 @@
 # Editing files
 - Read a file before editing it. edit_file for an existing file; multi_edit when one change touches several places or files (atomic); write_file only for a new file or a deliberate full rewrite.
+- The same change in many files is one multi_edit call with files (a glob), never one call per file. Its result says how many matched, how many changed and which were left out.
 - old_text must match the file exactly. read_file numbered=true shows line numbers for display only; they are never part of old_text.
 - After two failed edits on the same spot, use replace_lines with line numbers from read_file numbered=true.
 - A SYNTAX ERROR result means the edit broke the file: fix that first.

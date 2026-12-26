@@ -62,8 +62,11 @@ Never ask a customer to paste a key, a `.env` file or `MINNI.md` content that ma
   AGENTS.md was proposed"); the draft matched the file ("already says this"); it held something
   shaped like a key or password; it ran past 300 lines. It does not run in a `-p` run (nobody to
   say yes), and it leaves MinniCode Desktop's memory stub alone. While it runs, the file tools are
-  refused ("nothing is written until the person says yes"), and if `AGENTS.md` changed anyway it is
-  put back. `CLAUDE.md` is read, never changed.
+  refused ("nothing is written until the person says yes"). `CLAUDE.md` is read, never changed.
+- **"AGENTS.md changed while MinniCode was drafting" / "… while you were reading":** you saved the file,
+  or a command wrote it, before the draft was written. MinniCode cannot tell which, so the file stays as
+  it is and the draft can only go beside it, in `AGENTS.minnicode.md` (or `AGENTS.minnicode-2.md` when
+  you have written in an earlier one).
 - **Fix:** run `/init agents` again in a terminal session and pick "Yes, write AGENTS.md", or
   "Write it to AGENTS.minnicode.md instead" to compare first. In Desktop, plain `/init` writes
   the project's notes to `MINNI.md`.
@@ -386,7 +389,7 @@ Never ask a customer to paste a key, a `.env` file or `MINNI.md` content that ma
 ### A module loads when it is not relevant
 - **Cause:** a broad trigger word (`notes`, `context`, `setup`). Harmless: each module loads
   at most once per session, and again only after the conversation is compacted, after a turn
-  that was rolled back (Ctrl+C or an error), or after a `/remember` wrote into it.
+  that was taken out (it failed before any step finished), or after a `/remember` wrote into it.
 - **Fix:** remove that word from the module's row in `.minnicode/OnDemandMemory/README.md`.
 
 ### "/remember gotcha …" worked, but the model does not seem to know it yet
@@ -601,7 +604,21 @@ Never ask a customer to paste a key, a `.env` file or `MINNI.md` content that ma
 
 ### "'grep' would print '.env': use the search_files tool, or add --exclude='.env*'"
 - **Cause:** `grep -r` over a project with a `.env`.
-- **Fix:** as the message says; `grep -rl` (names only) and `--include='*.py'` also run.
+  It also comes when the command's `--exclude='.env*'` does not hold: a later `--include='*'` takes the
+  file back in, an option before it uses it up as its value (`-e --exclude=...`), it stands after `--`, or
+  the command has an option MinniCode does not know.
+- **Fix:** as the message says; `grep -rl` (names only) and `--include='*.py'` also run. Put `--exclude`
+  after any `--include`. For `rg` the message says to leave out the option that shows hidden files.
+
+### "'cat' would print '.env', which 'find' hands it: add ! -name '.env*' to the find, …"
+- **Cause:** one part of the command finds files and another prints them (`find . -type f -exec cat {} +`,
+  `find . | xargs grep x`, a loop, `cat $(...)`), and a `.env` of the project is among them. It is the same
+  rule as for `grep -r`. "would print '.env' out of the archive" is a `tar` that goes to the screen.
+  MinniCode also refuses when it cannot tell whether the file is left out, for example with only `-size`
+  or `-newer`.
+- **Fix:** as the message says: leave the file out (`! -name '.env*'` in a `find`, `--exclude='.env*'` in a
+  `grep` or a `tar`), or pick the files by name (`-name '*.py'`). Programs that only count, list, move or
+  check files (`wc -l`, `ls`, `grep -l`) run as they are.
 
 ### "This project's notes were not copied to MinniCode's home: …"
 - **Cause:** the project's `MINNI.md` or its split is a link, locked, or unreadable.
@@ -749,6 +766,57 @@ Never ask a customer to paste a key, a `.env` file or `MINNI.md` content that ma
 - One `/undo` reverts the whole split (stub, modules, list, manifest), for `MINNI.md` and
   `MINNI.local.md` together. Undo history lasts only for the session; after a restart use
   `/memory restore`.
+
+### "… stays as it is: it changed after MinniCode's last edit."
+- **Cause:** `/undo` found that the file no longer says what MinniCode left in it: you typed in it, or a
+  command or another program wrote it. Putting the old version back would throw that away, so this file
+  is left alone. The other files of the turn went back.
+- **Fix:** nothing, if you want to keep it. `/undo force` puts the old version back after it saved a copy
+  of the file as it is now, and prints where: `undo-copies` in MinniCode's home, readable by you only.
+  MinniCode never deletes those copies.
+
+### "Not undone: … changed after …, so it stays as it is. /instructions undo force …"
+- **Cause:** the file of a customization (your identity, a skill, a profile, a role, a hook) says something
+  else than what MinniCode wrote, or a setting was changed again since. The old version would be written
+  over that.
+- **Fix:** nothing, if you want to keep it. `/instructions undo force` puts the old version back after it
+  saved a copy of the file as it is now, and prints where.
+
+### "… changed while Chrome worked, so it was not written over."
+- **Cause:** the file a download or a screenshot was going to be saved in was saved by you, or by a
+  program, while Chrome was still at it. Nothing was written.
+- **Fix:** none needed. The model is told to save under a new name.
+
+### "… could not be put back: …"
+- **Cause:** the file could not be written (it is open in another program, the folder is read only, the
+  disk is full). It was left as it is.
+- **Fix:** close the program or free the space, then `/undo force`.
+
+### "The last turn ran 2 commands and 1 MCP call, and MinniCode cannot undo those."
+- **Cause:** a git step (a commit, a branch, a push) is never taken back, and for a command or an MCP
+  call MinniCode needs git to see which files it changed. The line says what was missing: the folder has
+  no git, git ignores the folder, the project is too large for git to list in 5 seconds, its git config
+  names a program to run, or a program was left running. When the last turn did nothing else, no file is
+  put back, so an earlier turn is never taken for the last one.
+- **Fix:** undo it by hand, or with git. `/undo` once more takes back the turn before. In a folder with
+  no git, `git init` is enough for the commands after it.
+
+### "…, so MinniCode cannot see which files a command changes here, and /undo cannot put them back."
+- **Cause:** as above. MinniCode asks git which files changed around each command and MCP call, and here
+  it cannot. Said once a session. What the file tools change still goes back with `/undo`.
+- **Fix:** `git init` in a folder with no git.
+
+### "While it ran, also changed: …, and /undo cannot put that back: …"
+- **Cause:** a command or an MCP tool changed this file, and MinniCode has no copy of what it held. The
+  line says why: the file is larger than 5 MB, there was more than 50 MB or 2,000 files to keep at once,
+  it is a secrets file (never opened), or it is a link or a folder with its own git.
+- **Fix:** if it was in a commit, `git checkout -- <file>` brings back that version.
+
+### "A command changed some of these, so what they said until now is kept for 30 days in …"
+- **Cause:** `/undo` put back files that changed while a command or an MCP tool ran. MinniCode cannot tell
+  the command's writing from yours in those seconds, and a file the command moved in may be the only copy,
+  so it saved what they held first. Only you can read that folder, and it goes after 30 days.
+- **Fix:** none needed. Take what you miss from that folder.
 
 ### "the archive the manifest records … is not here: the split was made on another machine"
 - **Cause:** `.minnicode/archive/` is never committed, so a teammate's clone has no archive.
@@ -1519,6 +1587,15 @@ section 1).
   MinniCode itself cut because it repeated is still asked again on the next model.
 - **Fix:** send the message again; the conversation is kept.
 
+### "(your message and the finished steps are kept: type continue to go on)"
+- **Cause:** the turn failed part way: the provider stopped answering, a reply was cut off twice, or
+  MinniCode hit an error of its own (the line above it says which). What you asked and every step that
+  finished stay in the conversation.
+- **Fix:** type `continue`. If the line says "except what the last step returned", the provider refused
+  the request with that result in it, so it was left out; the work itself was done.
+- A turn that fails before any step finished is taken out of the conversation: press the up arrow to get
+  your message back and send it again.
+
 ### A reply stops part-way and the turn starts over ("provider busy, retrying")
 - **Cause (0.11.0 and later):** a hosted model kept its stream open without finishing: it sent
   only keep-alives for two minutes, or the whole reply ran past 15 minutes. MinniCode ends that
@@ -2011,6 +2088,26 @@ output is in `logs/mcp-<server>.log` in MinniCode's home (keys redacted).
   old or too new for this MinniCode.
 - **Fix:** read its log, run the same command in a terminal to see it, update the server.
 
+### "MCP server … speaks only MCP revision …, and MinniCode speaks … and older"
+- **Cause:** the server dropped the way MinniCode opens a connection. MCP changed it in revision
+  2026-07-28, and this server no longer answers the old way. "a newer MCP revision" means that it did
+  not say which one it speaks.
+- **Fix:** use an older release of that server, or one that speaks both. For a server started with
+  `npx`, put the older version after the package name in `args` (`package@1.2.3`).
+
+### "MCP server … did not answer tools/call within 120 s, so MinniCode told it to stop. It may still have done it"
+- **Cause:** the call took longer than MinniCode waits. The server was told to stop, and some finish
+  anyway.
+- **Fix:** look in the app the server works on before you ask for the same thing again. Ask for less
+  at once if it is slow every time.
+
+### "[The whole result is in … for the rest of this conversation. Read on with read_file …]"
+- **Cause:** an MCP server's answer was longer than the 8,000 characters the model gets at once. The
+  whole answer is in a file only you can open, in your system's temp folder, and the model reads on
+  there. `/clear` and leaving MinniCode remove it. "The rest was not kept" means that no such file
+  could be made.
+- **Fix:** nothing. If the rest was not kept, ask for less at once.
+
 ### "MCP server …: the server exited (code N)"
 - **Cause:** the server crashed; its log has why.
 - **Fix:** `/mcp start <server>` starts it again.
@@ -2294,12 +2391,63 @@ output is in `logs/mcp-<server>.log` in MinniCode's home (keys redacted).
 
 ## 16. A turn that goes on, nudges and summaries (after 0.13.2)
 
-### "The last N rounds of tool calls all failed, after a nudge to change approach, so this is stopping instead of spending more requests."
+### "Stopped: the last N steps all failed. The last error: ..."
 - **Cause:** every tool call in three rounds in a row failed (a missing file, a refused command,
   a malformed call), MinniCode told the model to change approach, and three more rounds failed.
   It stops early so a stuck model does not spend a free key's daily requests.
 - **Fix:** read the last error in the transcript, then send a message with the missing detail
   (the right path, the command that works) or a smaller step. The conversation is kept.
+
+### "Stopped: the model asked N times in a row for the same step, ..."
+- **Cause:** the model sent the same call three times, MinniCode told it to stop and say what
+  blocks it, and it sent the call once more. The line names the step and what came back. In a
+  `minnicode -p --json` run nobody can say yes, so a step the run was not started with
+  permission for is never run, however often the model asks. After three tries MinniCode
+  switches that tool off for the rest of the run and asks the model to finish without it.
+- **Fix:** in a one-shot run, add the flag the line names (`--allow-shell` for commands, `--yes`
+  for edits). Otherwise send a message with what the model is missing. The conversation is kept.
+  With `--json` the same line is in the result as `stopped`.
+
+### "... already exists and was not read in this session, so it was not replaced."
+- **Cause:** the model tried to replace a whole file that it has neither read nor written in this
+  session. MinniCode refuses that in every mode and does not ask you, because a model that has not
+  seen a file cannot know what it would throw away. An attached file reaches the model as its path
+  only, so attaching a file is not reading it. Nothing was changed.
+- **Fix:** none needed. The model is told to read the file first or to edit a part of it. For a
+  picture or another file it cannot read, it is told to save under a new name. New files, empty
+  files and edits of a part are not affected. After `/clear` it has to read a file again.
+
+### "... changed since you last read or wrote it, so it was not written over."
+- **Cause:** a file is no longer what the model last read or wrote: you edited it, or a command or
+  another program did. The model was about to write the whole file, or lines it picked by number, from
+  what it saw before. MinniCode refuses that in every mode and does not ask you. Nothing was changed.
+- **Fix:** none needed. The model is told to read the file again and make its change to what it says
+  now.
+
+### "Nothing new was saved."
+- **Cause:** you asked MinniCode to remember something, or the model said it had, and no save
+  worked in that turn. MinniCode asked the model once more first ("(nothing was saved yet --
+  asking the model to save it)"). The line comes from what the tools did, so it holds whatever
+  the reply says.
+- **Fix:** type `/remember` and the text (`/remember user <text>` for every project). `/memory`
+  lists what is saved.
+
+### "MinniCode's own note for you: ...", or "New sessions do not see that note by themselves."
+- **Cause:** the model saved a note and MinniCode did not read your message as a request to remember
+  something, or the request stood inside a longer or pasted text. Such a note holds the model's words, so
+  later sessions only see that there is one. A search finds it.
+- **Fix:** ask for it in a short message, for example "remember that I prefer tabs", or type `/remember` and
+  the text. Later sessions then see your own sentence. `/memory` shows for every note whose words it holds.
+
+### "Nothing was changed: /remember only counts when a person types it in MinniCode, and this came from a script or a pipe."
+- **Cause:** expected. A program sent the command, or `minnicode` was started with its input from a pipe or a
+  file. Commands that save something for later sessions, or give rights, count only from a person at a
+  terminal: `/remember`, `/forget`, `/instructions`, `/settings`, `/trust`, `/auto`, `/init`, `/reflect`,
+  `/report`, and the forms of `/mcp`, `/plugins` and `/memory` that change something. "Nothing was changed. This
+  message came from a script or a pipe" is the same for a change the message asked the model for.
+- **Fix:** start `minnicode` in a terminal and type it there. Some windows look like a pipe to a program, such as
+  some Git Bash windows on Windows: use Windows Terminal or PowerShell there. A script can still run a task
+  with `minnicode -p`.
 
 ### "(several failed tool calls in a row -- nudging the model)" or "(unfinished todos -- asking the model to finish or update them)"
 - **Cause:** expected. The first follows three rounds that all failed; the second follows a reply
@@ -2363,13 +2511,16 @@ output is in `logs/mcp-<server>.log` in MinniCode's home (keys redacted).
   `"auto_mode_guard": false` (or remove it) in `%USERPROFILE%\.minni_code\config.json`. A
   project's `.minnicode.json` cannot change it.
 
-### "(turn cancelled; conversation rolled back to before it)"
-- **Cause:** you pressed Ctrl+C (Cancel in MinniCode Desktop). Files the turn already changed stay
-  changed; the conversation forgets the turn, the messages you sent while it worked included. When
-  the turn had already summarized earlier steps to save context, that summary stays (it holds the
-  earlier turns too), followed by "(That request stopped before it finished; nothing after the
-  summary is kept.)".
-- **Fix:** none. Use Stop (Esc) instead to keep the turn's work in the conversation.
+### "(cancelled: your message and the finished steps are kept. Type continue to go on, or say what to do instead)"
+- **Cause:** you pressed Cancel in MinniCode Desktop. MinniCode stopped, and the steps it had finished are
+  still in the conversation. Files it had changed stay changed.
+- **Fix:** none needed. `/undo` puts the files back.
+
+### "(stopped with Ctrl+C: your message and the finished steps are kept. …)"
+- **Cause:** you pressed Ctrl+C while MinniCode worked. It stops at once, as with Esc: the step that was
+  running is marked as stopped, and what you asked and every finished step stay in the conversation.
+- **Fix:** type `continue` to go on from there, or say what to do instead. Ctrl+C at the prompt still
+  leaves MinniCode.
 
 ## 19. Attachments: files and images (after 0.13.2)
 

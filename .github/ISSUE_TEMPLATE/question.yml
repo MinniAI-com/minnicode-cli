@@ -1,0 +1,23 @@
+name: Question
+description: How something works, or how to do something with MinniCode.
+title: "(question) "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        `docs/GUIDE.md` covers every command and setting, and `docs/SUPPORT.md` each message MinniCode shows. You can also ask MinniCode about itself in the chat.
+
+        A security problem does not go here. Report it privately: see SECURITY.md. Never paste an API key, token or password.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: What you are trying to do, and what you have tried or read so far.
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Your setup
+      description: If it matters, the line `minnicode --version` prints, your operating system, and your provider and model.

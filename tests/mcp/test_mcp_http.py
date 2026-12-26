@@ -254,6 +254,17 @@ def test_a_server_error_is_reported_with_its_status(fake):
         _server(srv.url).start(timeout=10)
 
 
+def test_an_http_server_that_speaks_only_a_newer_revision_is_named_as_one(fake):
+    # It read "the server answered HTTP 400 (... Unsupported protocol version ...)".
+    srv = fake()
+    srv.status = 400
+    data = {"supported": ["2026-07-28"], "requested": "2025-11-25"}
+    error = {"code": -32022, "message": "Unsupported protocol version", "data": data}
+    srv.error = {"jsonrpc": "2.0", "id": 1, "error": error}
+    with pytest.raises(McpError, match="speaks only MCP revision 2026-07-28, and MinniCode"):
+        _server(srv.url).start(timeout=10)
+
+
 def test_a_lost_session_fails_the_server(fake):
     srv = fake()
     server = _server(srv.url)

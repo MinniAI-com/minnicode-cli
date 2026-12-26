@@ -23,12 +23,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
+from minni_code.core import tool_records  # noqa: E402
 from minni_code.engine import capture_fields, compaction, sessions, stuck  # noqa: E402
 from minni_code.memory import loader  # noqa: E402
 
 THRESHOLDS = (3, 4, 5, 6)
-EDIT_TOOLS = ("write_file", "edit_file", "replace_lines", "multi_edit")
-CHECK_TOOLS = ("run_shell", "run_tests")
+EDIT_TOOLS = tool_records.EDITS_TEXT
+CHECK_TOOLS = tool_records.RUNS_COMMANDS
 _EXIT = re.compile(r"^exit code: (-?\d+)\s*$", re.MULTILINE)
 MANY = 5  # the bar's messages: 5 or more checks
 
@@ -42,11 +43,9 @@ def _args(call: dict) -> dict:
 
 
 def _paths(name: str, args: dict) -> list:
-    if name == "multi_edit":
-        return [e.get("path") for e in args.get("edits") or [] if isinstance(e, dict)] or [
-            args.get("path")
-        ]
-    return [args.get("path")]
+    """The files an edit names, or the pattern it stands for."""
+    pattern = tool_records.BY_NAME[name].pattern
+    return tool_records.files_named(name, args) or [args.get(pattern or "path")]
 
 
 def _passed(result: str, logged) -> bool:
@@ -84,7 +83,7 @@ def _command_results(data: dict) -> int:
 def messages_of(data: dict, test_command: str = "") -> list:
     """[(message number, [steps], judged)] for each message the person sent. A step is
     ("check", passed, output) or ("edit", path)."""
-    from minni_code.engine import agent
+    from minni_code.engine import nudges
 
     outcomes = _logged_outcomes(data)
     # the log lines up with the messages only when nothing was cut from either: a compaction
@@ -95,7 +94,7 @@ def messages_of(data: dict, test_command: str = "") -> list:
     for m in data.get("messages") or []:
         role, content = m.get("role"), m.get("content")
         text = content if isinstance(content, str) else ""
-        if role == "user" and not loader.is_environment_turn(m) and not agent.is_own_message(text):
+        if role == "user" and not loader.is_environment_turn(m) and not nudges.is_own_message(text):
             if steps is not None:
                 out.append((number, steps, judged))
             number, steps, judged = number + 1, [], True

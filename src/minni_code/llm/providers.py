@@ -14,6 +14,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Optional
 
+from minni_code.core import toolresult
 from minni_code.llm.quality import ContentQualityError, looks_collapsed
 
 if TYPE_CHECKING:  # httpx loads with the first request, not with this module
@@ -361,11 +362,11 @@ def _request(spec: ProviderSpec, key: str, model: str, call: dict, stream: bool)
     if spec.wire == "anthropic":
         from minni_code.llm import anthropic_api
 
-        messages = _valid_text(_with_images(spec, model, call["messages"]))
+        messages = _valid_text(_with_images(spec, model, toolresult.sent(call["messages"])))
         return anthropic_api.request(spec, key, model, messages, call, stream)
     body = {
         "model": f"{spec.model_prefix}{model}",
-        "messages": _valid_text(_with_images(spec, model, call["messages"])),
+        "messages": _valid_text(_with_images(spec, model, toolresult.sent(call["messages"]))),
         "max_tokens": call.get("max_tokens", 2048),
         "temperature": call.get("temperature", 0.3),
         **spec.extra_body,

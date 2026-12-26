@@ -159,21 +159,22 @@ class _Client:
 
 def _session(monkeypatch, tmp_path, lines, answers=(), one_shot=None, resume=None):
     """The real loop with this person at it; the star questions asked."""
-    from minni_code.engine import agent
+    from minni_code.engine import agent, compact_timing, session_life
     from minni_code.memory import memory_sources
 
     reader = _Reader(lines, answers)
-    monkeypatch.setattr(agent, "DirectClient", lambda *a, **k: _Client("Done."))
-    monkeypatch.setattr(agent, "InputReader", lambda console, **kw: reader)
-    monkeypatch.setattr(agent, "_can_watch_keys", lambda console: False)
+    monkeypatch.setattr(session_life, "DirectClient", lambda *a, **k: _Client("Done."))
+    monkeypatch.setattr(session_life, "InputReader", lambda console, **kw: reader)
+    for module in (agent, compact_timing, session_life):  # each reads its own
+        monkeypatch.setattr(module, "_can_watch_keys", lambda console: False)
     for name in ("offer_github", "offer_auto_mode", "offer_copy_home", "offer_memory_capture"):
-        monkeypatch.setattr(agent.commands_mod, name, lambda *a, **k: None)
-    monkeypatch.setattr(agent.commands_mod, "start_github", lambda state: None)
+        monkeypatch.setattr(session_life.commands_mod, name, lambda *a, **k: None)
+    monkeypatch.setattr(session_life.commands_mod, "start_github", lambda state: None)
     monkeypatch.setattr(memory_sources, "offer", lambda *a, **k: None)
     root = tmp_path / "project"
     root.mkdir(exist_ok=True)
     cfg = Config(provider="nvidia", model=None, root=str(root))
-    agent.run_session(cfg, one_shot=one_shot, resume=resume, save_sessions=False)
+    session_life.run_session(cfg, one_shot=one_shot, resume=resume, save_sessions=False)
     return reader.asked
 
 

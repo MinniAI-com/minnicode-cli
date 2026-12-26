@@ -8,8 +8,8 @@ used from one that is not, and scripts/measure/memory_use.py can count both.
                                    "since": 12}}}
 
 Names, counts, dates and a fixed reason word only, never a memory's text. `sessions` counts new
-sessions of this project (agent.start_session decides what counts: never a resume, a `-p` run or
-a fleet or run child). `since` is the session count when the log first saw the memory, so a
+sessions of this project (session_life.start_session decides what counts: never a resume, a `-p`
+run or a fleet or run child). `since` is the session count when the log first saw the memory, so a
 memory saved before the log existed is not taken for one unused since the first session. A
 name no longer on disk is dropped the next time the file is written; an unreadable file reads
 as empty and is written again. The user tier keeps recalls and dates only: it has no project

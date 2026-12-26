@@ -16,7 +16,7 @@ from minni_code.cli import ui
 from minni_code.core import config as config_module
 from minni_code.core.config import Config, ensure_memory_dir, load_file_config, trust_project
 from minni_code.engine import agent as agent_mod
-from minni_code.engine import compaction
+from minni_code.engine import compaction, session_life
 from minni_code.llm.client import BackendError
 from minni_code.safety import AutoApprove, confirm_action
 from minni_code.tools import fs, shell
@@ -380,10 +380,10 @@ def test_run_session_json_mode_is_non_interactive(monkeypatch, tmp_path):
         seen.append(auto.non_interactive)
         return True
 
-    monkeypatch.setattr(agent_mod, "DirectClient", lambda *a, **k: object())
-    monkeypatch.setattr(agent_mod, "run_turn", turn)
+    monkeypatch.setattr(session_life, "DirectClient", lambda *a, **k: object())
+    monkeypatch.setattr(session_life, "run_turn", turn)
     for json_output in (True, False):
-        agent_mod.run_session(
+        session_life.run_session(
             _cfg(tmp_path), one_shot="hi", json_output=json_output, save_sessions=False
         )
     assert seen == [True, False]

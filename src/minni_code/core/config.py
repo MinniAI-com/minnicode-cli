@@ -489,7 +489,7 @@ class Config:
     # allowed_commands). Session-only when it came from --auto.
     auto_mode: bool = False
     # Auto compaction at 600k tokens (one request's size; the model's window still lowers it,
-    # agent._compact_point).
+    # compact_timing._compact_point).
     compact_at_tokens: int = 600_000
     protected_paths: list = field(default_factory=list)
     reminder_every: int = 12

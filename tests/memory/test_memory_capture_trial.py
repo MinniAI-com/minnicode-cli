@@ -15,7 +15,7 @@ from rich.console import Console
 from minni_code.cli import commands
 from minni_code.core import config as config_module
 from minni_code.core import notices
-from minni_code.engine import agent
+from minni_code.engine import agent, session_life
 from minni_code.memory import capture, capture_setting, lifecycle, memorydir, proposals, signing
 from minni_code.tools.fs import ToolError
 from tests.cases import each_case
@@ -368,9 +368,9 @@ def test_the_engine_captures_only_in_a_new_session_of_the_persons_own(cfg, monke
     monkeypatch.setattr(
         proposals, "at_session_start", lambda root, reader, test: seen.append(root) or ["x"]
     )
-    assert agent._memory_capture(cfg, {"id": "r"}, False) == []
-    assert agent._memory_capture(cfg, None, True) == []
-    assert agent._memory_capture(cfg, None, False) == ["x"]
+    assert session_life._memory_capture(cfg, {"id": "r"}, False) == []
+    assert session_life._memory_capture(cfg, None, True) == []
+    assert session_life._memory_capture(cfg, None, False) == ["x"]
     assert len(seen) == 1
 
 

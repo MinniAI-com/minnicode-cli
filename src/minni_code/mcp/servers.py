@@ -31,6 +31,10 @@ from minni_code.mcp.stdio import Log, StdioTransport
 # The revision MinniCode asks for, and the ones it accepts when a server answers with its own.
 PROTOCOL_VERSION = "2025-11-25"
 KNOWN_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+# The 2026-07-28 spec dropped the opening handshake. A server that speaks only that or later
+# refuses `initialize` with one of these: unsupported protocol version, header mismatch, method
+# not found. It names what it speaks in the error's data.supported, or leaves it out.
+NO_HANDSHAKE = (-32022, -32020, -32601)
 HANDSHAKE_TIMEOUT_S = 30
 CALL_TIMEOUT_S = 120
 DESCRIPTION_MAX = 120
@@ -494,6 +498,21 @@ def _valid_tools(raw) -> list:
     return [t for t in raw or [] if isinstance(t, dict) and isinstance(t.get("name"), str)]
 
 
+def newer_only(name: str, error: McpError) -> Optional[str]:
+    """What a person reads when a server refused the opening handshake because it speaks only a
+    newer MCP revision than MinniCode, or None when it failed for another reason."""
+    said = error.data.get("supported") if isinstance(error.data, dict) else None
+    speaks = [v for v in said if isinstance(v, str)] if isinstance(said, list) else []
+    speaks = [re.sub(r"[^0-9A-Za-z.-]", "", v)[:20] for v in speaks[:5]]
+    if any(v in KNOWN_VERSIONS for v in speaks) or not (speaks or error.code in NO_HANDSHAKE):
+        return None
+    only = f"MCP revision {', '.join(speaks)}" if speaks else "a newer MCP revision"
+    return (
+        f"MCP server {name} speaks only {only}, and MinniCode speaks {PROTOCOL_VERSION} and "
+        "older. Use an older release of that server, or one that speaks both"
+    )
+
+
 class Server:
     def __init__(self, spec: ServerSpec, root: str) -> None:
         self.spec = spec
@@ -601,15 +620,21 @@ class Server:
 
     def _handshake(self, timeout: float) -> None:
         conn = self.transport.connection
-        answer = conn.request(
-            "initialize",
-            {
-                "protocolVersion": PROTOCOL_VERSION,
-                "capabilities": {},
-                "clientInfo": {"name": "MinniCode", "version": __version__},
-            },
-            timeout=timeout,
-        )
+        try:
+            answer = conn.request(
+                "initialize",
+                {
+                    "protocolVersion": PROTOCOL_VERSION,
+                    "capabilities": {},
+                    "clientInfo": {"name": "MinniCode", "version": __version__},
+                },
+                timeout=timeout,
+            )
+        except McpError as e:
+            newer = newer_only(self.spec.name, e)
+            if newer is None:
+                raise
+            raise McpError(newer) from None
         version = str(answer.get("protocolVersion") or "")
         if version not in KNOWN_VERSIONS:
             raise McpError(

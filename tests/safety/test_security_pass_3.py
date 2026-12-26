@@ -18,6 +18,7 @@ from minni_code.cli.commands import SessionState, handle_command
 from minni_code.core import config as config_module
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
+from minni_code.engine import compact_timing, session_life
 from minni_code.memory import loader, memorydir
 from minni_code.memory.project import load_local_memory, load_project_memory
 from minni_code.safety import AutoApprove, confirm_action
@@ -327,9 +328,9 @@ class _Reader:
 
 def _run(monkeypatch, root, lines):
     client = _Recorder()
-    monkeypatch.setattr(agent_mod, "DirectClient", lambda *a, **k: client)
-    monkeypatch.setattr(agent_mod, "InputReader", lambda console, **kw: _Reader(lines))
-    code = agent_mod.run_session(_cfg(root), save_sessions=False)
+    monkeypatch.setattr(session_life, "DirectClient", lambda *a, **k: client)
+    monkeypatch.setattr(session_life, "InputReader", lambda console, **kw: _Reader(lines))
+    code = session_life.run_session(_cfg(root), save_sessions=False)
     return code, client
 
 
@@ -509,7 +510,7 @@ def test_a_crashing_slash_command_keeps_the_session_alive(monkeypatch, tmp_path,
             raise RuntimeError("kaboom")
         return False
 
-    monkeypatch.setattr(agent_mod, "handle_command", explode)
+    monkeypatch.setattr(session_life, "handle_command", explode)
     code, client = _run(monkeypatch, tmp_path, ["/boom", "hello"])
     assert "kaboom" in capsys.readouterr().out
     assert client.prompts == ["hello"]
@@ -575,7 +576,7 @@ def test_todo_text_cannot_carry_a_fence(tmp_path):
     todo.update_todos(str(tmp_path), [{"text": FENCE, "status": "pending"}])
     try:
         messages = [{"role": "system", "content": "s"}, {"role": "user", "content": "summary"}]
-        agent_mod._attach_todos(messages)
+        compact_timing._attach_todos(messages)
         loaded = set()
         loader.sync_delivered(loaded, messages)
         assert loaded == set()

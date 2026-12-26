@@ -4,17 +4,19 @@ merges and a few risky steps; remembered per folder in the user config."""
 import io
 import json
 import sys
+import time
 from types import SimpleNamespace
 
 import pytest
 from rich.console import Console
 
+from minni_code import safety
 from minni_code.cli import settings
 from minni_code.cli.commands import SessionState, handle_command
 from minni_code.cli.input import set_active_reader
 from minni_code.core import config as config_module
 from minni_code.core.config import Config, auto_mode_for_root, load_config, save_auto_mode
-from minni_code.engine import agent as agent_mod
+from minni_code.engine import session_life
 from minni_code.safety import AutoApprove, confirm_action
 from tests.cases import each_case
 
@@ -94,6 +96,30 @@ def test_auto_mode_runs_everything_else_unasked():
             ("run_shell", {"command": "git commit -m merge-notes"}),
         ],
         autouse=("_no_active_reader",),
+    )
+
+
+def _case_a_long_row_of_options(row, ending, asks):
+    started = time.perf_counter()
+    why = safety.auto_mode_asks("", "run_shell", {"command": row + ending})
+    assert bool(why) == asks and time.perf_counter() - started < 2
+
+
+def test_a_long_row_of_options_is_checked_at_once():
+    """This once hung MinniCode: every two options more than doubled the time."""
+    git, dashes, gh = "git" + " -c -c" * 18, "git" + " --a -!" * 18, "gh" + " --a -b" * 18
+    each_case(
+        _case_a_long_row_of_options,
+        "row, ending, asks",
+        [
+            (git, " x", False),
+            (git, " merge main", True),
+            (git, " a=b pull", True),
+            (dashes, " x", False),
+            (dashes, " pull", True),
+            (gh, " x", False),
+            (gh, " c pr merge 1", True),
+        ],
     )
 
 
@@ -183,7 +209,7 @@ def test_the_auto_flag_reaches_the_session(tmp_path, monkeypatch):
     from minni_code.install import required_update
 
     seen = []
-    monkeypatch.setattr(agent_mod, "run_session", lambda cfg, **kw: seen.append(kw) or 0)
+    monkeypatch.setattr(session_life, "run_session", lambda cfg, **kw: seen.append(kw) or 0)
     monkeypatch.setattr(entry, "prepare", lambda: None)
     monkeypatch.setattr(required_update, "check_at_launch", lambda **kw: None)
     monkeypatch.setattr(onboarding, "refresh_key_facts", lambda cfg: None)

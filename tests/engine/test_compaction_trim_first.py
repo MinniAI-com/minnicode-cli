@@ -11,9 +11,9 @@ import time
 from rich.console import Console
 
 from minni_code.cli.commands import SessionState
+from minni_code.core import toolresult
 from minni_code.core.config import Config
-from minni_code.engine import agent as agent_mod
-from minni_code.engine import compaction
+from minni_code.engine import compact_timing, compaction
 
 
 def _walk_history(rounds: int = 35) -> list[dict]:
@@ -45,7 +45,7 @@ def _walk_history(rounds: int = 35) -> list[dict]:
                 if failed
                 else ("line of code\n" * 400)
             )
-            msgs.append({"role": "tool", "tool_call_id": f"c{n}", "content": content})
+            msgs.append(toolresult.message(f"c{n}", toolresult.ended(content, failed)))
         msgs.append({"role": "assistant", "content": f"answer {request}", "tool_calls": None})
     return msgs
 
@@ -87,7 +87,7 @@ def test_two_user_messages_never_meet_after_the_trim():
             "content": None,
             "tool_calls": [{"id": "x", "function": {"name": "read_file", "arguments": "{}"}}],
         },
-        {"role": "tool", "tool_call_id": "x", "content": "Invalid arguments for read_file"},
+        toolresult.message("x", toolresult.Failure("Invalid arguments for read_file")),
         {"role": "user", "content": "next"},
         {"role": "assistant", "content": "ok", "tool_calls": None},
     ]
@@ -140,14 +140,14 @@ def test_a_background_summary_that_hangs_is_replaced_by_the_trim(tmp_path, monke
 
     messages = _walk_history()
     # A target the trim cannot meet: the summary is asked for, and hangs.
-    monkeypatch.setattr(agent_mod, "_trim_target", lambda state: 1)
+    monkeypatch.setattr(compact_timing, "_trim_target", lambda state: 1)
     state = _state(tmp_path, _Hang(), messages)
     before = len(state.messages)
-    agent_mod._start_background_compact(state)
+    compact_timing._start_background_compact(state)
     assert state.pending_summary is not None
     started = time.monotonic()
     try:
-        assert agent_mod._finish_background_compact(state) is True
+        assert compact_timing._finish_background_compact(state) is True
     finally:
         release.set()
     assert time.monotonic() - started < 3

@@ -62,6 +62,7 @@ def save_instruction(
     from minni_code.custom import changes
 
     changes.created(saved.path, f"instruction {saved.name}")
+    changes.settle()
     if checks:
         changes.mark_narrowing()
     where = "every project" if scope == "user" else "this project"

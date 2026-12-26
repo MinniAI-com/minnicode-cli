@@ -17,7 +17,7 @@ from minni_code.cli import commands as commands_mod
 from minni_code.cli.commands import SessionState
 from minni_code.core import config as config_module
 from minni_code.custom import changes, hooks, instructions, levels, profiles
-from minni_code.engine import agent
+from minni_code.engine import agent, nudges, session_life
 from minni_code.memory import notes_trust
 from minni_code.safety import AutoApprove
 from minni_code.safety import child_rules as fleet_rules
@@ -421,7 +421,7 @@ def test_asking_to_change_minnicode_offers_the_tools_in_full(monkeypatch):
     agent._user_content(console, cfg, "change your tone to terse", set())
     offered = {t["function"]["name"] for t in agent.session_tool_schemas(cfg)}
     assert {"customize", "save_instruction"} <= offered
-    assert "save_instruction" in agent.PREFERENCE_NOTE and "customize" in agent.PREFERENCE_NOTE
+    assert "save_instruction" in nudges.PREFERENCE_NOTE and "customize" in nudges.PREFERENCE_NOTE
 
 
 def test_a_request_to_change_minnicode_is_noticed_and_coding_talk_is_not():
@@ -433,7 +433,7 @@ def test_a_request_to_change_minnicode_is_noticed_and_coding_talk_is_not():
         "Turn off web fetches",
         "turn on auto mode",
     ):
-        assert agent.asks_to_change_minnicode(message), message
+        assert nudges.asks_to_change_minnicode(message), message
     for message in (
         "fix the bug in calc.py",
         "add a settings page",
@@ -441,7 +441,7 @@ def test_a_request_to_change_minnicode_is_noticed_and_coding_talk_is_not():
         "change the button colour",
         "add a role column to users",
     ):
-        assert not agent.asks_to_change_minnicode(message), message
+        assert not nudges.asks_to_change_minnicode(message), message
     cfg = cfg_here()
     console = Console(file=io.StringIO(), width=200)
     content = agent._user_content(console, cfg, "compact the conversation at 90000", set())
@@ -636,7 +636,7 @@ def test_a_resumed_session_remembers_what_it_read():
             "tool_calls": [{"id": "1", "function": {"name": "minnicode_help", "arguments": "{}"}}],
         }
     ]
-    assert agent.read_anything(read) and not agent.read_anything(own)
+    assert session_life.read_anything(read) and not session_life.read_anything(own)
     auto = AutoApprove(root=os.getcwd())
     auto.change_asked = True
     auto.session_read = True
@@ -656,6 +656,48 @@ def test_clear_forgets_what_the_session_read(monkeypatch):
     assert auto.session_read is False
 
 
+def test_undo_keeps_what_was_typed_in_the_file_since(monkeypatch):
+    """The whole old file went back over a setting the person had added by hand."""
+    cfg = cfg_here()
+    change = {"kind": "setting", "name": "compact_at_tokens", "value": "90000"}
+    for action in ("the tool", "the command"):
+        config_module.USER_CONFIG_PATH.write_text("{}", encoding="utf-8")
+        turn(monkeypatch, cfg, change)
+        typed = {**user_config(), "reminder_every": 7}
+        config_module.USER_CONFIG_PATH.write_text(json.dumps(typed), encoding="utf-8")
+        if action == "the tool":
+            turn(monkeypatch, cfg, {"action": "undo"})
+        else:
+            assert "What else changed in the file since stays." in changes.undo()
+        assert user_config() == {"reminder_every": 7}, action
+
+
+def test_undo_leaves_a_file_changed_since_and_force_keeps_a_copy(monkeypatch):
+    cfg = cfg_here()
+    turn(monkeypatch, cfg, {"kind": "identity", "value": "# TONE\nBrief."})
+    (path,) = config_module.USER_CONFIG_DIR.rglob("identity.md")
+    path.write_text("# TONE\nBrief.\nAnd dry.\n", encoding="utf-8")
+
+    console = Console(file=io.StringIO(), width=400)
+    system = {"role": "system", "content": "s"}
+    state = SessionState(console, cfg, None, AutoApprove(root=cfg.root), [system], {})
+    commands_mod.handle_command("/instructions undo", state)
+    assert "Not undone: " in console.file.getvalue() and "And dry." in path.read_text()
+    shown, messages = turn(monkeypatch, cfg, {"action": "undo"})  # and by asking
+    assert "Not undone: " in result(messages) and "And dry." in path.read_text()
+
+    commands_mod.handle_command("/instructions undo force", state)
+    copy = console.file.getvalue().split(" is kept in ")[1].strip()
+    assert open(copy, encoding="utf-8").read().endswith("And dry.\n") and not path.exists()
+
+
+def test_a_key_changed_again_since_is_left(monkeypatch):
+    cfg = cfg_here()
+    turn(monkeypatch, cfg, {"kind": "setting", "name": "reminder_every", "value": "5"})
+    config_module.USER_CONFIG_PATH.write_text('{"reminder_every": 9}', encoding="utf-8")
+    assert changes.undo().startswith("Not undone: ") and user_config() == {"reminder_every": 9}
+
+
 def test_undo_puts_a_home_file_back_owner_only(monkeypatch, tmp_path):
     from minni_code.core import atomic
 
@@ -672,11 +714,13 @@ def test_undo_puts_a_home_file_back_owner_only(monkeypatch, tmp_path):
     inside.write_text("{}")
     changes.remember(str(inside), "a setting")
     inside.write_text('{"theme": "dark"}')
+    changes.settle()
     changes.undo()
     outside = tmp_path / "proj" / "x.md"
     outside.write_text("a")
     changes.remember(str(outside), "a project file")
     outside.write_text("b")
+    changes.settle()
     changes.undo()
     assert seen == [True, False]
     assert inside.read_text() == "{}" and outside.read_text() == "a"

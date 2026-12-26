@@ -26,6 +26,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from minni_code import extensions
+from minni_code.core import tool_records
 from minni_code.memory.compile import strip_markers as _strip_markers
 from minni_code.memory.project import (
     load_host_memory,
@@ -134,36 +135,39 @@ class OnDemand:
     background_only: bool = False
 
 
+def _brought_by(file: str) -> frozenset:
+    """The tools whose record names this file (tool_records.Tool.guides)."""
+    return tool_records.names(lambda tool: file in tool.guides)
+
+
 # The routing table. OnDemandMemory/README.md documents the same rows in the same order;
 # tests/memory/test_memory_interface.py holds the two in step.
 ON_DEMAND = (
-    OnDemand("editing.md", frozenset({"edit_file", "multi_edit", "write_file", "replace_lines"})),
+    OnDemand("editing.md", _brought_by("editing.md")),
     OnDemand(
         "git.md",
-        frozenset(
-            {"git_status", "git_diff", "git_commit", "git_checkout_branch", "git_push", "pr_create"}
-        ),
+        _brought_by("git.md"),
         ("commit", "branch", "push", "pull request"),
     ),
     OnDemand(
         "boundaries.md",
-        frozenset({"run_shell"}),
+        _brought_by("boundaries.md"),
         (".env", "secret", "secrets", "settings"),
         on_refusal=True,
     ),
     OnDemand(
         "memory_writing.md",
-        frozenset({"save_memory", "recall_memory"}),
+        _brought_by("memory_writing.md"),
         ("remember", "memory", "forget"),
     ),
-    OnDemand("research.md", frozenset({"web_search", "fetch_url"})),
+    OnDemand("research.md", _brought_by("research.md")),
     # "make an app, open when done" on free models built it, then ran it once in the
     # foreground or tried `start`; nothing told them how to launch or open what they made.
     # Delivered on a launch only (background run_shell, or the words): on any run_shell it
     # reached every session that ran its tests, ~375 tokens re-sent on every later call.
     OnDemand(
         "running.md",
-        frozenset({"run_shell"}),
+        _brought_by("running.md"),
         (
             "open it",
             "open when",
@@ -195,15 +199,7 @@ ON_DEMAND = (
     # "settings", "update", "provider" and "sign in" fire on most web apps' code.
     OnDemand(
         "minnicode.md",
-        frozenset(
-            {
-                "minnicode_help",
-                "minnicode_state",
-                "minnicode_propose",
-                "customize",
-                "save_instruction",
-            }
-        ),
+        _brought_by("minnicode.md"),
         (
             "minnicode",
             "minni",

@@ -18,6 +18,7 @@ from minni_code.cli import commands as commands_mod
 from minni_code.cli.commands import SessionState, handle_command
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
+from minni_code.engine import compact_timing, session_life
 from minni_code.engine.history import FileHistory
 from minni_code.memory import compile as mc
 from minni_code.memory import loader
@@ -249,11 +250,12 @@ def test_history_group_undoes_in_one_step(tmp_path):
     history.snapshot_group(str(tmp_path), ["a.txt", "new.txt"])
     (tmp_path / "a.txt").write_bytes(b"changed\n")
     (tmp_path / "new.txt").write_bytes(b"x\n")
+    history.settle()
     assert len(history) == 1
-    message = history.undo(str(tmp_path))
+    done = history.undo()
     assert (tmp_path / "a.txt").read_bytes() == b"a\n"
     assert not (tmp_path / "new.txt").exists()
-    assert message == "Undid 2 file changes: a.txt, new.txt."
+    assert done.back == ["a.txt", "new.txt"]
 
 
 def test_backup_first(tmp_path, monkeypatch):
@@ -299,13 +301,13 @@ def test_undo_restores(tmp_path):
     original = (tmp_path / "MINNI.md").read_bytes()
     history = FileHistory()
     _split(tmp_path, history=history)
-    message = history.undo(str(tmp_path))
+    done = history.undo()
     assert (tmp_path / "MINNI.md").read_bytes() == original
     assert not (tmp_path / ".minnicode/OnDemandMemory/gotchas.md").exists()
     assert not (tmp_path / ".minnicode/OnDemandMemory/README.md").exists()
     assert not (tmp_path / ".minnicode/manifest.json").exists()
     assert (tmp_path / ".minnicode/archive/MINNI.2026-10-13.md").read_bytes() == original
-    assert message.startswith("Undid 6 file changes")
+    assert len(done.back) == 6 and not done.left
 
 
 def test_restore_keeps_a_module_edited_since_the_split(tmp_path):
@@ -1198,7 +1200,7 @@ def test_prompt_stable(repo):
         state.messages.append({"role": "user", "content": f"q{i}"})
         state.messages.append({"role": "assistant", "content": f"a{i}", "tool_calls": None})
     state.stats["context_tokens"] = 500
-    agent_mod._maybe_compact(state)
+    compact_timing._maybe_compact(state)
     assert state.client.calls == 1
     assert state.messages[0]["content"] == system
 
@@ -1206,11 +1208,11 @@ def test_prompt_stable(repo):
 def test_reflect_note_lands_in_the_notes_module(tmp_path, monkeypatch):
     _split(tmp_path)
     state = _state(tmp_path)
-    monkeypatch.setattr(agent_mod, "confirm_action", lambda *a, **k: True)
+    monkeypatch.setattr(session_life, "confirm_action", lambda *a, **k: True)
     state.messages.append(
         {"role": "assistant", "content": "NOTE: invoices print in A4 only", "tool_calls": None}
     )
-    agent_mod._apply_reflection(state)
+    session_life._apply_reflection(state)
     notes = (tmp_path / ".minnicode/OnDemandMemory/notes.md").read_bytes().decode()
     assert "- invoices print in A4 only" in notes
     assert "A4" not in (tmp_path / "MINNI.md").read_bytes().decode()
@@ -1219,7 +1221,7 @@ def test_reflect_note_lands_in_the_notes_module(tmp_path, monkeypatch):
 def test_init_on_a_new_project_is_born_split(tmp_path):
     state = _state(tmp_path)
     _write_memory(tmp_path)  # what the model wrote during the /init turn
-    agent_mod._split_after_init(state, had_memory=False)
+    session_life._split_after_init(state, had_memory=False)
     assert mc.is_split(str(tmp_path), MAIN)
     assert "MINNI.md split: core" in _out(state)
     assert "## Gotchas" not in state.messages[0]["content"]
@@ -1228,13 +1230,13 @@ def test_init_on_a_new_project_is_born_split(tmp_path):
 def test_init_on_an_existing_file_only_suggests(tmp_path):
     state = _state(tmp_path)
     _write_memory(tmp_path)
-    agent_mod._split_after_init(state, had_memory=True)
+    session_life._split_after_init(state, had_memory=True)
     assert not mc.is_split(str(tmp_path), MAIN)
     assert "/memory apply" in _out(state)
 
 
 def test_init_instruction_says_where_facts_go():
-    text = agent_mod.INIT_INSTRUCTION
+    text = session_life.INIT_INSTRUCTION
     assert ".minnicode/OnDemandMemory/" in text and "<!-- minnimemory:stub v1 -->" in text
     assert "{memory_file}" in text  # still a format string
 
@@ -1519,7 +1521,7 @@ def test_local_layout_modules_are_delivered_with_a_local_label(tmp_path):
 def test_a_rolled_back_turn_rearms_its_project_module(tmp_path, monkeypatch):
     _split(tmp_path)
     state = _state(tmp_path)
-    seen = _turn(state, monkeypatch, "the pdf gotchas", error=KeyboardInterrupt())
+    seen = _turn(state, monkeypatch, "the pdf gotchas", error=RuntimeError("down"))
     assert "project/gotchas.md" in seen[0]
     assert loader.DELIVERED + "project/gotchas.md" not in state.loaded_nested_memory
     seen = _turn(state, monkeypatch, "the pdf gotchas")
@@ -1838,13 +1840,13 @@ def test_remember_local_and_an_existing_minni_md_do_not_ask(tmp_path, monkeypatc
 
 def test_reflect_asks_before_minni_md_replaces_agents_md(tmp_path, monkeypatch):
     asked = _approve(monkeypatch, False)
-    monkeypatch.setattr(agent_mod, "confirm_action", lambda *a, **k: True)
+    monkeypatch.setattr(session_life, "confirm_action", lambda *a, **k: True)
     (tmp_path / "CLAUDE.md").write_bytes(b"# p\n")
     state = _state(tmp_path)
     state.messages.append(
         {"role": "assistant", "content": "NOTE: invoices print in A4 only", "tool_calls": None}
     )
-    agent_mod._apply_reflection(state)
+    session_life._apply_reflection(state)
     assert asked and "CLAUDE.md" in asked[0]
     assert not (tmp_path / "MINNI.md").exists()
 

@@ -354,15 +354,15 @@ def test_slash_settings_is_wired_into_commands_help_and_completion(state, monkey
 
 
 def test_agent_save_session_honours_the_live_toggle(state, monkeypatch):
-    from minni_code.engine import agent
+    from minni_code.engine import session_life
 
     writes = []
-    monkeypatch.setattr(agent.sessions, "save", lambda *a, **k: writes.append(a))
+    monkeypatch.setattr(session_life.sessions, "save", lambda *a, **k: writes.append(a))
     state.save_sessions = False
-    agent._save_session(state)
+    session_life._save_session(state)
     assert writes == []
     state.save_sessions = True
-    agent._save_session(state)
+    session_life._save_session(state)
     assert len(writes) == 1
 
 

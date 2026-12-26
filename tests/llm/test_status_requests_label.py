@@ -3,7 +3,7 @@ spent (a claude session used to show "OpenRouter 0/50 today")."""
 
 from types import SimpleNamespace
 
-from minni_code.engine import agent
+from minni_code.engine import agent, session_life
 from minni_code.llm import claudecli
 from tests.cases import each_case
 
@@ -22,14 +22,14 @@ class Counter:
 def test_no_openrouter_count_off_the_cloud(monkeypatch):
     # Claude says whose plan pays instead ("Claude Subscription"); local says nothing.
     monkeypatch.setattr(claudecli, "LAST_LIMIT", None)
-    claude = agent._requests_label(SimpleNamespace(provider="claude"), Counter())
+    claude = session_life._requests_label(SimpleNamespace(provider="claude"), Counter())
     assert claude == "Claude Subscription"
-    assert agent._requests_label(SimpleNamespace(provider="local"), Counter()) == ""
+    assert session_life._requests_label(SimpleNamespace(provider="local"), Counter()) == ""
 
 
 def _case_test_count_on_a_cloud_session(provider):
     # An NVIDIA session can still fall back to the user's OpenRouter key.
-    label = agent._requests_label(SimpleNamespace(provider=provider), Counter())
+    label = session_life._requests_label(SimpleNamespace(provider=provider), Counter())
     assert label == "OpenRouter 3/50 today"
 
 
@@ -41,9 +41,9 @@ def test_no_daily_count_on_a_paid_openrouter_model():
     # OpenRouter caps only ":free" models by the day (DeepSeek V4.1 Flash used to show
     # "OpenRouter 6/50 today").
     cfg = SimpleNamespace(provider="openrouter", model="deepseek/deepseek-v4.1-flash")
-    assert agent._requests_label(cfg, Counter()) == ""
+    assert session_life._requests_label(cfg, Counter()) == ""
     cfg.model = "nvidia/nemotron-3-ultra-550b-a55b:free"
-    assert agent._requests_label(cfg, Counter()) == "OpenRouter 3/50 today"
+    assert session_life._requests_label(cfg, Counter()) == "OpenRouter 3/50 today"
 
 
 def test_a_paid_model_neither_counts_a_request_nor_stops_the_turn():
@@ -68,7 +68,7 @@ def test_no_count_on_nvidia_until_openrouter_is_used():
     # On NVIDIA the bar said "OpenRouter 0/50 today" with nothing
     # sent there. It shows once a fallback spent a request, and always on OpenRouter itself.
     nvidia = SimpleNamespace(provider="nvidia", model="moonshotai/kimi-k3.1-pro")
-    assert agent._requests_label(nvidia, Counter(used=0)) == ""
-    assert agent._requests_label(nvidia, Counter(used=1)) == "OpenRouter 1/50 today"
+    assert session_life._requests_label(nvidia, Counter(used=0)) == ""
+    assert session_life._requests_label(nvidia, Counter(used=1)) == "OpenRouter 1/50 today"
     openrouter = SimpleNamespace(provider="openrouter", model="x/y:free")
-    assert agent._requests_label(openrouter, Counter(used=0)) == "OpenRouter 0/50 today"
+    assert session_life._requests_label(openrouter, Counter(used=0)) == "OpenRouter 0/50 today"

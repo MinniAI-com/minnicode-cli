@@ -221,6 +221,8 @@ def _sign_all_once(home: Path) -> None:
             continue
         if meta.get("by") == "you" or path.is_symlink() or verify(text):
             continue
+        if meta.get("said"):  # only a save that signs writes this line: the file is not ours
+            continue
         try:
             atomic.write_text(path, sign(text))
             signed += 1

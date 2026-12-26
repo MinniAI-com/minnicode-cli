@@ -13,6 +13,7 @@ from minni_code import memory
 from minni_code.cli.commands import SessionState, enforce_rule, handle_command
 from minni_code.core.config import Config
 from minni_code.engine import agent as agent_mod
+from minni_code.engine import compact_timing, session_life
 from minni_code.safety import AutoApprove
 from minni_code.tools import fs, git
 from minni_code.tools.fs import ToolError
@@ -326,7 +327,7 @@ def _case_reminders_injected(tmp_path, monkeypatch, test_command, reminder):
     monkeypatch.setattr(agent_mod, "_changed_files_this_turn", lambda stats: True)
     cfg = _cfg(tmp_path, reminder_every=3, test_command=test_command)
     # The listed folders exist: a round where every call fails now counts toward the
-    # failure streak (agent.FAILURE_STOP_AFTER), which is not what this test is about.
+    # failure streak (nudges.FAILURE_STOP_AFTER), which is not what this test is about.
     for i in range(1, 12):
         (tmp_path / f"d{i}").mkdir()
     messages = [{"role": "system", "content": "s"}]
@@ -409,7 +410,7 @@ def test_compaction_reinjects_fresh_system_prompt(repo):
     state = _state(cfg, messages=messages, client=_SummaryClient())
     state.stats["context_tokens"] = 500
 
-    agent_mod._maybe_compact(state)
+    compact_timing._maybe_compact(state)
 
     assert state.messages[0]["content"].startswith("You are MinniCode")
     # The summary swallowed no ENVIRONMENT turn here (the history had none), so
@@ -429,7 +430,7 @@ def test_compaction_instruction_is_checkpoint_shaped():
 
 
 def test_reflect_saves_a_note_when_offered(repo, monkeypatch):
-    monkeypatch.setattr(agent_mod, "confirm_action", lambda *a, **k: True)
+    monkeypatch.setattr(session_life, "confirm_action", lambda *a, **k: True)
     cfg = _cfg(repo)
     msgs = [
         {"role": "system", "content": "s"},
@@ -437,18 +438,18 @@ def test_reflect_saves_a_note_when_offered(repo, monkeypatch):
         {"role": "assistant", "content": "NOTE: tests need PYTHONPATH=src", "tool_calls": None},
     ]
     state = _state(cfg, messages=msgs)
-    agent_mod._apply_reflection(state)
+    session_life._apply_reflection(state)
     text = (repo / "MINNI.md").read_text(encoding="utf-8")
     assert "- tests need PYTHONPATH=src" in text
     assert "PYTHONPATH=src" in state.messages[0]["content"]
 
     state.messages.append({"role": "assistant", "content": "NONE", "tool_calls": None})
-    agent_mod._apply_reflection(state)
+    session_life._apply_reflection(state)
     assert (repo / "MINNI.md").read_text(encoding="utf-8").count("- ") == 1 + 3  # template bullets
 
 
 def test_init_instruction_names_the_template_sections():
-    text = agent_mod.INIT_INSTRUCTION
+    text = session_life.INIT_INSTRUCTION
     for s in memory.PROJECT_SECTIONS:
         assert f"## {s}" in text, s
     assert "file_outline" in text and "Under 80 lines" in text

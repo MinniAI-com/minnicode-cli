@@ -37,7 +37,7 @@ def _session(tmp_path, monkeypatch):
     return config_module.load_config(argparse.Namespace(), notes_in_home=True)
 
 
-def _round(cfg, messages, stats, *calls):
+def _round(cfg, messages, stats, *calls, auto=None):
     tool_calls = [
         {"id": f"c{len(messages)}-{i}", "function": {"name": n, "arguments": json.dumps(a)}}
         for i, (n, a) in enumerate(calls)
@@ -46,7 +46,7 @@ def _round(cfg, messages, stats, *calls):
     agent._run_tool_calls(
         Console(file=io.StringIO()),
         cfg,
-        AutoApprove(root=cfg.root),
+        auto or AutoApprove(root=cfg.root),
         messages,
         tool_calls,
         None,
@@ -72,10 +72,10 @@ def test_the_same_read_twice_in_a_message_is_not_sent_again(tmp_path, monkeypatc
 
 def test_a_change_in_between_runs_the_read_again(tmp_path, monkeypatch):
     cfg = _session(tmp_path, monkeypatch)
-    messages, stats = [], {}
-    _round(cfg, messages, stats, ("read_file", {"path": "a.txt"}))
+    messages, stats, auto = [], {}, AutoApprove(root=cfg.root)
+    _round(cfg, messages, stats, ("read_file", {"path": "a.txt"}), auto=auto)
     monkeypatch.setattr(agent, "confirm_action", lambda *a, **k: True)
-    _round(cfg, messages, stats, ("write_file", {"path": "a.txt", "content": "beta\n"}))
+    _round(cfg, messages, stats, ("write_file", {"path": "a.txt", "content": "beta\n"}), auto=auto)
     (again,) = _round(cfg, messages, stats, ("read_file", {"path": "a.txt"}))
     assert "beta" in again
 
