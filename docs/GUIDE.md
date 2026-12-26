@@ -929,6 +929,8 @@ switch with `/provider`. A flag or `MINNI_PROVIDER`/`MINNI_MODEL` you set yourse
   input in a small model's context window.
 - `protected_paths`: globs no tool may write, edit, move, delete or stage (reads still work).
 - `theme`: the accent colour of the welcome box, the `>` prompt, tool names and the spinner. `nebula` (default) also draws the name in a gradient on a truecolor terminal (Windows Terminal). Change it live from `/settings`.
+- To turn off theme colours, start with `NO_COLOR=1 minnicode` on macOS or Linux. In PowerShell,
+  run `$env:NO_COLOR = "1"; minnicode`. Bold text and reverse-video selection can still be shown.
 - **The screen** reads like Claude Code: replies start with a dot, tool calls read `Read(file)` or `Bash(command)` with a short result under them, the input sits between two rules with a status line under it (approval mode, model, tokens), and Shift+Tab cycles the approval mode for this session: normal, accept edits, auto mode.
 - `/remember gotcha|rule|next|command <text>` appends under that section of the memory file and
   refreshes the prompt; plain text or `note` saves a memory instead (Saved memories above). Rules with an enforceable shape
