@@ -1,14 +1,17 @@
 """A child agent's own commands get no way to sign in anywhere, whatever their spelling: git has no
 credential helper, no prompt and no ssh; gh has no token and no config."""
 
+import ntpath
 import os
 import re
 import sys
+import types
 
 import pytest
 
+from minni_code.safety import child_marks
 from minni_code.safety import child_rules as rules
-from minni_code.tools import shell
+from minni_code.tools import shell, shell_text
 from tests import child_env
 
 
@@ -419,6 +422,37 @@ def test_a_command_that_plainly_takes_a_childs_marks_off_is_refused(monkeypatch)
         assert "changes the machine" in rules.refused("run_shell", {"command": command}), command
     for command in ORDINARY:
         assert rules.refused("run_shell", {"command": command.format(**names)}) is None, command
+
+
+def test_on_windows_a_folder_of_minnicodes_name_is_a_folder_with_its_drive(monkeypatch):
+    """`$PWD` is `D:\\work\\minnicode` there: its first colon does not part it."""
+    folder = "D:\\work\\minnicode"
+    path = types.SimpleNamespace(**vars(ntpath))
+    path.isdir = lambda p: ntpath.normpath(p) == folder
+    windows = types.SimpleNamespace(**vars(os))
+    windows.name, windows.path, windows.getcwd = "nt", path, lambda: folder
+    for module in (child_marks, shell, shell_text):
+        monkeypatch.setattr(module, "os", windows)
+    exe = []
+    monkeypatch.setattr("shutil.which", lambda p: p if p in exe else None)
+    a_folder = [
+        "docker run --rm -v $PWD:/app -w /app node:22 npm test",
+        f'docker run --rm -v "{folder}:/app:ro" node:22 npm test',
+        f"docker run --rm --mount type=bind,src={folder},dst=/app node:22 npm test",
+        "docker run --rm -v D:/work/minnicode:/app node:22 npm test",
+        f"wsl --cd {folder} npm test",
+    ]
+    for command in a_folder:
+        assert not child_marks.taken_off(command), command
+    for command in (
+        "docker run --rm -v $PWD:/app node:22 minnicode -p x",
+        "docker run --rm -v D:\\other\\minnicode:/app node:22 npm test",
+        "docker run --rm -v D:minnicode:/app node:22 npm test",
+        f"wsl {folder}.exe -p x",
+    ):
+        assert child_marks.taken_off(command), command
+    exe.append(folder)  # minnicode.exe is beside the folder
+    assert child_marks.taken_off(f"wsl {folder} -p x")
 
 
 # What 0.27.0 refused, in its own words, stays refused: a mark's name set or taken away, or an

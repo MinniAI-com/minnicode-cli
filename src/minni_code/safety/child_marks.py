@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 
 from minni_code.tools import copies, handed_on, shell
 from minni_code.tools.command_parts import (
@@ -326,8 +327,17 @@ class _Start:
 
 def _names_it(text: str) -> bool:
     """MinniCode, and not a folder of that name (`docker run -v /work/minnicode:/app`)."""
-    pieces = [p for p in re.split(r"[:=,]", text) if _MINNICODE.search(p)]
-    return any(not (os.path.isabs(p) and os.path.isdir(p)) for p in pieces)
+    pieces = []
+    for piece in re.split("[=,]", text):
+        drive, rest = os.path.splitdrive(piece)  # Windows: the colon of `D:` parts nothing
+        first, *others = rest.split(":")
+        pieces += [drive + first, *others]
+    return any(
+        # Windows starts minnicode.exe by the name of a folder beside it, too
+        not (os.path.isabs(p) and os.path.isdir(p)) or shutil.which(p)
+        for p in pieces
+        if _MINNICODE.search(p)
+    )
 
 
 def _may_be(words: list) -> bool:

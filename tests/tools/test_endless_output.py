@@ -23,7 +23,11 @@ def _in_a_file(tmp_path, body):
 
 
 FOREVER = "import sys\nprint('first')\nwhile True:\n    sys.stdout.write('x' * 9999 + '\\n')\n"
-MUCH = "print('first')\nfor n in range(900):\n    print('y' * 9999)\nprint('last')\n"
+# Its line ends are the same on Windows, so what is left out can be counted.
+MUCH = (
+    "import sys\nsys.stdout.reconfigure(newline='\\n')\n"
+    "print('first')\nfor n in range(900):\n    print('y' * 9999)\nprint('last')\n"
+)
 
 
 def test_esc_ends_an_endless_command_at_once(tmp_path, monkeypatch):
