@@ -87,6 +87,10 @@ class _Watcher:
         # Called when the line or the queue changed and no more keys wait: the live display
         # draws it at once instead of at its next frame (ui.live_redraw).
         self.on_typed: Optional[Callable[[], None]] = None
+        # Called on the turn's own thread soon after a message was queued: the session is saved
+        # with it, since the command that runs may take minutes (session_life._step_saver).
+        self.on_queued: Optional[Callable[[], None]] = None
+        self._queued_new = threading.Event()
         # Attaches the clipboard's image and returns its "[Image #n]" ("" when none was
         # attached); set by the terminal session, so a paste mid-turn works as at the prompt.
         self.on_paste: Optional[Callable[[], str]] = None
@@ -190,6 +194,7 @@ class _Watcher:
                     return
                 if text:
                     self._queued.append(text)
+                    self._queued_new.set()
                 self._draft = ""
             elif key in BACKSPACE:
                 self._draft = self._draft[:-1]
@@ -211,6 +216,17 @@ class _Watcher:
     def queued(self) -> list[str]:
         with self._lock:
             return list(self._queued)
+
+    def tell_queued(self) -> None:
+        if not self._queued_new.is_set() or threading.current_thread() is self._thread:
+            return
+        self._queued_new.clear()
+        call = self.on_queued
+        if call is not None and threading.current_thread() is threading.main_thread():
+            try:
+                call()
+            except Exception:  # noqa: BLE001 - a save that fails never ends the turn
+                pass
 
     def unqueue(self, index: int) -> Optional[str]:
         """Take back one queued message (0-based) the turn has not taken yet; None when it
@@ -299,6 +315,7 @@ def queue_message(text: str) -> int:
     1-based place in the queue."""
     with WATCHER._lock:
         WATCHER._queued.append(text.strip())
+        WATCHER._queued_new.set()
         return len(WATCHER._queued)
 
 
@@ -315,13 +332,18 @@ def put_draft(text: str) -> None:
         WATCHER._draft = text[-MAX_DRAFT_CHARS:]
 
 
+def queued() -> list[str]:
+    return WATCHER.queued()
+
+
 def interrupted() -> bool:
+    WATCHER.tell_queued()
     return WATCHER.fired.is_set()
 
 
 def check() -> None:
     """Raise Interrupted if Esc was pressed since the turn started."""
-    if WATCHER.fired.is_set():
+    if interrupted():
         raise Interrupted()
 
 
@@ -404,7 +426,7 @@ def iterate(make_iter: Callable[[], Iterable], on_abandon: Callable[[], None] = 
         try:
             kind, value = items.get(timeout=POLL_S)
         except queue.Empty:
-            if WATCHER.fired.is_set():
+            if interrupted():
                 abandoned.set()
                 if on_abandon:
                     on_abandon()

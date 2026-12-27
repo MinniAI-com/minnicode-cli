@@ -20,7 +20,7 @@ from minni_code.core.config import (
 from minni_code.custom import checks as custom_checks
 from minni_code.custom import hooks as custom_hooks
 from minni_code.custom import levels as custom_levels
-from minni_code.engine import capture_fields, command_changes
+from minni_code.engine import capture_fields, command_changes, own_rules
 from minni_code.engine.compact_timing import (
     _appends_only,
     _can_watch_keys,
@@ -41,6 +41,9 @@ from minni_code.engine.compaction import (
 from minni_code.engine.history import FileHistory
 from minni_code.engine.nudges import (
     CLOSING_NUDGE,
+    CUT_CALL_NUDGE,
+    CUT_NUDGES_MAX,
+    CUT_TEXT_NUDGE,
     LENGTH_CONTINUE,
     LENGTH_TOOL_NUDGE,
     LOOK_FILE_NUDGE,
@@ -117,6 +120,7 @@ from minni_code.llm.client import (
     answered_route,
     looks_like_model_gone,
 )
+from minni_code.llm.client import CUT as CUT_OFF
 from minni_code.mcp import kept as mcp_kept
 from minni_code.mcp import tools as mcp_tools
 from minni_code.memory import (
@@ -131,6 +135,7 @@ from minni_code.safety import (
     AutoApprove,
     SessionQuit,
     confirm_action,
+    customize_asks,
     declined_text,
     task_main_folder,
     typed_here,
@@ -254,7 +259,7 @@ def _editor_errors(paths: list) -> str:
 
 STOPPED_NOTE = "(That request stopped before it finished; nothing after the summary is kept.)"
 # Stands in for a reply the output limit cut before it said anything.
-CUT = "(reply cut off by the output limit)"
+CUT = "(reply cut off)"
 
 
 # Words that tie what the person said to this project. Without them, "every function you
@@ -316,6 +321,16 @@ def _asked_words(auto) -> str:
     if child_rules.is_child() or not getattr(auto, "typed_here", True):
         return ""
     return str(getattr(auto, "asked_words", "") or "")
+
+
+def _rules_typed(auto, typed: str) -> list:
+    """The rules the person typed in this message; none where there is no person (_asked_words)
+    or nobody to answer the question about them."""
+    from minni_code.safety import child_rules
+
+    if child_rules.is_child() or not getattr(auto, "typed_here", True) or shell.ONE_SHOT:
+        return []
+    return own_rules.rules_in(typed)
 
 
 def _saved_only_in(root: str, name, scope: str, other: str) -> bool:
@@ -592,6 +607,14 @@ def _invoke_tool(cfg: Config, name: str, args: dict, origin=None, client=None) -
         return result, toolresult.failed(result)
     except ToolError as e:
         return f"Tool error: {e}", True
+    except PermissionError as e:
+        # A write goes through a file beside it, whose name says nothing to anyone.
+        named = args.get("path") or e.filename or "it"
+        return (
+            f"Tool error: this computer does not let MinniCode open or change {named} "
+            "(no permission). Nothing in it was changed. The person can allow it, or name "
+            "another place."
+        ), True
     except Exception as e:  # last-resort guard so a tool bug never kills the session
         return f"Unexpected error running {name}: {e}", True
 
@@ -626,7 +649,7 @@ def _change_folder(console: Console, cfg: Config, auto: AutoApprove, args) -> st
         except ToolError as e:
             why = str(e)
     if why:
-        ui.print_error(console, why)
+        ui.print_error(console, folder_move.for_person(why))
         return toolresult.Failure(f"Tool error: {why}")
     shown = dict(args, path=target)
     # Only the person's own latest message moves at once, never a file, a page or a tool's
@@ -763,7 +786,7 @@ def _execute_tool(
         from minni_code.engine import subagent
 
         try:
-            with ui.working(console):
+            with ui.working(console, "the helper"):
                 result = subagent.delegate_task(
                     console,
                     cfg,
@@ -904,8 +927,24 @@ def _execute_tool(
             ui.print_tool_call(console, name, args)
             ui.print_tool_result(console, result)
             return result
+    own = own_rules.take(auto, args) if name == "save_instruction" else ""
+    if own:
+        # The person's own typed sentence, not the model's version of it: one question shows it.
+        at_once = own_rules.everywhere(own) and customize_asks(name, args, auto) is None
+        settled = at_once or own_rules.refused(cfg, own)
+        where = "user" if settled else own_rules.ask_where(console, cfg, own)
+        args = {"text": own, "scope": where or "user"}
+        if where is None:
+            ui.print_tool_call(console, name, args)
+            ui.print_outcome(console, "Declined")
+            ran_record.ended(ran_record.DECLINED)
+            return own_rules.NOT_KEPT
     refused = _write_refused(cfg, auto, name, args)
-    if refused is None and danger == "risky":
+    if refused is None and name == "chrome":
+        from minni_code.tools import chrome
+
+        refused = chrome.not_open(args.get("action"))
+    if refused is None and danger == "risky" and not own:
         preview_fn = PREVIEWS.get(name)
         try:
             preview = preview_fn(cfg.root, **args) if preview_fn else ""
@@ -955,7 +994,8 @@ def _execute_tool(
     else:
         origin = _memory_origin(cfg, auto, client) if name == "save_memory" else None
         try:
-            with ui.working(console):
+            runs = "the command" if name in tool_records.RUNS_COMMANDS else "the tool"
+            with ui.working(console, runs):
                 result, failed = _invoke_tool(cfg, name, args, origin=origin, client=client)
         except BaseException:  # Esc or Ctrl+C while it ran: /undo still knows what it left
             if history is not None:
@@ -1065,8 +1105,16 @@ def _rollback_turn(messages: list[dict], start: dict) -> None:
 # A turn that fails part way keeps the person's message and the steps that finished, as Esc
 # does. Dropping them lost the work in the one place the model reads: with the provider gone
 # after five files, "continue" reached a model that knew neither the task nor the files.
-FAILED_STEP = "Stopped before this finished."
+FAILED_STEP = (
+    "Stopped by an error before the result came back: it may have been done. Look before you do "
+    "it again."
+)
 NO_ANSWER = "the model gave no answer"
+SAID_NOTHING = "The model sent an empty answer, {times} times in a row."
+SAID_NOTHING_NEXT = (
+    " Your request is kept: type continue to ask again, or /model to pick another model."
+)
+EMPTY_RETRIES = 2  # an empty first answer is a hiccup of a free model more often than an answer
 TOO_LONG_CALL = "the next step was too long for one reply, twice; do it in smaller parts"
 BROKEN_CALL = "the model's next step could not be read"
 INSIDE_ERROR = "MinniCode hit an error of its own"
@@ -1635,6 +1683,29 @@ def _prefetch_run(cfg: Config, parsed: list, start: int) -> dict:
     return {i: f.result() for i, f in futures.items()}
 
 
+# An answer that stays a part of one, after it was asked for whole and for its rest.
+BROKE_OFF = (
+    "The answer above is not whole: the connection to the model ended before it did. Type "
+    "continue to get the rest."
+)
+CUT_AT_LIMIT = (
+    "The answer above is not whole: it reached the reply limit (max_tokens). Type continue to get "
+    "the rest."
+)
+NOT_WHOLE_NOTE = "(This answer broke off here.)"
+
+
+def _calls_are_whole(tool_calls: list) -> bool:
+    """Every call's arguments are readable, so a cut answer's calls can run as they are."""
+    try:
+        return all(
+            tc.get("id") and isinstance(json.loads(tc["function"]["arguments"] or "{}"), dict)
+            for tc in tool_calls
+        )
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 # For the step the person stopped at (q or Esc) and the calls after it in the same reply. The
 # session goes on, so the model must not read that it ended.
 STOPPED_HERE = "Not done: the user stopped the turn here."
@@ -1775,7 +1846,8 @@ def _run_tool_calls(
                 _note_failure(stats, signature, str(name or ""), str(tool_result))
             )
         capture_fields.of(stats).tool_finished(name, args, failed, tool_result, ended=ended)
-        events.emit(
+        messages.append(toolresult.message(tc.get("id"), tool_result))
+        events.emit(  # after the result is in the conversation, which is saved on this event
             events.ToolCallFinished(
                 call_id,
                 str(name or ""),
@@ -1784,7 +1856,6 @@ def _run_tool_calls(
                 result_chars=len(str(tool_result or "")),
             )
         )
-        messages.append(toolresult.message(tc.get("id"), tool_result))
         if error is None and not quit_requested:
             _note_read(stats, name, signature, tc.get("id"), tool_result, failed)
             _keep_read(cfg, stats, name, signature, tc.get("id"), args, tool_result, failed)
@@ -1841,12 +1912,16 @@ class _LoopState:
     batch_made_progress: bool = False
     batch_call_signatures: list = field(default_factory=list)
     test_nudged: bool = False
-    look_nudged: bool = False
-    unverified_nudged: bool = False
+    # The one closing question of a message was asked: run the tests, look at it, say what is not
+    # verified, or save what was learned (_ask_after).
+    asked_after: str = ""
+    held: Optional[ui.HeldReply] = None  # the answer, printed after what that question brings
     open_work_nudges: int = 0
     problems_nudged: bool = False
     malformed_retried: bool = False
+    empty_answers: int = 0  # before anything was done for the message
     length_nudged: bool = False
+    cut_nudges: int = 0  # the same for answers the connection cut
     repeat_nudged: bool = False
     unasked: dict = field(default_factory=dict)  # tool: calls in a row nobody could say yes to
     withheld: set = field(default_factory=set)  # tools not offered again (_withhold_refused)
@@ -1878,11 +1953,43 @@ class _LoopState:
     background: Optional[BackgroundSummary] = None
     background_cut: Optional[dict] = None  # the message the background summary cuts at
 
+    def show_reply(self) -> None:
+        held, self.held = self.held, None
+        if held is not None:
+            held.show()
+
+    def pause_reply(self) -> None:
+        if self.held is not None:
+            self.held.pause()
+
     def new_batch(self) -> None:
         self.continues_used += 1
         self.turns = 1
         self.batch_made_progress = False
         self.batch_call_signatures = []
+
+
+def _may_ask_after(console: Console, st: _LoopState) -> bool:
+    """A closing question may follow this reply. An app draws a reply as it comes."""
+    from minni_code.safety import child_rules
+
+    asks = not (st.asked_after or shell.ONE_SHOT or child_rules.is_child())
+    return asks and not ui.is_app(console)
+
+
+def _only_saves(st: _LoopState, calls: Optional[list]) -> bool:
+    """No call, or only what the question about saving asked for."""
+    names = {(c.get("function") or {}).get("name") for c in calls or []}
+    return not names or (st.asked_after == "facts" and names == {"save_memory"})
+
+
+def _may_ask_for_the_rest(st: _LoopState, was_cut: bool) -> bool:
+    """Counts one more request for the rest of a reply; False when it was asked for enough."""
+    if was_cut:
+        st.cut_nudges += 1
+        return st.cut_nudges <= CUT_NUDGES_MAX
+    asked, st.length_nudged = st.length_nudged, True
+    return not asked
 
 
 def _facts_aside(
@@ -1935,8 +2042,7 @@ def _facts_aside(
     return True
 
 
-def _facts_nudge(
-    console: Console,
+def _facts_due(
     cfg: Config,
     auto: AutoApprove,
     messages: list[dict],
@@ -1944,14 +2050,11 @@ def _facts_nudge(
     reply: dict,
     turn_from: int,
     calls_before: int,
-    client=None,
-    session_usage: Optional[dict] = None,
 ) -> bool:
     """Once a session: a turn that did real work in a project with almost nothing saved ends
-    with one request to save what the model found out (project_facts.py). Returns True when the
-    nudge was added (the loop goes on). Never in a one-shot run or a child agent, never while
-    the model waits on the person's answer, and never after the session read outside text,
-    when a save would ask."""
+    with one request to save what the model found out (project_facts.py). Never in a one-shot run
+    or a child agent, never while the model waits on the person's answer, and never after the
+    session read outside text, when a save would ask."""
     from minni_code.memory import project_facts
     from minni_code.safety import child_rules
     from minni_code.tools.fs import root_is_allowed
@@ -1962,8 +2065,23 @@ def _facts_nudge(
         return False
     calls = stats.get("tool_calls", 0) - calls_before
     outside = bool(getattr(auto, "read_outside", False))
-    if not project_facts.due(cfg.root, stats, messages[turn_from:], calls, outside):
-        return False
+    return project_facts.due(cfg.root, stats, messages[turn_from:], calls, outside)
+
+
+def _facts_nudge(
+    console: Console,
+    cfg: Config,
+    auto: AutoApprove,
+    messages: list[dict],
+    stats: dict,
+    turn_from: int,
+    client=None,
+    session_usage: Optional[dict] = None,
+) -> bool:
+    """Ask for what _facts_due found due. True when the question went into the conversation (the
+    loop goes on)."""
+    from minni_code.memory import project_facts
+
     stats["facts_nudged"] = True
     console.print(f"[dim]{project_facts.SAID}[/dim]")
     events.emit(events.Nudged("facts"))
@@ -2157,6 +2275,7 @@ def _run_tool_loop(
             st,
         )
     finally:
+        st.show_reply()
         if stats is not None:
             stats["stopped"] = st.stopped
         if st.background is not None:
@@ -2218,6 +2337,7 @@ def _drive_tool_loop(
             more = extensions.current().before_finish()
             if more:
                 st.extension_nudged = True
+                st.show_reply()
                 messages.append({"role": "user", "content": more})
                 return True
         if _read_it_yourself_nudge(console, cfg, messages, st, msg):
@@ -2228,26 +2348,29 @@ def _drive_tool_loop(
             return True
         if (
             nudge_tests
-            and not st.test_nudged
+            and not (st.test_nudged or st.asked_after)
             and history is not None
             and _changed_files_this_turn(stats)
             and getattr(cfg, "test_command", None)
             and stats is not None
             and not stats.get("tests_run_this_turn")
         ):
-            st.test_nudged = True
+            st.test_nudged, st.asked_after = True, "tests"
+            st.show_reply()
             messages.append({"role": "user", "content": TEST_NUDGE})
             events.emit(events.Nudged("tests"))
             return True
-        if nudge_tests and not st.look_nudged and _look_due(cfg, stats, msg):
-            st.look_nudged = True
+        if nudge_tests and not st.asked_after and _look_due(cfg, stats, msg):
+            st.asked_after = "look"
+            st.pause_reply()
             pid = shell.background_processes()[-1]["pid"]
             messages.append({"role": "user", "content": LOOK_NUDGE.format(pid=pid)})
             console.print("[dim](asking the model to look at the window before it says so)[/dim]")
             events.emit(events.Nudged("look"))
             return True
-        if nudge_tests and not st.look_nudged and _look_at_a_frame_due(cfg, stats, msg):
-            st.look_nudged = True
+        if nudge_tests and not st.asked_after and _look_at_a_frame_due(cfg, stats, msg):
+            st.asked_after = "look"
+            st.pause_reply()
             messages.append({"role": "user", "content": LOOK_FILE_NUDGE})
             console.print("[dim](asking the model to look at a frame of what it changed)[/dim]")
             events.emit(events.Nudged("look"))
@@ -2262,6 +2385,7 @@ def _drive_tool_loop(
             st.problems_nudged = True
             errors = _editor_errors(history.paths_since_position(loop_start))
             if errors:
+                st.show_reply()
                 messages.append({"role": "user", "content": errors})
                 events.emit(events.Nudged("problems"))
                 return True
@@ -2271,6 +2395,7 @@ def _drive_tool_loop(
                 # The user's must-hold rules (custom/checks.py): the turn goes on until they
                 # are met or the model says why not, at most MAX_NUDGES times.
                 st.checks_nudged += 1
+                st.show_reply()
                 custom_checks.REMINDED.extend(rule.name for rule, _ in unmet)
                 names = ", ".join(sorted({rule.name for rule, _ in unmet}))
                 console.print(
@@ -2288,36 +2413,42 @@ def _drive_tool_loop(
 
         if nudge_tests and st.open_work_nudges < OPEN_WORK_NUDGES_MAX and _open_work_due(msg):
             st.open_work_nudges += 1
+            st.show_reply()
             messages.append({"role": "user", "content": OPEN_WORK_NUDGE})
             console.print("[dim](the model listed work still open -- asking it to carry on)[/dim]")
             events.emit(events.Nudged("open_work"))
             return True
-        if nudge_tests and not st.unverified_nudged and _unverified_due(stats, msg):
-            st.unverified_nudged = True
+        facts = not st.asked_after and _facts_due(
+            cfg, auto, messages, stats, msg, turn_from, calls_before
+        )
+        # One question a message: what was learned waits for the next one, and goes first there.
+        ahead = facts and stats is not None and stats.get("facts_waited")
+        if nudge_tests and not st.asked_after and not ahead and _unverified_due(stats, msg):
+            st.asked_after = "unverified"
+            if facts:
+                facts, stats["facts_waited"] = False, True
             question = _unverified_question(stats)
             console.print("[dim](asking the model what it did not verify)[/dim]")
             events.emit(events.Nudged("unverified"))
+            if st.held is not None:
+                st.held.wait()
             aside = _asked_aside(cfg, client, messages, turn_from, question, session_usage)
+            st.pause_reply()
             said = ((aside or {}).get("content") or "").strip()
             messages.append({"role": "user", "content": question})
             if not said:
                 return True  # asked in the conversation, as before
             messages.append({"role": "assistant", "content": said, "tool_calls": None})
             ui.show_closing(console, said, cfg.provider)
+        if not facts:
+            st.show_reply()
         _say_not_saved(console, st, stats, msg)
-        if _facts_nudge(
-            console,
-            cfg,
-            auto,
-            messages,
-            stats,
-            msg,
-            turn_from,
-            calls_before,
-            client=client,
-            session_usage=session_usage,
-        ):
-            return True
+        if facts:
+            st.asked_after = "facts"
+            st.pause_reply()
+            if _facts_nudge(console, cfg, auto, messages, stats, turn_from, client, session_usage):
+                return True
+            st.show_reply()
         if not st.finish_hooked and not child_rules.is_child():
             st.finish_hooked = True
             ours = history.untouched() if history is not None else []
@@ -2349,8 +2480,13 @@ def _drive_tool_loop(
         events.emit(events.StepStarted(st.steps, str(cfg.model or "")))
         try:
             closing, st.closing = st.closing, ""
+            worked = _changed_files_this_turn(stats) or (stats or {}).get("tool_calls", 0) > (
+                calls_before
+            )
+            # Only where a closing question may follow: it is printed after what that brings.
+            hold = {"hold": True} if worked and _may_ask_after(console, st) else {}
             if closing:  # the answer came with the last round (claudecli._closing_text)
-                result = ui.show_closing(console, closing, cfg.provider)
+                result = ui.show_closing(console, closing, cfg.provider, **hold)
             else:
                 result = ui.stream_assistant(
                     console,
@@ -2362,7 +2498,9 @@ def _drive_tool_loop(
                     cfg.max_tokens,
                     # Only when on: a stand-in screen (tests, rigs) need not know the switch.
                     **({"thinking": True} if thinks(cfg, st) else {}),
+                    **hold,
                 )
+            st.held = (result or {}).get("held") or st.held
         except interrupt.Interrupted as e:
             # Keep whatever text arrived; a half-streamed tool call is dropped.
             messages.append(
@@ -2421,6 +2559,8 @@ def _drive_tool_loop(
             left, written = textcalls.lift(msg.get("content") or "", EXECUTORS)
             if written:
                 msg = {**msg, "content": left or None, "tool_calls": written}
+        if st.held is not None and not _only_saves(st, msg.get("tool_calls")):
+            st.show_reply()  # a step of its own: the answer stands above it
         usage = result.get("usage") or {}
         events.emit(
             events.StepFinished(
@@ -2432,18 +2572,20 @@ def _drive_tool_loop(
             )
         )
 
-        # A response truncated by max_tokens while mid tool-call is unusable
+        was_cut = finish_reason == CUT_OFF
+        if was_cut and msg.get("tool_calls") and _calls_are_whole(msg["tool_calls"]):
+            was_cut, finish_reason = False, "tool_calls"
+        # A response truncated by max_tokens (or by the connection) while mid tool-call is unusable
         # (the arguments JSON is incomplete) and, worse, appending it would
         # leave an assistant tool_calls message with no tool results ever
         # following it -- the same unrecoverable state _close_round
         # exists to prevent. Discard it before it ever enters history.
-        if finish_reason == "length" and msg.get("tool_calls"):
-            if not st.length_nudged:
+        if (finish_reason == "length" or was_cut) and msg.get("tool_calls"):
+            if _may_ask_for_the_rest(st, was_cut):
                 # One chance to redo it smaller. The cut reply itself never
                 # enters history (its arguments JSON is incomplete); a plain
                 # assistant line stands in for it so the nudge keeps
                 # user/assistant alternation for strict chat templates.
-                st.length_nudged = True
                 first = (msg.get("tool_calls") or [{}])[0]
                 tool = ((first.get("function") or {}).get("name")) or "a tool"
                 messages.append(
@@ -2453,28 +2595,30 @@ def _drive_tool_loop(
                         "tool_calls": None,
                     }
                 )
-                messages.append({"role": "user", "content": LENGTH_TOOL_NUDGE.format(tool=tool)})
+                nudge = CUT_CALL_NUDGE if was_cut else LENGTH_TOOL_NUDGE
+                messages.append({"role": "user", "content": nudge.format(tool=tool)})
                 events.emit(events.Nudged("length"))
+                by = "connection" if was_cut else "output limit"
                 console.print(
-                    "[dim](reply cut off by the output limit mid tool call -- asking the model "
+                    f"[dim](reply cut off by the {by} mid tool call -- asking the model "
                     "to redo it as a smaller step)[/dim]"
                 )
                 continue
             _stop(
                 console,
                 st,
-                "Response was cut off by the token limit while requesting a tool call "
+                f"Response was cut off by the {'connection' if was_cut else 'token limit'} while "
+                "requesting a tool call "
                 "-- discarding it rather than leaving a broken tool call in the "
                 "conversation. Try asking for a smaller change.",
             )
             _turn_failed(console, messages, turn_msg, st, TOO_LONG_CALL)
             return False
 
-        if finish_reason == "length" and not st.length_nudged:
+        if finish_reason == "length" or was_cut:
             # A text reply that ran out of output budget: keep what arrived
             # and ask once for the rest, instead of ending the turn on a
             # half sentence.
-            st.length_nudged = True
             messages.append(
                 {
                     "role": "assistant",
@@ -2482,10 +2626,30 @@ def _drive_tool_loop(
                     "tool_calls": None,
                 }
             )
-            messages.append({"role": "user", "content": LENGTH_CONTINUE})
+            if not _may_ask_for_the_rest(st, was_cut):
+                # Said, and no closing question after it: a half answer must not look whole.
+                _end_reply(messages, NOT_WHOLE_NOTE)
+                _stop(console, st, BROKE_OFF if was_cut else CUT_AT_LIMIT)
+                return False
+            rest = CUT_TEXT_NUDGE if was_cut else LENGTH_CONTINUE
+            messages.append({"role": "user", "content": rest})
             events.emit(events.Nudged("length"))
-            console.print("[dim](reply cut off by the output limit -- asking it to continue)[/dim]")
+            by = "connection" if was_cut else "output limit"
+            console.print(f"[dim](reply cut off by the {by} -- asking it to continue)[/dim]")
             continue
+
+        nothing = not msg.get("tool_calls") and not str(msg.get("content") or "").strip()
+        if nothing and finish_reason != "tool_calls" and st.turns == st.empty_answers + 1:
+            # The first answer to the message, and there is nothing in it. After a step it is
+            # asked for a closing line instead (CLOSING_NUDGE).
+            st.empty_answers += 1
+            if st.empty_answers <= EMPTY_RETRIES:
+                console.print("[dim](the model sent an empty answer -- asking again)[/dim]")
+                continue
+            more = "" if shell.ONE_SHOT else SAID_NOTHING_NEXT
+            _stop(console, st, SAID_NOTHING.format(times=st.empty_answers) + more)
+            _end_on_note(messages, NO_ANSWER, "")
+            return False
 
         pre_attempt_len = len(messages)
         messages.append(
@@ -2495,6 +2659,7 @@ def _drive_tool_loop(
                 "tool_calls": msg.get("tool_calls"),
             }
         )
+        events.emit(events.ReplyKept(st.steps))
 
         # Branch on the tool calls themselves, not on finish_reason: a reply
         # with tool_calls attached but finish_reason "stop" would otherwise be
@@ -2504,6 +2669,8 @@ def _drive_tool_loop(
         if finish_reason != "tool_calls" and not tool_calls:
             # Something the user sent while this step ran: the turn goes on with it, and the
             # nudges wait (the user's words come first).
+            if interrupt.queued():
+                st.show_reply()
             added = _deliver_steering(
                 console, cfg, messages, loaded_nested_memory, since=pre_attempt_len + 1
             )
@@ -2511,6 +2678,7 @@ def _drive_tool_loop(
                 if added != NOT_THE_USERS:
                     st.asked_to_save = st.asked_to_save or save_check.asks_to_save(added)
                     auto.asked_words = save_check.request_in(added) or auto.asked_words
+                    auto.own_rules = _rules_typed(auto, added) + auto.own_rules
                     current_request += f"\n\nAdded by the user while working:\n{added}"
                 continue
             stored = messages[-1]
@@ -2645,6 +2813,7 @@ def _drive_tool_loop(
         if added and added != NOT_THE_USERS:
             st.asked_to_save = st.asked_to_save or save_check.asks_to_save(added)
             auto.asked_words = save_check.request_in(added) or auto.asked_words
+            auto.own_rules = _rules_typed(auto, added) + auto.own_rules
             current_request += f"\n\nAdded by the user while working:\n{added}"
         elif (
             not added
@@ -2696,6 +2865,7 @@ def run_turn(
     auto.questions_asked = 0  # ask_user's cap is per turn (ask_user.MAX_PER_TURN)
     auto.last_message = user_input or ""  # a folder it names may be moved to (change_folder)
     auto.asked_words = save_check.request_in(typed)
+    auto.own_rules = _rules_typed(auto, typed)
     before = dict(stats or {})
     stand_in = _stand_in_note(cfg)  # before _user_content, which marks memories pending
     request = {

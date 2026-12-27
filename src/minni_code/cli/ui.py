@@ -1164,6 +1164,7 @@ _TODO_MARKS = {"pending": "\u2610", "in_progress": "\u25d0", "done": "\u2612"}
 _MAX_TODO_ROWS = 10
 _SHELL_RESULT_LINES = 3  # a command's output under its call, before "... +N lines"
 _MAX_QUEUED_ROWS = 3
+WAITS_FOR_MODEL = "still waiting for the model"
 WAITING_NOTE_S = 30  # seconds with nothing from the model before the spinner says so
 
 
@@ -1193,18 +1194,38 @@ class SpinnerLine:
     """What the spinner shows, worked out on every frame so the seconds and the tokens move:
     '<Verb>... (12s . ↓ 1.2k tokens . esc to interrupt)', the current tasks under it."""
 
-    def __init__(self, verb: Optional[str] = None):
-
+    def __init__(self, verb: Optional[str] = None, runs: str = ""):
+        """`runs`: MinniCode's own step that the turn waits for ("the command"), not the model."""
+        self.runs = runs
         self.started = time.monotonic()
         self.verb = SPINNER_VERBS[0]  # `verb` is kept for callers; the word is always this
         self.chars = 0
         self.thinking = False
-        self.note: Optional[str] = None  # a retry's own line, shown instead
+        self._note: Optional[str] = None
+        self._retry: Optional[tuple] = None  # (what the client said, when it asks again)
+
+    @property
+    def note(self) -> Optional[str]:
+        """A retry's own line, shown instead: its seconds count down, and once it asks again the
+        line is the usual one."""
+        if self._retry is None:
+            return self._note
+        info, then = self._retry
+        left = then - time.monotonic()
+        return retry_text({**info, "delay": max(1.0, left)}) if left > 0 else None
+
+    @note.setter
+    def note(self, text: Optional[str]) -> None:
+        self._note, self._retry = text, None
+
+    def wait_to_retry(self, info: dict) -> None:
+        self._retry = (info, time.monotonic() + float(info.get("delay") or 0))
 
     def head(self) -> Text:
         """The line beside the spinner's star."""
-        if self.note:
-            return Text.from_markup(self.note)
+        note = self.note
+        if note:
+            return Text.from_markup(note)
         verb = "Thinking" if self.thinking else self.verb
         waited = int(time.monotonic() - self.started)
         parts = [f"{waited}s"]
@@ -1213,7 +1234,7 @@ class SpinnerLine:
         elif waited >= WAITING_NOTE_S:
             # A slow model: said, so a still screen does not read as stuck. A tool call's arguments
             # count as they arrive ("progress" events).
-            parts.append("still waiting for the model")
+            parts.append(f"{self.runs} is still running" if self.runs else WAITS_FOR_MODEL)
         if interrupt.WATCHER.running:
             parts.append("esc to interrupt")
         sep = " \u00b7 "
@@ -1335,14 +1356,15 @@ def live_redraw(refresh):
 
 
 @contextmanager
-def working(console, verb: str = "Running"):
+def working(console, runs: str = "the tool"):
     """The spinner, the tasks and the input line while a tool runs, so the input line stays
     until the tool ends. Only in a turn
-    on a live terminal; what the tool prints goes above it."""
+    on a live terminal; what the tool prints goes above it. After a while it says that `runs` is
+    still running: the model is not what the person waits for."""
     if _events(console) or not _can_animate(console) or not interrupt.WATCHER.running:
         yield
         return
-    with _spinning(console, SpinnerLine(verb)):
+    with _spinning(console, SpinnerLine(runs=runs)):
         yield
 
 
@@ -1372,6 +1394,12 @@ def set_note(status, text: str) -> None:
 def _refresher(status):
     """What draws a console.status or a Live now; None when it has no such call."""
     return getattr(getattr(status, "_live", status), "refresh", None)
+
+
+_FENCE_HEAD = re.compile(
+    r"^--- BEGIN UNTRUSTED WEB CONTENT \(.*\) ---\nThe text below was fetched .*\n",
+    re.MULTILINE,
+)
 
 
 def _shown_text(text: str) -> tuple[str, bool]:
@@ -1497,6 +1525,7 @@ def stream_assistant(
     model,
     max_tokens=None,
     thinking=False,
+    hold=False,
 ) -> dict:
     """Drives client.turn_stream(), live-updating a panel as text arrives
     instead of waiting for the whole response. A spinner shows while the
@@ -1514,7 +1543,10 @@ def stream_assistant(
     A dropped connection mid-stream can make turn_stream() yield
     ("restart", None): the backend is retrying the whole turn, so whatever
     text this function had already accumulated or shown is discarded and
-    the spinner comes back until the retry's own text arrives."""
+    the spinner comes back until the retry's own text arrives.
+
+    `hold`: a reply that ends the work comes back as `held` in the payload (HeldReply), still in
+    the live view and not printed yet: the caller has something to put above it."""
     if _events(console):
         return _stream_events(
             console, client, messages, tools, provider, model, max_tokens, thinking
@@ -1535,6 +1567,7 @@ def stream_assistant(
         status = busy_status(console, spin)
         status.start()
     live = None
+    held = None
     redraw_before = interrupt.WATCHER.on_typed
     if status is not None:
         interrupt.WATCHER.on_typed = _refresher(status)
@@ -1552,7 +1585,7 @@ def stream_assistant(
             )
         ):
             if event_type == "retry":
-                spin.note = retry_text(payload)
+                spin.wait_to_retry(payload)
                 continue
             if event_type == "restart":
                 accumulated = []
@@ -1604,6 +1637,11 @@ def stream_assistant(
                 ),
                 refresh=False,
             )
+        if hold and _ends_the_work(final):
+            text = _shown_text(_spoken("".join(accumulated), provider))[0]
+            text = text if _visible(text) else _spoken(final["message"]["content"], provider)
+            if _visible(text):
+                held, live = HeldReply(console, text, live), None
     except interrupt.Interrupted as e:
         e.partial = "".join(accumulated)
         if e.partial.strip():
@@ -1619,6 +1657,8 @@ def stream_assistant(
         if live is not None:
             live.stop()
 
+    if held is not None:
+        return {**final, "held": held}
     # Whitespace-only output does not count as "text arrived", so no empty panel
     # is drawn between tool calls.
     joined = _shown_text(_spoken("".join(accumulated), provider))[0]
@@ -1642,20 +1682,58 @@ def stream_assistant(
     return final
 
 
+def _ends_the_work(final: Optional[dict]) -> bool:
+    """A whole reply with no call in it."""
+    message = (final or {}).get("message") or {}
+    whole = (final or {}).get("finish_reason") not in ("tool_calls", "length", "cut")
+    return whole and not message.get("tool_calls") and bool(message.get("content"))
+
+
+class HeldReply:
+    """The answer to the person, while MinniCode still asks the model one thing about it. What
+    comes of that is printed first, so the answer is the last thing on the screen. Until then a
+    terminal shows it in the live view."""
+
+    def __init__(self, console, text: str, live=None):
+        self.console, self.text, self.live = console, text, live
+
+    def wait(self) -> None:
+        """The answer with the spinner under it: something is still going on."""
+        if self.live is not None:
+            view = _live_view(self.text, self.console.size.height, SpinnerLine())
+            self.live.update(view, refresh=True)
+
+    def pause(self) -> None:
+        """Out of the live view, for something else that draws there."""
+        live, self.live = self.live, None
+        if live is not None:
+            live.stop()
+
+    def show(self) -> None:
+        """Print it for good, once."""
+        self.pause()
+        text, self.text = self.text, ""
+        if text:
+            self.console.print(_response_panel(text))
+
+
 WORKING_MAX = 12  # lines of text before a tool call shown whole
 WORKING_SHOWN = 3
 
 
-def show_closing(console: Console, text: str, provider) -> dict:
+def show_closing(console: Console, text: str, provider, hold=False) -> dict:
     """A final answer that is already here, drawn as a reply that streamed. Returns what
     stream_assistant would have."""
     shown = _spoken(text, provider)
+    message = {"role": "assistant", "content": text, "tool_calls": None}
+    done = {"message": message, "finish_reason": "stop", "usage": None, "provider": provider}
     if _events(console):
         console.emit("assistant_done", text=sanitize(shown))
+    elif hold:
+        return {**done, "held": HeldReply(console, shown)}
     else:
         console.print(_response_panel(shown))
-    message = {"role": "assistant", "content": text, "tool_calls": None}
-    return {"message": message, "finish_reason": "stop", "usage": None, "provider": provider}
+    return done
 
 
 def retry_plain(info: dict) -> str:
@@ -2200,6 +2278,12 @@ _BACKGROUND_START = re.compile(
 )
 
 
+def _without_fence(result: str) -> str:
+    """A page's text without the words around it that are for the model (web.UNTRUSTED_HEADER)."""
+    result = _FENCE_HEAD.sub("", result, count=1)
+    return result.replace("\n--- END UNTRUSTED WEB CONTENT ---", "")
+
+
 def print_tool_result(
     console: Console,
     result: str,
@@ -2227,6 +2311,8 @@ def print_tool_result(
         return
     failed = toolresult.failed(result)
     result = str(result or "")
+    if name == "chrome":
+        result = _without_fence(result)  # a fetch and a search have their own line below
     args = args if isinstance(args, dict) else {}
     shown = result if len(result) <= max_chars else result[:max_chars] + "..."
     pending = _FOLD["pending"]

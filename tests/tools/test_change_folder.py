@@ -140,9 +140,8 @@ def test_a_yes_moves_and_create_makes_the_folder(tmp_path, monkeypatch):
 def test_no_approval_mode_answers_an_unnamed_move(tmp_path):
     root = str(tmp_path / "here")
     args = {"path": "../experimentsoftware"}
-    assert safety.auto_mode_asks(root, "change_folder", args) == (
-        "a move to a folder you did not name asks first"
-    )
+    why = safety.auto_mode_asks(root, "change_folder", args)
+    assert why.startswith("a move to a folder you did not name asks first")
     console = Console(file=io.StringIO(), width=200)
     auto = AutoApprove(root=root, auto_mode=True)
     auto.full_auto = True

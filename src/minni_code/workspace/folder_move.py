@@ -57,6 +57,19 @@ def check(root: str, path, create: bool = False) -> str:
     return full
 
 
+# What fs.missing_dir and check say to the model alone.
+_TO_THE_MODEL = re.compile(
+    r" (?:If one is the folder the person meant|Ask the person where it is|"
+    r"If the person asked)\b.*",
+    re.DOTALL,
+)
+
+
+def for_person(why) -> str:
+    """check's reason on the screen: what is wrong, without what the model is told to do."""
+    return _TO_THE_MODEL.sub("", str(why))
+
+
 def _plain(text: str) -> str:
     # Every run of characters that is not a letter, digit, "_" or "-" is one space, on both
     # sides alike: "C:Apps:experimentsoftware", "Experimental Code" and "my.app" all match.

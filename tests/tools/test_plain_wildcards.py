@@ -7,7 +7,7 @@ import subprocess
 
 import pytest
 
-from minni_code.tools import handed_on, shell
+from minni_code.tools import handed_on, one_look, shell
 from tests.cases import each_case
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="sh's words and programs")
@@ -223,19 +223,26 @@ def _a_limit_runs_out(command, module, limit, project, monkeypatch):
         (project / "conf" / f"d{n}").mkdir()
     _runs(command, project)
     with monkeypatch.context() as patch:
-        patch.setattr(module, limit, 0)
+        _set(patch, module, limit, 0)
         _its_name_decides(command, project)
+
+
+def _set(patch, module, limit, value):
+    if module is one_look and not value:  # no time at all, not even for the first folder
+        value = -1
+        patch.setattr(one_look, "_LEAST", value)
+    patch.setattr(module, limit, value)
 
 
 def test_a_limit_that_runs_out_refuses(project, monkeypatch):
     find = "find . -name '*.json' -exec cat {} +"
     limits = [
         ("cat conf/*.json", shell, "_WILD_FILES"),
-        ("cat conf/*.json", shell, "_WILD_SECONDS"),
+        ("cat conf/*.json", one_look, "SECONDS"),
         ("cd conf && cat *.json", shell, "_WILD_FILES"),
-        ("for f in conf/*.json; do cat $f; done", shell, "_WILD_SECONDS"),
+        ("for f in conf/*.json; do cat $f; done", one_look, "SECONDS"),
         (find, handed_on, "_EVERY_FOLDER"),
-        (find, handed_on, "_SECONDS"),
+        (find, one_look, "SECONDS"),
         (find, handed_on, "_DEEP"),
         ("grep -rh k --include='*.json' .", handed_on, "_EVERY_FOLDER"),
         ("find con?/d* -name '*.json' -exec cat {} +", handed_on, "_MAX_PLACES"),
@@ -251,9 +258,9 @@ def test_a_limit_that_runs_out_refuses(project, monkeypatch):
 
 SECRETS = [
     ("cat conf/*.json", shell, "_WILD_FILES"),
-    ("cat conf/*.json", shell, "_WILD_SECONDS"),
+    ("cat conf/*.json", one_look, "SECONDS"),
     ("cat `ls conf/*.json`", shell, "_ENV_FILES"),
-    ("cat `ls conf/*.json`", shell, "_ENV_SECONDS"),
+    ("cat `ls conf/*.json`", one_look, "SECONDS"),
     ("find . -name '*.json' -exec cat {} +", handed_on, "_MAX_FILES"),
     ("git ls-files 'conf/*.json' | xargs cat", handed_on, "_GIT_SECONDS"),
 ]
@@ -264,7 +271,7 @@ def _still_refused(command, module, limit, project, monkeypatch):
     subprocess.run(["git", "add", "."], cwd=project, check=True, capture_output=True)
     for value in (getattr(module, limit), 0):
         with monkeypatch.context() as patch:
-            patch.setattr(module, limit, value)
+            _set(patch, module, limit, value)
             assert shell.command_escape_reason(str(project), command)
 
 

@@ -6,6 +6,88 @@ date. Newest first. Versions follow `MAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
+## 0.28.0 (2026-12-26)
+
+In 0.27.0 and older, closing the window in the middle of a request could lose the request. MinniCode now keeps
+it, and `minnicode --continue` goes on from there.
+
+It also writes files that repeat themselves, asks again for an answer that broke off, and stays usable while a
+command prints without end. What you type during the questions at the start no longer answers them. Please
+update with `minnicode update`.
+
+### When the window closes in the middle
+
+- A window that is closed, or a MinniCode that is killed, in the middle of a request no longer loses the
+  request or the step it was in. `minnicode --continue` says at which step it was cut and which files had
+  changed by then, without git too. The model is told the same.
+- A session opened again says that `/undo` takes back only what changes from there on. `/undo` with nothing
+  to take back says why.
+- `/undo` after a request you stopped before it changed a file names the request before it, which it would
+  take back, and asks first.
+
+### Files and answers that arrive whole
+
+- MinniCode writes files that repeat themselves, such as a map of zeros, equal rows of a table or an SVG
+  grid. Before, it took the good answer for a model stuck in a loop, threw it away up to four times, and the
+  file was never written.
+- An answer that breaks off because the connection closed is no longer shown as a whole one. MinniCode asks
+  for it again, then for the rest, and says so when it stays a part.
+- When a model sends nothing as its first answer, MinniCode asks again, twice at most. If there is still
+  nothing, it says so and keeps your request. Before, the message ended with "(no response)".
+- After a short break in the connection, or a few errors of the provider, MinniCode goes on within seconds.
+  Before, it paused the only model for two minutes, for the next request as well. The wait on the screen
+  counts down.
+- The model is told to write a long new file in parts. Before, a first file past the reply limit was thrown
+  away and written again.
+
+### Commands and searches with a lot of output
+
+- A command that prints without end no longer fills the memory or freezes MinniCode. Its start and its end
+  are kept, and Esc gives the screen back at once.
+- A hook stopped at its time limit ends with everything it started.
+- While a long command, tool or MCP call runs, the line says that it is still running. Before, it said that
+  MinniCode waits for the model.
+- A search in minified files gives the part of the line around each match, and at most 20,000 characters in
+  all. Before, one search could fill the whole conversation and end the request.
+
+### The questions MinniCode asks
+
+- A request typed while MinniCode still asks its questions at the start (GitHub, auto mode and the others,
+  also after `/cd`) is no longer taken as the answer. It waits in the prompt.
+- A rule you type, such as "from now on write the tests first", gets one question, which shows your own words
+  and asks where they apply. Before, it got two.
+- After a web page, MinniCode asks in more cases before a command changes your project's notes or a saved
+  memory, also when you allowed commands beforehand.
+- After the work, MinniCode asks the model one closing question at most, for example to run the tests. The
+  answer to your request is the last thing on the screen.
+
+### Commands that MinniCode refused, or hung on
+
+- MinniCode no longer hangs before it runs a command with a wildcard that goes through the whole disk. A
+  wildcard that stands for too many files is refused with the reason, and the model names the files or a
+  smaller folder.
+- On macOS and Linux, a search for a comment, such as `grep -rn '/*' src`, runs again.
+- On macOS and Linux, longer commands that run the project's own Python, such as
+  `PYTHON=.venv/bin/python make test`, run again when the virtualenv links to a Python in a system folder.
+- More commands that would show a secrets file are refused, among them searches that would print an ignored
+  `.env` of your project.
+
+### Smaller changes
+
+- After a terminal window was closed in the middle, the next session uses the Minni AI Chrome window that is
+  still open. Before, Chrome could not be opened again until you quit it by hand.
+- In Chrome, a key can be held down.
+- On Windows, a program that crashed in its own terminal window could be reported as ended without an error.
+  MinniCode now reports the crash.
+- On Python 3.10, MinniCode no longer reports a syntax error in a correct `.toml` file.
+- `/cd` to a folder that is not there and a page read in Chrome no longer show words meant for the model.
+- A folder MinniCode may not write in is named plainly.
+- File names with line breaks are shown on one line.
+- A repository made with `git init` during a session is known at the next message.
+- The compaction line counts the summary, not the wait.
+- A file pattern may list characters, as in `odd_[02468].md`.
+- A closed window leaves no crash report.
+
 ## 0.27.0 (2026-12-26)
 
 MinniCode Pro costs $19.99 a month. 0.26.0 still showed $20 on its screens.

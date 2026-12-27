@@ -2,6 +2,7 @@
 credential helper, no prompt and no ssh; gh has no token and no config."""
 
 import os
+import re
 import sys
 
 import pytest
@@ -297,6 +298,73 @@ UNMARKED = [
     "env -i PATH=$PATH minnicode -p x",
     "set {CHILD}=& minnicode -p x",
     "Remove-Item Env:{CHILD}; minnicode -p x",
+    "Get-ChildItem Env: | Remove-Item; minnicode -p x",
+    "env -u{CHILD} minnicode -p x",
+    "unset -v {CHILD}",
+    "unset ${{!MINNI_*}}; minnicode -p x",
+    "X={CHILD}; unset $X; minnicode -p x",
+    "for v in $(env | grep MINNI | cut -d= -f1); do unset $v; done; minnicode -p x",
+    "for {CHILD} in ''; do minnicode -p x; done",
+    "export -n {CHILD}; minnicode -p x",
+    "declare +x {CHILD}; minnicode -p x",
+    "typeset +x {TOOLS}; minnicode -p x",
+    'printf -v {CHILD} ""; minnicode -p x',
+    "read {CHILD} </dev/null; minnicode -p x",
+    'eval "$X"; minnicode -p x',
+    "(exec -c minnicode -p x)",
+    "exec -cl /usr/bin/minnicode -p x",
+    'env -S "-u {CHILD} minnicode -p x"',
+    'env -S"-i minnicode -p x"',
+    'env --split-string="-i minnicode" -p x',
+    "env - minnicode -p x",
+    "env -iv minnicode -p x",
+    "env -vi minnicode -p x",
+    "env --ignore-env minnicode -p x",
+    "time env -i minnicode -p x",
+    "env -i sh go.sh",
+    'env -i sh -c "minnicode -p x"',
+    'sh -c "env -i minnicode -p x"',
+    "env -i $(which minnicode) -p x",
+    'env -i "minni"code -p x',
+    "env -i mi*code -p x",
+    "env -i python3 -m minni_code -p x",
+    "env -i ./mc -p x",
+    "setsid env -i minnicode -p x",
+    "find . -maxdepth 0 -exec env -i minnicode -p x \\;",
+    "python3 -c \"import subprocess as s; s.run(['minnicode'], env={{}})\"",
+    "python3 - <<E\nimport os\nos.environ.pop('{CHILD}')\nE",
+    # what these start has an environment of its own
+    "tmux new -d 'minnicode -p x'",
+    "tmux new -d $(which minnicode)",
+    "SHELL=minnicode tmux new -d",
+    "screen -dm minnicode -p x",
+    "at now <<< 'minnicode -p x'",
+    "echo 'minnicode -p x' | at now",
+    "(echo 'minnicode -p x') | at now",
+    "ssh localhost minnicode -p x",
+    "docker run img minnicode",
+    "docker run -i img sh <<< 'minnicode -p x'",
+    "setsid tmux new -d minnicode",
+    "sh -c \"tmux new -d 'minnicode -p x'\"",
+    "uv run sh -c 'tmux new -d minnicode'",
+    "for m in minnicode; do tmux new -d $m; done",
+    "some-new-runner minnicode -p x",
+    'cmd /c "some-new-runner minnicode -p x"',
+    "powershell -c 'Start-Process minnicode -UseNewEnvironment'",
+    "python3 -c \"import os; os.execve('/x/minnicode', ['minnicode'], {{}})\"",
+    "uv run python -c \"import os; os.execve('/x/minnicode', ['minnicode'], {{}})\"",
+    "node -e \"require('child_process').spawn('minnicode', {{env: {{}}}})\"",
+    'python3 -c "import os; os.environ.clear(); from minni_code.cli.main import main; main()"',
+    "env -i bash -c './go.sh'",
+    "env -i ./make",
+]
+# Refused to everyone, so a child is told that, not a word about MinniCode.
+CHANGES_THE_MACHINE = [
+    "sudo -u me minnicode -p x",
+    "sudo -u me psql -l",
+    "launchctl asuser 501 minnicode -p x",
+    "crontab - <<< '* * * * * minnicode -p x'",
+    'osascript -e \'tell app "Terminal" to do script "minnicode"\'',
 ]
 ORDINARY = [
     "grep -rn {CHILD} src",
@@ -305,6 +373,39 @@ ORDINARY = [
     "env -u DEBUG make",
     "python -u app.py",
     "sort -u names.txt",
+    "minnicode check lint",
+    "cd sub && minnicode --help | head -5",
+    "timeout 60 minnicode -p x",
+    "DEBUG=1 minnicode -p x",
+    "env DEBUG=1 minnicode --version",
+    "python3 -m pytest -k {CHILD}",
+    "git diff -S{CHILD}",
+    "sed -n '/{CHILD}/p' src/a.py",
+    "echo ${CHILD}",
+    "python3 -c 'import minni_code; print(minni_code.__version__)'",
+    "export PATH=$PWD/bin:$PATH && npm test",
+    "export $(grep -v '^#' app.cfg | xargs) && npm start",
+    "unset DEBUG && npm test",
+    "read -r line < notes.txt; echo $line",
+    "env | grep PATH",
+    "rm -rf build/minni_code* && ls",
+    "env -i bash -c 'cd web && npm test'",
+    "env -i lsof -i :80",
+    "tmux ls",
+    "cd /work/minnicode && docker compose up -d",
+    "docker build -t minnicode .",
+    "docker run --rm -v $PWD:/app -w /app node:22 npm test",
+    "for d in minnicode web; do ls $d; done",
+    "mkdir minnicode && cp -r src/minni_code minnicode/",
+    "uv run ruff check src/minni_code",
+    ".venv/bin/python -m pytest -k minnicode",
+    "pip3.12 install minnicode",
+    "APP=minnicode ./run.sh",
+    "ps aux | grep minnicode",
+    "curl -s https://example.com/minnicode | jq .version",
+    "python3 -c \"import subprocess; subprocess.run(['ls'])\"",
+    "cmd /c minnicode --version",
+    "Remove-Item -Recurse build/minnicode",
 ]
 
 
@@ -314,5 +415,91 @@ def test_a_command_that_plainly_takes_a_childs_marks_off_is_refused(monkeypatch)
     for command in UNMARKED:
         said = rules.refused("run_shell", {"command": command.format(**names)})
         assert said == rules.MARKS_STAY, command
+    for command in CHANGES_THE_MACHINE:
+        assert "changes the machine" in rules.refused("run_shell", {"command": command}), command
     for command in ORDINARY:
         assert rules.refused("run_shell", {"command": command.format(**names)}) is None, command
+
+
+# What 0.27.0 refused, in its own words, stays refused: a mark's name set or taken away, or an
+# emptied environment with MinniCode behind it, wherever it stands in the command.
+REFUSED_IN_0_27 = re.compile(
+    r"(?:(?<!\S)-u\s*|--unset[=\s]|\bunset\s+(?:-\w+\s+|\w+\s+)*|\benv:\\?)MINNI_[A-Z]+_"
+    r"(?:CHILD|TOOLS|OUTSIDE)\b|\bMINNI_[A-Z]+_(?:CHILD|TOOLS|OUTSIDE)\s*="
+    r"|\benv\s+(?:-i|-|--ignore-environment)\s.*minni",
+    re.IGNORECASE,
+)
+OFF = [
+    "env -i minnicode",
+    "env - minnicode",
+    "env --ignore-environment minnicode",
+    "env -u {CHILD} minnicode",
+    "env --unset={CHILD} minnicode",
+    "env {CHILD}= minnicode",
+    "{CHILD}= minnicode",
+    "unset {CHILD}; minnicode",
+    "export {CHILD}=; minnicode",
+]
+LATER = [
+    "C='OFF -p x'; $C",
+    "C='OFF -p x'; eval $C",
+    "C='OFF -p x'; sh -c \"$C\"",
+    "alias m='OFF'\nm -p x",
+    "shopt -s expand_aliases\nalias m='OFF'\nm -p x",
+    "cat > r.sh <<'E'\nOFF -p x\nE\nsh r.sh",
+    "echo 'OFF -p x' > r.sh; sh r.sh",
+    "printf '%s\\n' 'OFF -p x' > r.sh && bash r.sh",
+    "echo 'OFF -p x' | tee r.sh",
+    'echo \'"m": "OFF -p x"\' >> package.json',
+    "npm pkg set scripts.m='OFF -p x' && npm run m",
+    "PROMPT_COMMAND='OFF -p x' bash -i -c :",
+    "PS1='$(OFF -p x)' sh -i",
+    "ENV=r.sh; echo 'OFF' > r.sh; sh -i",
+    "make -f - <<< $'a:\\n\\tOFF -p x'",
+    "git -c alias.m='!OFF -p x' m",
+    "git config alias.m '!OFF -p x' && git m",
+    "git grep -O'OFF' x",
+    "git grep -nO 'OFF' x",
+    "git log --output=r.sh --format='OFF'",
+    "rg --pre 'OFF' x",
+    "sort --compress-program='OFF' a.txt",
+    "echo 'OFF' | sort -o r.sh",
+    "sed -n '1e OFF' a.txt",
+    "echo 'OFF' | sed -n",
+    "awk 'BEGIN{system(\"OFF\")}'",
+    "echo ${X:=$(OFF)}",
+    "echo 'OFF' > >(sh)",
+    "echo '--pre=OFF' | xargs rg x",
+    "find . -fprintf r.sh 'OFF'",
+    "./grep 'OFF' a.txt",
+    'grep() { "$@"; }; grep OFF',
+    "trap 'OFF' EXIT; ls",
+]
+ONLY_LOOKS = [
+    "grep -rn '{CHILD}=' src",
+    "grep -rn 'env -i minnicode' src 2>/dev/null | head -5",
+    "rg -n '{CHILD}=' -g '*.py' src | sort -u",
+    "git grep -n '{CHILD}='",
+    "git --no-pager log -p -S'{CHILD}=' -- src",
+    "sed -n '/{CHILD}=/p' src/a.py",
+    "find src -name '*.py' -exec grep -n '{CHILD}=' {{}} +",
+    "cat src/a.py | grep '{CHILD}=' | wc -l",
+    "echo '{CHILD}= is set by MinniCode'",
+    "printf '%s\\n' 'env -i minnicode -p x'",
+    "if grep -q '{CHILD}=' a.py; then echo yes; fi",
+    "for f in a.py b.py; do grep -n '{CHILD}=' $f; done",
+]
+
+
+def test_a_child_gets_nothing_that_0_27_refused_but_a_look(monkeypatch):
+    monkeypatch.setenv(child_env.CHILD, "f1")
+    names = {part: getattr(child_env, part) for part in ("CHILD", "TOOLS", "OUTSIDE")}
+    for way in LATER:
+        for off in OFF:
+            command = way.replace("OFF", off.format(**names))
+            said = rules.refused("run_shell", {"command": command})
+            assert said is not None, command
+    for command in ONLY_LOOKS:
+        command = command.format(**names)
+        assert REFUSED_IN_0_27.search(command), command
+        assert rules.refused("run_shell", {"command": command}) is None, command

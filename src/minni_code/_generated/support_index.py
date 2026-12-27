@@ -1687,11 +1687,14 @@ ENTRIES = (
     },
     {
         "section": "9. Refusals that keep the session safe (after 0.8.0)",
-        "heading": '"Typing: "…" (kept; Enter sends it)" under an approval',
-        "patterns": ("\\(kept;\\s+Enter\\s+sends\\s+it\\)",),
-        "cause": 'you were typing when MinniCode asked for approval. What you type carries on in the menu instead of answering it (a "y" in your sentence never answers Yes), and keys in the first half second after the box opens never answer it.',
+        "heading": '"Typing: "…" (kept; Enter sends it)" under an approval, or "(kept; it does not answer this)" under a question',
+        "patterns": (
+            "\\(kept;\\s+Enter\\s+sends\\s+it\\)",
+            "\\(kept;\\s+it\\s+does\\s+not\\s+answer\\s+this\\)",
+        ),
+        "cause": 'you were typing when MinniCode asked for approval, or while it asked one of its questions at the start of a session. What you type carries on in the menu instead of answering it (a "y" in your sentence never answers Yes), and keys in the first half second after the box opens never answer it. At the start, Enter keeps the message ("Your message is kept for after this.") and it is in the prompt once the questions are done.',
         "fix": "press Enter to send the message (MinniCode reads it after this step), then answer with the arrows and Enter, a number, or y/n once nothing is being typed. Esc keeps the line for the next prompt.",
-        "id": "typing-kept-enter-sends-it-under-5c72fe",
+        "id": "typing-kept-enter-sends-it-under-7e0a1b",
     },
     {
         "section": "9. Refusals that keep the session safe (after 0.8.0)",
@@ -1702,6 +1705,16 @@ ENTRIES = (
         "cause": "the workspace folder was made by another Windows account. Any account can make a folder at the top of `C:`, and its files could run programs as you.",
         "fix": "delete the folder, or set `MINNICODE_WORKSPACE` to a folder of your own, then start again.",
         "id": "x-belongs-to-another-account-on-29a58e",
+    },
+    {
+        "section": "9. Refusals that keep the session safe (after 0.8.0)",
+        "heading": '"The Minni AI Chrome window of an earlier session is still running and does not answer"',
+        "patterns": (
+            "The\\s+Minni\\s+AI\\s+Chrome\\s+window\\s+of\\s+an\\s+earlier\\s+session\\s+is\\s+still\\s+running\\s+and\\s+does\\s+not\\s+answer",
+        ),
+        "cause": "MinniCode's own Chrome from an earlier session still runs, and its connection is gone. Normally a new session takes it over by itself.",
+        "fix": "quit the Minni AI Chrome window (not your everyday Chrome), then ask again.",
+        "id": "the-minni-ai-chrome-window-of-an-f4484c",
     },
     {
         "section": "9. Refusals that keep the session safe (after 0.8.0)",
@@ -1813,6 +1826,17 @@ ENTRIES = (
     },
     {
         "section": "10. Network, crashes and updates (after 0.8.0)",
+        "heading": '"(the model sent an empty answer -- asking again)" / "The model sent an empty answer, 3 times in a row."',
+        "patterns": (
+            "\\(the\\s+model\\s+sent\\s+an\\s+empty\\s+answer\\s+\\-\\-\\s+asking\\s+again\\)",
+            "The\\s+model\\s+sent\\s+an\\s+empty\\s+answer,\\s+3\\s+times\\s+in\\s+a\\s+row\\.",
+        ),
+        "cause": "the model ended its first answer to your message with nothing in it. Free models do this when they are busy. MinniCode asks again twice, then stops and says so.",
+        "fix": "nothing for the first line. After the second, type `continue` (your request is kept) or pick another model with `/model`.",
+        "id": "the-model-sent-an-empty-answer-087cc0",
+    },
+    {
+        "section": "10. Network, crashes and updates (after 0.8.0)",
         "heading": 'A different model answers after "still waiting for the model" ("no reply in 45 seconds")',
         "patterns": (
             "still\\s+waiting\\s+for\\s+the\\s+model",
@@ -1854,11 +1878,31 @@ ENTRIES = (
     },
     {
         "section": "10. Network, crashes and updates (after 0.8.0)",
+        "heading": '"The answer above is not whole: the connection to the model ended before it did."',
+        "patterns": (
+            "The\\s+answer\\s+above\\s+is\\s+not\\s+whole:\\s+the\\s+connection\\s+to\\s+the\\s+model\\s+ended\\s+before\\s+it\\s+did\\.",
+        ),
+        "cause": 'something between the model and this computer (a proxy, a VPN, the provider) closed the answer before its end. MinniCode asked for it again, then for the rest of it, and it broke off each time. The same line with "it reached the reply limit (max_tokens)" is an answer longer than two replies.',
+        "fix": "type `continue`. When it happens with every long answer, try without the proxy or VPN, or another model with `/model`.",
+        "id": "the-answer-above-is-not-whole-c5f360",
+    },
+    {
+        "section": "10. Network, crashes and updates (after 0.8.0)",
         "heading": 'The spinner says "compacting the conversation...; esc to skip"',
         "patterns": ("compacting\\s+the\\s+conversation.*?;\\s+esc\\s+to\\s+skip",),
         "cause": "the conversation passed `compact_at_tokens` (600,000 by default; reading several large files in one message does it), so after the reply MinniCode asks the model for a summary of the older turns. On a busy provider that call can take a minute or more.",
         "fix": 'none needed. Esc or Ctrl+C skips it: "(compaction skipped; the conversation is unchanged and is summarized after a later turn)". The session goes on. Before 0.8.2 there was no spinner, and a Ctrl+C here ended the session with a traceback ending in `KeyboardInterrupt` (`engine/compaction.py`, `_summarize`); the session was saved before it, so `minnicode --continue` resumes it.',
         "id": "the-spinner-says-compacting-the-e53904",
+    },
+    {
+        "section": "10. Network, crashes and updates (after 0.8.0)",
+        "heading": '"MinniCode was closed in the middle of your last request, at step 3, while Bash(...) ran."',
+        "patterns": (
+            "MinniCode\\s+was\\s+closed\\s+in\\s+the\\s+middle\\s+of\\s+your\\s+last\\s+request,\\s+at\\s+step\\s+3,\\s+while\\s+Bash\\(.*?\\)\\s+ran\\.",
+        ),
+        "cause": "the window was closed, or MinniCode was killed, while it worked. The request, the finished steps and the files they wrote are kept. What the named command did is not known. The files listed under it are the ones that changed on disk since the request, by you or by MinniCode.",
+        "fix": "none needed. Type `continue`: the model was told the same and looks before it goes on.",
+        "id": "minnicode-was-closed-in-the-cc16d2",
     },
     {
         "section": "10. Network, crashes and updates (after 0.8.0)",
@@ -3006,6 +3050,16 @@ ENTRIES = (
         "cause": "expected. The first follows three rounds that all failed; the second follows a reply that ended while the todo list the model set in this message still had open items. Each is sent at most once a message and costs one more model call.",
         "fix": "none. If the model is waiting on an answer, end its question with `?` and no nudge is sent.",
         "id": "several-failed-tool-calls-in-a-af3e66",
+    },
+    {
+        "section": "16. A turn that goes on, nudges and summaries (after 0.13.2)",
+        "heading": '"Nothing to undo: no file changed since this session was opened again."',
+        "patterns": (
+            "Nothing\\s+to\\s+undo:\\s+no\\s+file\\s+changed\\s+since\\s+this\\s+session\\s+was\\s+opened\\s+again\\.",
+        ),
+        "cause": "`/undo` knows what changed in the session that is open. Closing MinniCode, `/exit` too, drops what it would need, so a session opened again (`--continue`, `--resume`, `/cd`) starts with nothing to take back.",
+        "fix": "in a project with git, `git diff` shows the older changes and `git restore <file>` takes one back. Otherwise ask MinniCode to change it back: the conversation is kept.",
+        "id": "nothing-to-undo-no-file-changed-d592bc",
     },
     {
         "section": "16. A turn that goes on, nudges and summaries (after 0.13.2)",

@@ -1521,10 +1521,13 @@ section 1).
   for such a command it says "is not the configured test command and is not in
   auto_approve_commands"; run it through `run_shell`, which asks.
 
-### "Typing: "…" (kept; Enter sends it)" under an approval
-- **Cause:** you were typing when MinniCode asked for approval. What you type
+### "Typing: "…" (kept; Enter sends it)" under an approval, or "(kept; it does not answer this)" under a question
+- **Cause:** you were typing when MinniCode asked for approval, or while it asked one of its
+  questions at the start of a session. What you type
   carries on in the menu instead of answering it (a "y" in your sentence never answers Yes),
-  and keys in the first half second after the box opens never answer it.
+  and keys in the first half second after the box opens never answer it. At the start, Enter
+  keeps the message ("Your message is kept for after this.") and it is in the prompt
+  once the questions are done.
 - **Fix:** press Enter to send the message (MinniCode reads it after this step), then answer
   with the arrows and Enter, a number, or y/n once nothing is being typed. Esc keeps the line
   for the next prompt.
@@ -1533,6 +1536,11 @@ section 1).
 - **Cause:** the workspace folder was made by another Windows account. Any account can make a folder
   at the top of `C:`, and its files could run programs as you.
 - **Fix:** delete the folder, or set `MINNICODE_WORKSPACE` to a folder of your own, then start again.
+
+### "The Minni AI Chrome window of an earlier session is still running and does not answer"
+- **Cause:** MinniCode's own Chrome from an earlier session still runs, and its connection is gone.
+  Normally a new session takes it over by itself.
+- **Fix:** quit the Minni AI Chrome window (not your everyday Chrome), then ask again.
 
 ### "Refused: MinniCode never types a password, card number, CVV, SSN, one-time code or other credential into a page." / "Refused: that field takes a password, card number, CVV, SSN or one-time code"
 - **Cause:** the text looked like a credential, or the field is a password field or says
@@ -1595,8 +1603,10 @@ section 1).
 ### "Nothing was sent: <model> is paused for N more after a timeout"
 - **Cause (after 0.20.0):** every model the session may use failed recently, so MinniCode paused
   them and asked none of them this time. The text names the first to come back and why it was
-  paused. A pause of 5 minutes or less is waited out, then the model is really asked. Before
-  this, those retries sent nothing and the spinner said "provider busy".
+  paused. A pause of 5 minutes or less is waited out, then the model is really asked. A few quick
+  failures no longer pause the only model there is to ask: it is asked again for about a minute, and
+  your next message asks it at once. What still pauses it is a limit the provider names, or a model
+  that hung.
 - **Fix:** wait and send the message again, or pick another model with `/model`.
 
 ### "… was taken down by its provider (HTTP 400)" under a reply
@@ -1630,6 +1640,12 @@ section 1).
   user's own machine has no 15-minute cap.
 - **Fix:** none needed. If it repeats on one model, `/model` picks another.
 
+### "(the model sent an empty answer -- asking again)" / "The model sent an empty answer, 3 times in a row."
+- **Cause:** the model ended its first answer to your message with nothing in it. Free models do this
+  when they are busy. MinniCode asks again twice, then stops and says so.
+- **Fix:** nothing for the first line. After the second, type `continue` (your request is kept) or pick
+  another model with `/model`.
+
 ### A different model answers after "still waiting for the model" ("no reply in 45 seconds")
 - **Cause (after 0.19.1):** the model picked sent nothing at all, keep-alives aside, for 45
   seconds on the user's own NVIDIA or OpenRouter key. MinniCode ends that call and the next
@@ -1662,6 +1678,14 @@ section 1).
   continued; a cut tool call (a big file) is asked for again in parts.
 - **Fix:** none needed. A lower `max_tokens` in the settings file makes the cap tighter.
 
+### "The answer above is not whole: the connection to the model ended before it did."
+- **Cause:** something between the model and this computer (a proxy, a VPN, the provider) closed the
+  answer before its end. MinniCode asked for it again, then for the rest of it, and it broke off each
+  time. The same line with "it reached the reply limit (max_tokens)" is an answer longer than two
+  replies.
+- **Fix:** type `continue`. When it happens with every long answer, try without the proxy or VPN, or
+  another model with `/model`.
+
 ### The spinner says "compacting the conversation...; esc to skip"
 - **Cause:** the conversation passed `compact_at_tokens` (600,000 by default; reading several
   large files in one message does it), so after the reply MinniCode asks the model for a
@@ -1671,6 +1695,13 @@ section 1).
   was no spinner, and a Ctrl+C here ended the session with a traceback ending in
   `KeyboardInterrupt` (`engine/compaction.py`, `_summarize`); the session was saved before it, so
   `minnicode --continue` resumes it.
+
+### "MinniCode was closed in the middle of your last request, at step 3, while Bash(...) ran."
+- **Cause:** the window was closed, or MinniCode was killed, while it worked. The request, the
+  finished steps and the files they wrote are kept. What the named command did is not known. The
+  files listed under it are the ones that changed on disk since the request, by you or by
+  MinniCode.
+- **Fix:** none needed. Type `continue`: the model was told the same and looks before it goes on.
 
 ### "Stopped." (exit code 130)
 - **Cause:** Ctrl+C outside a turn, a prompt or the summary (at startup, for example). This is
@@ -2449,6 +2480,13 @@ output is in `logs/mcp-<server>.log` in MinniCode's home (keys redacted).
 - **Fix:** none. If the model is waiting on an answer, end its question with `?` and no nudge is
   sent.
 
+### "Nothing to undo: no file changed since this session was opened again."
+- **Cause:** `/undo` knows what changed in the session that is open. Closing MinniCode, `/exit` too, drops
+  what it would need, so a session opened again (`--continue`, `--resume`, `/cd`) starts with nothing to
+  take back.
+- **Fix:** in a project with git, `git diff` shows the older changes and `git restore <file>` takes one back.
+  Otherwise ask MinniCode to change it back: the conversation is kept.
+
 ### Typing while MinniCode works: "(sent while working)"
 - **What it does:** while a turn runs, what you type shows on the input line under the spinner; Enter queues it (queued
   messages are listed above the line), and
@@ -2457,8 +2495,9 @@ output is in `logs/mcp-<server>.log` in MinniCode's home (keys redacted).
 - **A slash command typed then:** never goes to the model. `/exit` or `/quit` stops the turn
   ("(stopped for /exit)") and ends the session; any other stays on the line and runs at the
   prompt after the turn.
-- **"(what you typed while MinniCode worked is in the prompt: Enter sends it)":** the turn ended
-  before it could take what you typed; it is in the prompt for you to send or edit.
+- **"(what you typed before is in the prompt: Enter sends it)":** the turn ended before it could
+  take what you typed, or you typed it while MinniCode asked its questions at the start; it is
+  in the prompt for you to send or edit.
 
 ### "summarizing earlier steps..." or "compacting the conversation..." before a turn starts
 - **Cause:** a long conversation is summarized in the background (between turns while you type,

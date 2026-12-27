@@ -230,6 +230,7 @@ class Failed(Exception):
         # upstream_error) or MinniCode's own (connection, skipped): what the retry line says.
         self.cause = cause
         self.retry_after_s = retry_after  # the gateway's own wait, when it said one
+        self.partial: Optional[dict] = None  # the part of a cut answer that came (cut_off)
         self.offline = offline
         self.overflow = overflow  # the request is too long for the model
         self.context_limit = context_limit  # the limit the provider stated, when it did
@@ -291,6 +292,8 @@ def cause_of(status: Optional[int], exc: Optional[BaseException]) -> str:
         return code
     if isinstance(exc, ContentQualityError):
         return "quality"
+    if isinstance(exc, providers.CutOff):
+        return "cut_off"
     if status is None:
         return "timeout" if timed_out(exc) else "connection"
     if status == 429:
@@ -322,6 +325,8 @@ def failure_detail(cand: Candidate, status: Optional[int], exc: Optional[BaseExc
         return f"{cand.spec.name}: no reply from {cand.model} ({said}, timed out)"
     if isinstance(exc, ContentQualityError):
         return f"{cand.spec.name}: {cand.model}'s reply could not be used ({exc})"
+    if isinstance(exc, providers.CutOff):
+        return f"{cand.spec.name}: {cand.model}'s answer broke off before its end"
     kind = type(exc).__name__ if exc is not None else "no answer"
     return f"{cand.spec.name}: the connection to {cand.model} failed ({kind})"
 
@@ -329,6 +334,10 @@ def failure_detail(cand: Candidate, status: Optional[int], exc: Optional[BaseExc
 def failure_words(exc: BaseException) -> str:
     """What made a breaker open, for the person: "a timeout", "an HTTP 503 error"."""
     status = _status_of(exc)
+    if isinstance(exc, ContentQualityError):
+        return "a reply that repeated itself"
+    if isinstance(exc, providers.CutOff):
+        return "an answer that broke off"
     if status is None:
         return "a timeout" if timed_out(exc) else "a failed connection"
     return f"an HTTP {status} error"
@@ -518,6 +527,7 @@ class Breaker:
             if len(st["failures"]) >= 3:
                 st["opened_at"] = now
                 st["open_for"] = 120.0
+                st["counted"] = True
                 last = f", the last {failure_words(exc)}" if exc is not None else ""
                 st["why"] = f"3 failures in a minute{last}"
 
@@ -527,7 +537,18 @@ class Breaker:
             st = self._state.setdefault(model, {"failures": [], "opened_at": None})
             st["opened_at"] = self._clock()
             st["open_for"] = seconds
+            st["counted"] = False
             st["why"] = why
+
+    def ask_anyway(self, model: str) -> bool:
+        """End the pause of a model that quick failures were counted against. Not one that `trip`
+        set: its provider said how long, or it fails only after a long wait."""
+        with self._lock:
+            st = self._state.get(model) or {}
+            if st.get("opened_at") is None or not st.get("counted"):
+                return False
+            st["opened_at"] = None
+            return True
 
     def why(self, model: str) -> str:
         """What opened `model`'s breaker, in words ("a timeout", "3 failures in a minute")."""
@@ -653,14 +674,21 @@ class _Attempts:
         self.unreachable: list = []
         self.unreachable_exc: dict = {}  # model -> its connection error, for the pause's words
         self.answered = False
+        self.alone = False  # the plan has one model
         self.requested: Optional[str] = None  # the plan's first model, the one asked for
         self.requested_status: Optional[int] = None
         self.requested_exc: Optional[BaseException] = None
         self.requested_failed = False
 
+    def charge(self, model: str, exc: Optional[BaseException] = None) -> None:
+        """Count a failure against the model, never against a plan's only one: with nothing else to
+        ask, a pause only makes the person wait (15 s without a network cost them 132 s)."""
+        if not self.alone:
+            self.runner.breaker.record_failure(model, exc)
+
     def _charge_unreachable(self) -> None:
         for cand in self.unreachable:
-            self.runner.breaker.record_failure(cand.model, self.unreachable_exc.get(cand.model))
+            self.charge(cand.model, self.unreachable_exc.get(cand.model))
         self.unreachable = []
 
     def skip(self, cand: Candidate) -> bool:
@@ -690,7 +718,7 @@ class _Attempts:
             self.requested_exc = exc
         if isinstance(exc, _unreachable()):
             if self.answered:
-                self.runner.breaker.record_failure(cand.model)
+                self.charge(cand.model)
             else:
                 self.unreachable.append(cand)
                 self.unreachable_exc[cand.model] = exc
@@ -721,7 +749,8 @@ class _Attempts:
             return True
         if model_down(exc):
             # Asking it again cannot help: skip it for DEAD_OPEN_S, and try the next model now.
-            self.runner.breaker.trip(cand.model, DEAD_OPEN_S, why="its provider took it down")
+            if not self.alone:
+                self.runner.breaker.trip(cand.model, DEAD_OPEN_S, why="its provider took it down")
             self.last_failure = (cand, _status_of(exc), exc)
             return True
         limited = key_limit(cand, exc, self.runner.clock())
@@ -737,7 +766,7 @@ class _Attempts:
             return True
         if status is None or status in TRANSIENT_STATUSES:
             if status != 429:  # one busy model is not the model's health
-                self.runner.breaker.record_failure(cand.model, exc)
+                self.charge(cand.model, exc)
             self.last_failure = (cand, status, exc)
             return True
         return False
@@ -766,7 +795,7 @@ class _Attempts:
                 f"{spec.keys_page} and update it in /settings.",
                 retryable=False,
             )
-        if self.unreachable and not self.answered:
+        if self.unreachable and not self.answered and not self.skipped:
             if all(c.spec.name == "local" for c in self.unreachable):
                 # The user's own server is not running: retrying for a minute will not start it.
                 return Failed(local_down_message(self.unreachable[0].spec), retryable=False)
@@ -1058,9 +1087,20 @@ class Runner:
             if cand is plan[0]:
                 yield cand, False
 
-    def turn(self, plan: list[Candidate], **call) -> dict:
+    def _begin(self, plan: list[Candidate]) -> _Attempts:
         attempts = _Attempts(self)
         attempts.requested = plan[0].model if plan else None
+        attempts.alone = len({c.model for c in plan}) == 1
+        paused = sorted(plan, key=lambda c: self.breaker.seconds_left(c.model))
+        if plan and self.breaker.seconds_left(paused[0].model) > 0:
+            # Every model is paused, so nothing else could answer: of those that quick failures
+            # were counted against, the one paused longest ago is asked again. The next time it
+            # is another one, and the client spaces the requests.
+            next((c for c in paused if self.breaker.ask_anyway(c.model)), None)
+        return attempts
+
+    def turn(self, plan: list[Candidate], **call) -> dict:
+        attempts = self._begin(plan)
         retry = False
         for cand, first in self._tries(plan):
             if not first and not retry:
@@ -1103,8 +1143,7 @@ class Runner:
     def stream(self, plan: list[Candidate], **call):
         """Falls back only before anything was sent on; after the first event a
         failure is final for this attempt (the client retries the whole turn)."""
-        attempts = _Attempts(self)
-        attempts.requested = plan[0].model if plan else None
+        attempts = self._begin(plan)
         retry = False
         for cand, first in self._tries(plan):
             if not first and not retry:
@@ -1140,12 +1179,16 @@ class Runner:
                 if forwarded:
                     status = _status_of(e)
                     if status is None or status in TRANSIENT_STATUSES:
-                        self.breaker.record_failure(cand.model, e)
-                    raise Failed(
+                        attempts.charge(cand.model, e)
+                    failed = Failed(
                         failure_detail(cand, status, e),
                         retryable=status is None or status in TRANSIENT_STATUSES,
                         cause=cause_of(status, e),
-                    ) from e
+                    )
+                    part = getattr(e, "reply", None)
+                    if part:
+                        failed.partial = {**part, "provider": cand.spec.name, "model": cand.model}
+                    raise failed from e
                 retry = first and self._busy_again(plan, cand, began, e)
                 if retry:
                     continue

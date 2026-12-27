@@ -36,7 +36,7 @@ QUESTIONS = [
     ("how do I connect GitHub", "guide/connect-other-tools-mcp"),
     # Added after review: a how/what question about a feature finds the guide, not only
     # runbook messages that name it.
-    ("how do I turn on auto mode", "guide/in-session-commands/3"),
+    ("how do I turn on auto mode", "guide/in-session-commands/4"),
     ("what is auto mode", "readme/safety"),  # the section that defines it
 ]
 

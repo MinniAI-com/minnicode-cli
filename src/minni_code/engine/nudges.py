@@ -168,9 +168,14 @@ def _unverified_question(stats: dict) -> str:
     )
 
 
+_NO_CODE = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".log", ".tmp")
+
+
 def _note_work(stats: dict, name: str, args: dict) -> None:
     """What the question above names: a change's paths, and the runs since the last change."""
     args = args or {}
+    if name == "delete_file" and str(args.get("path")).lower().endswith(_NO_CODE):
+        return  # a screenshot cleared away: what ran before it still ran the code
     if name in CHANGES_FILES:
         paths = [args.get("path"), args.get("files")]
         paths += [e.get("path") for e in args.get("edits") or [] if e]
@@ -216,6 +221,19 @@ LENGTH_CONTINUE = (
 )
 
 
+# The same for an answer the connection cut (client.CUT), as often as CUT_NUDGES_MAX in a message.
+CUT_CALL_NUDGE = (
+    "Your last reply broke off while requesting {tool}: the connection ended before it did, so "
+    "nothing ran. Redo it as a smaller step: edit_file or multi_edit instead of rewriting a whole "
+    "file, or write a long new file in parts."
+)
+CUT_TEXT_NUDGE = (
+    "Your reply broke off: the connection ended before it did. Continue exactly where it stopped, "
+    "without repeating anything."
+)
+CUT_NUDGES_MAX = 3
+
+
 def loaded_tools(cfg: Config) -> set:
     """The catalogued tools this session has loaded or called, kept on its Config."""
     found = getattr(cfg, "_loaded_tools", None)
@@ -256,6 +274,8 @@ def is_nudge(content: str) -> bool:
         or content == save_check.NUDGE
         or content == TEST_NUDGE
         or content == LENGTH_CONTINUE
+        or content == CUT_TEXT_NUDGE
+        or content.startswith(CUT_CALL_NUDGE.partition("{")[0])
         or content.startswith(LENGTH_TOOL_NUDGE[:40])
         or content.startswith("Your todo list still has unfinished items:")
         or (content.startswith("Your last ") and "rounds of tool calls all failed" in content)
@@ -664,6 +684,7 @@ def _read_it_yourself_nudge(
     if not short:
         return False
     st.read_nudges += 1
+    st.show_reply()
     messages.append({"role": "user", "content": READ_IT_YOURSELF_NUDGE})
     console.print("[dim](the model stopped before doing the work -- nudging it)[/dim]")
     events.emit(events.Nudged("read"))
@@ -817,6 +838,7 @@ def _todo_nudge(console: Console, messages: list[dict], st: _LoopState, reply: d
         todo.update_todos("", [{**i, "status": "done"} for i in items])
         return False
     st.todo_nudged = True
+    st.show_reply()
     messages.append({"role": "user", "content": TODO_NUDGE.format(todos=todo.render_todos())})
     console.print("[dim](unfinished todos -- asking the model to finish or update them)[/dim]")
     events.emit(events.Nudged("todos"))

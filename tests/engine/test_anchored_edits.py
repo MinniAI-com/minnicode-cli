@@ -153,6 +153,16 @@ def test_replace_lines_undo_restores(tmp_path):
 # --- syntax check ---
 
 
+def test_a_toml_file_is_checked_only_where_python_can_read_one(monkeypatch):
+    """tomllib came with Python 3.11: on 3.10 every correct .toml file was called broken."""
+    if sys.version_info >= (3, 11):
+        assert fs.syntax_problem("a.toml", "x = 1") is None
+        assert fs.syntax_problem("a.toml", "x = ") is not None
+    monkeypatch.setitem(sys.modules, "tomllib", None)  # as if it was not there
+    assert fs.syntax_problem("a.toml", "x = 1") is None
+    assert fs.syntax_problem("a.toml", "x = ") is None
+
+
 def test_syntax_problem_flags_bad_json():
     assert fs.syntax_problem("a.json", "{not valid}") is not None
 

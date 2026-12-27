@@ -32,6 +32,7 @@ class BackendError(Exception):
         retryable: bool = False,
         reason: Optional[str] = None,
         cause: Optional[str] = None,
+        partial: Optional[dict] = None,
     ):
         super().__init__(message)
         self.retry_after = retry_after
@@ -44,8 +45,9 @@ class BackendError(Exception):
         self.retryable = retryable
         self.reason = reason
         # What really failed (llm/plan.cause_of): timeout, connection, upstream_overloaded,
-        # rate_limited, cap_reached, upstream_error, or skipped (nothing was sent).
+        # rate_limited, cap_reached, upstream_error, cut_off, or skipped (nothing was sent).
         self.cause = cause
+        self.partial = partial  # cut_off: the part of the answer that came, as a done event
 
 
 # Free-tier providers fail transiently all the time (NVIDIA returns 429 and 529
@@ -61,13 +63,21 @@ RETRY_DELAYS = tuple([2.0, 5.0, 10.0, 15.0, 20.0] + [30.0] * 24)  # 29 delays ->
 # No network at all: a dropped Wi-Fi or a VPN reconnecting is back within a minute or not
 # soon, and waiting 13 minutes behind a spinner for it looked like a hang.
 OFFLINE_RETRY_DELAYS = (2.0, 5.0, 10.0, 15.0, 30.0)  # 6 attempts, about a minute
-# Every other failure (a timeout, a broken connection, an upstream error) is asked again at most
+# A connection that breaks and a provider's own error, before anything arrived, wait as long: they
+# are over within a minute too, or not soon.
+MINUTE_CAUSES = ("connection", "upstream_error")
+# Every other failure (a timeout, a reply that could not be used) is asked again at most
 # this many times. The 30-attempt budget above is only for a real rate limit or overload
 # status, sent before the model wrote anything, so a retry costs nothing.
 MAX_RETRIES = 3
 # A timeout means the model may have written a whole reply that never arrived: asking again
 # pays for it again, so once.
 TIMEOUT_RETRIES = 1
+# An answer that broke off (providers.CutOff) is asked for whole once more. When that breaks off
+# too, the part that came goes to the loop with the finish reason CUT, which asks for the rest: what
+# closes a long answer closes it again.
+CUT_RETRIES = 1
+CUT = "cut"
 # Causes that are a provider saying "not now" before any work: the long budget applies.
 WAIT_CAUSES = ("rate_limited", "upstream_overloaded")
 # Causes that are never asked again: nothing was sent (a paused model), or a cap that will not
@@ -75,7 +85,7 @@ WAIT_CAUSES = ("rate_limited", "upstream_overloaded")
 FINAL_CAUSES = ("skipped", "cap_reached")
 # Causes where MinniCode itself cut a reply it could not use (a repetition collapse): asking again,
 # on the next model, is the fix, even after part of it was shown.
-REDO_CAUSES = ("quality",)
+REDO_CAUSES = ("quality", "cut_off")
 
 # A blocked key carries when it frees up. Above this, retrying automatically just
 # burns the whole 30-attempt budget on a wait that cannot succeed in time (a spent
@@ -252,12 +262,14 @@ class MinniClient:
 
     @staticmethod
     def _schedule(e: BackendError) -> tuple:
-        if getattr(e, "offline", False):
+        if getattr(e, "offline", False) or getattr(e, "cause", None) in MINUTE_CAUSES:
             schedule = OFFLINE_RETRY_DELAYS
         elif e.retry_after is not None or _waits_long(e):
             schedule = RETRY_DELAYS
         elif getattr(e, "cause", None) == "timeout":
             schedule = RETRY_DELAYS[:TIMEOUT_RETRIES]
+        elif getattr(e, "cause", None) == "cut_off":
+            schedule = RETRY_DELAYS[:CUT_RETRIES]
         else:
             schedule = RETRY_DELAYS[:MAX_RETRIES]
         retries = getattr(e, "retries", None)
@@ -390,6 +402,11 @@ class MinniClient:
                         cause=getattr(e, "cause", None),
                     ) from e
                 wait = self._wait(e, attempt, blocked)
+                part = (e.partial or {}).get("message") or {}
+                if wait is None and (part.get("content") or part.get("tool_calls")):
+                    self._count(e.partial, payload, (provider, model))
+                    yield ("done", {**e.partial, "finish_reason": CUT})
+                    return
                 if wait is None:
                     raise BackendError(
                         f"{e} (gave up after {attempt + 1} attempts)", offline=e.offline
@@ -440,6 +457,7 @@ _CAUSE_WORDS = {
     "rate_limited": "rate limit reached",
     "upstream_error": "the model's provider returned an error",
     "quality": "the reply could not be used",
+    "cut_off": "the answer broke off",
 }
 
 

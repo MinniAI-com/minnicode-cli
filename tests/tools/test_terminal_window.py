@@ -90,6 +90,15 @@ def test_the_helper_copies_the_output_and_writes_the_exit_code(tmp_path, capfdbi
     assert os.environ.get("MINNICODE_NO_NOTICES")  # so the helper did not linger 60 s
 
 
+def test_an_exit_code_not_written_yet_is_no_pass(tmp_path):
+    """The helper makes the file, then writes the code. Read in between, a crash was a 0."""
+    log = str(tmp_path / "run.log")
+    for written, read in (("", None), ("1", 1), ("0", 0)):
+        with open(tee_window.exit_path(log), "w", encoding="utf-8") as f:
+            f.write(written)
+        assert shell._window_exit(log) == read
+
+
 def test_the_reader_sees_where_it_runs_not_the_models_instructions():
     import io
 

@@ -726,7 +726,7 @@ class InputReader:
         default=None,
         letters: Optional[dict] = None,
         header: Optional[str] = None,
-        guard: bool = False,
+        guard: bool = True,
     ):
         """An inline arrow-key menu under what is on screen: Up/Down move, Enter or a number
         picks, Esc returns None. Claude Code's approval menu. `letters` maps a
@@ -734,11 +734,15 @@ class InputReader:
         `header` (terminal text, e.g. the approval box) is drawn above the choices. Header and
         menu are erased when done; the caller prints what was chosen.
 
-        `guard` is for a menu that opens on its own while the user may be typing (an approval
-        mid-turn). The line being typed carries on in the menu instead of answering it: a
-        letter or number answers only when nothing is being typed and the menu has been up
-        for KEY_GUARD_S, Enter sends the typed line as a message (as Enter does while
-        MinniCode works) and whatever is left goes back to the line when the menu closes.
+        `guard` is for a menu that opens on its own while the user may be typing: an approval
+        mid-turn, and every question at a session's start, where a request typed too early must
+        not turn auto mode on. So it is on unless a caller says otherwise. The line being typed
+        carries on in the menu instead of answering it: a letter or number answers only when
+        nothing is being typed and no key was typed for KEY_GUARD_S (one number pressed too
+        early does not count as typing after that: pressed again, it picks), Enter keeps the
+        typed line as a message (as Enter does while MinniCode works; at a start, take_leftover
+        puts it in the first prompt) and whatever is left goes back to the line when the menu
+        closes.
         Without it, "Remember for every project: ..." typed while /init asks would answer Yes
         with the "y" of "every", and the words before it would be lost."""
         from prompt_toolkit.application import Application
@@ -750,12 +754,14 @@ class InputReader:
         from minni_code.core import interrupt
 
         values = [v for v, _ in options]
+        in_turn = interrupt.WATCHER.running  # else the message waits for the next prompt
         state = {
             "i": values.index(default) if default in values else 0,
             "typed": interrupt.take_draft() if guard else "",
             "sent": 0,
+            "early": "",  # one number pressed before the menu could be read, and nothing since
         }
-        opened = time.monotonic()
+        state["last"] = time.monotonic()  # the menu opened, or a key of a message came
         kb = KeyBindings()
         top = list(to_formatted_text(ANSI(header))) if header else []
 
@@ -763,9 +769,11 @@ class InputReader:
             """A key now is part of a message, not an answer."""
             if not guard:
                 return False
-            return bool(state["typed"]) or time.monotonic() - opened < KEY_GUARD_S
+            return bool(state["typed"]) or time.monotonic() - state["last"] < KEY_GUARD_S
 
         def add_typed(text: str) -> None:
+            state["last"] = time.monotonic()
+            state["early"] = ""
             state["typed"] = (state["typed"] + text)[-interrupt.MAX_DRAFT_CHARS :]
 
         def fragments():
@@ -774,14 +782,17 @@ class InputReader:
                 mark = "\u276f " if n == state["i"] else "  "
                 style = "bold" if n == state["i"] else ""
                 out.append((style, f" {mark}{n + 1}. {label}\n"))
-            if state["typed"]:
+            if state["early"]:
+                again = "pressed before this could be read: press it again to pick it"
+                out.append(("fg:#808080", f"   {state['early']} was {again}\n"))
+            elif state["typed"]:
                 tail = state["typed"][-40:]
                 shown = ("..." if len(state["typed"]) > 40 else "") + tail
-                out.append(
-                    ("fg:#808080", f'   Typing: "{ui.sanitize(shown)}" (kept; Enter sends it)\n')
-                )
+                kept = "kept; Enter sends it" if in_turn else "kept; it does not answer this"
+                out.append(("fg:#808080", f'   Typing: "{ui.sanitize(shown)}" ({kept})\n'))
             elif state["sent"]:
-                out.append(("fg:#808080", "   Your message is sent; MinniCode reads it next.\n"))
+                sent = "sent; MinniCode reads it next" if in_turn else "kept for after this"
+                out.append(("fg:#808080", f"   Your message is {sent}.\n"))
             out.append(("fg:#808080", "   Up/Down to move, Enter or a number to pick, Esc to stop"))
             return out
 
@@ -796,9 +807,14 @@ class InputReader:
 
         @kb.add("enter")
         def _pick(event):
+            if state["early"]:
+                state["typed"], state["early"] = "", ""  # no message, and no answer either
+                state["last"] = time.monotonic()
+                return
             if guard and state["typed"].strip():
                 interrupt.queue_message(state["typed"])
                 state["typed"], state["sent"] = "", state["sent"] + 1
+                state["last"] = time.monotonic()  # a second Enter right after is no answer either
                 return
             if typing():
                 state["typed"] = ""
@@ -809,8 +825,12 @@ class InputReader:
 
             @kb.add(str(n + 1))
             def _number(event, n=n):
+                if state["early"] and time.monotonic() - state["last"] >= KEY_GUARD_S:
+                    state["typed"] = ""  # pressed too early, and now pressed again
                 if typing():
+                    first = not state["typed"]
                     add_typed(event.data)
+                    state["early"] = event.data if first else ""
                     return
                 event.app.exit(result=values[n])
 
@@ -838,7 +858,7 @@ class InputReader:
 
             @kb.add("backspace")
             def _back(event):
-                state["typed"] = state["typed"][:-1]
+                state["typed"], state["early"] = state["typed"][:-1], ""
 
         @kb.add("escape", eager=True)
         @kb.add("c-c")

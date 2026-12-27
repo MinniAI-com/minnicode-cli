@@ -1,11 +1,14 @@
 """The terminal's chrome tool (tools/chrome.py): MinniCode's own profile, terminal and VS Code
 only, never a child agent's, page text fenced, no credentials typed. No test starts a browser."""
 
+import io
+import json
 import os
 import socket
 import threading
 
 import pytest
+from rich.console import Console
 
 from minni_code import extensions, safety
 from minni_code.core import config as config_module
@@ -696,3 +699,85 @@ def test_a_prompt_reply_is_never_a_credential(monkeypatch):
     monkeypatch.setattr(chrome, "_watch", lambda t: w)
     with pytest.raises(ToolError):
         chrome.dialog_action("accept: password: hunter22")
+
+
+# --- a Chrome left running by a window that was closed ----------------------------------------
+
+
+@pytest.fixture
+def left_running(tmp_path, monkeypatch):
+    """MinniCode's Chrome of an earlier session: its port answers, and its file names it."""
+    import http.server
+
+    address = "/devtools/browser/11-22"
+
+    class Answers(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            port = self.server.server_address[1]
+            body = json.dumps({"webSocketDebuggerUrl": f"ws://127.0.0.1:{port}{address}"})
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+        def log_message(self, *_a):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Answers)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    profile = tmp_path / "chrome"
+    profile.mkdir()
+    started = []
+
+    class Handed:
+        """A second Chrome on the same profile gives its page to the first, and ends."""
+
+        def __init__(self, args, **_kw):
+            started.append(args)
+
+        def poll(self):
+            return 0
+
+    monkeypatch.setattr(chrome, "_state", dict.fromkeys(chrome._state))
+    monkeypatch.setattr(chrome, "profile_dir", lambda: str(profile))
+    monkeypatch.setattr(chrome, "find_browser", lambda: "chrome")
+    monkeypatch.setattr(chrome, "START_WAIT_S", 0.3)
+    monkeypatch.setattr(chrome.subprocess, "Popen", Handed)
+    yield server.server_address[1], address, profile / "DevToolsActivePort", started
+    server.shutdown()
+    server.server_close()
+
+
+def test_a_chrome_left_running_is_used_again(left_running):
+    port, address, marker, started = left_running
+    marker.write_text(f"{port}\n{address}")
+    chrome._start()
+    assert chrome._state["port"] == port and chrome._state["key"]
+    assert started == [] and marker.exists()
+    assert not (marker.parent / "Default").exists()  # its settings are not written under it
+
+
+def test_a_port_that_is_another_programs_by_now_is_not_used(left_running):
+    port, _address, marker, started = left_running
+
+    def case(text):
+        marker.write_text(text)
+        with pytest.raises(ToolError, match="quit that window"):
+            chrome._start()
+        assert chrome._state["port"] is None and started
+
+    for text in (f"{port}\n/devtools/browser/other", f"{port}\n", f"{port}", "x\ny", ""):
+        case(text)
+
+
+def test_a_script_for_a_page_that_is_not_there_asks_nobody(tmp_path, monkeypatch):
+    from minni_code.core.config import Config
+    from minni_code.engine import agent
+    from minni_code.safety import AutoApprove
+
+    monkeypatch.setattr(chrome, "_state", dict.fromkeys(chrome._state))
+    monkeypatch.setattr(agent, "confirm_action", lambda *a, **k: pytest.fail("asked"))
+    console = Console(file=io.StringIO(), width=100)
+    cfg = Config(provider="nvidia", model=None, root=str(tmp_path))
+    asked = {"action": "javascript", "script": "1"}
+    result = agent._execute_tool(console, cfg, AutoApprove(), "chrome", asked)
+    assert "Chrome is not open" in str(result)

@@ -637,15 +637,17 @@ def test_a_two_round_turn_emits_its_lifecycle_in_order(tmp_path, recorded):
         "TurnStarted",
         "StepStarted",
         "StepFinished",
+        "ReplyKept",
         "ToolCallStarted",
         "ToolCallFinished",
         "StepStarted",
         "StepFinished",
+        "ReplyKept",
         "TurnEnded",
     ]
     assert recorded[0] == events.TurnStarted(4)
     assert recorded[2].finish_reason == "tool_calls" and recorded[2].tool_calls == 1
-    assert recorded[4].name == "list_dir" and recorded[4].ok is True
+    assert recorded[5].name == "list_dir" and recorded[5].ok is True
     assert recorded[-1].outcome == "done" and recorded[-1].steps == 2
     assert recorded[-1].tool_calls == 1
 

@@ -8,14 +8,15 @@ refused, and no other command than before.
 """
 
 import fnmatch
-import glob
+import itertools
 import os
 import re
-import time
+import subprocess
 from typing import Optional
 
-from minni_code.tools import handed_on
-from minni_code.tools.fs import MINNICODE_DIR, is_secret_path
+from minni_code.tools import handed_on, one_look
+from minni_code.tools.fs import MINNICODE_DIR, ToolError, is_secret_path
+from minni_code.tools.one_look import TooMany
 from minni_code.tools.shell_text import BETWEEN, CLOSES, OPENS, Command, parse
 
 # What makes a file out of another. Of the other programs that write, only `git diff` prints what
@@ -50,7 +51,6 @@ _RUNS_ANOTHER = {  # the options that start a program, or read commands from som
 _IN_A_NAME = re.compile(r"\$\{[^}]*(?:\$\(|`|<)")  # ${x:-$(cat y)}
 _DEEP = 8
 _MAX_FOUND = 1000
-_SECONDS = 3.0
 
 
 class _Part:
@@ -76,6 +76,10 @@ class _Part:
 
 
 def _any_file(text: str) -> list:
+    if os.name != "nt" and "{" in text:
+        from minni_code.tools.shell import _braces
+
+        text = _braces(text)  # {conf,src}/* is conf/* and src/*
     words = (w.strip("{}`") for w in handed_on.TOKENS.split(text))
     return [
         w
@@ -100,6 +104,9 @@ def printed(root: str, command: str) -> Optional[str]:
         return None
     folders = {p.cwd for p in parts}
     for part in parts:
+        staged = _staged(part) if "git" in shows else None
+        if staged:
+            return staged
         if "\0" not in part.program and not _WRITE_PROGRAMS.search(part.whole):
             continue
         copies = "\0" in part.program or _COPIES.search(part.whole)
@@ -109,6 +116,42 @@ def printed(root: str, command: str) -> Optional[str]:
         for wild in part.wildcards():
             if any(_holds_a_secret(folder, wild, skips) for folder in folders):
                 return wild.replace("\0", "$…")
+    return None
+
+
+def _staged(part: _Part) -> Optional[str]:
+    """The wildcard of a `git add` or `git rm` that takes a secrets file, whose text a later `git
+    diff --cached` prints. What git ignores is not added. A bare `*` is as `git add .` is."""
+    from minni_code.tools import git
+
+    words = handed_on._after_options(part.args, "Cc", ("git-dir", "work-tree"))[1]
+    if part.program != "git" or not words or words[0].text not in ("add", "stage", "rm"):
+        return None
+    texts = [w.text for w in words[1:]]
+    wild = [
+        t for t in texts if re.search(r"[*?\[]", t) and t.rsplit("/", 1)[-1] not in ("*", "*.*")
+    ]
+    asked = ["ls-files", "-z", "--cached"]
+    if words[0].text != "rm":
+        forced = any(re.fullmatch(r"-\w*f\w*|--force", t) for t in texts)
+        asked += ["--others"] if forced else ["--others", "--exclude-standard"]
+    for word in wild:
+        if part.cwd is None or "\0" in word:
+            continue
+        try:
+            fits = one_look.fits(os.path.join(part.cwd, word))
+            found = list(itertools.islice(fits, _MAX_FOUND + 1))
+            if len(found) > _MAX_FOUND:
+                return word
+            if not found:
+                continue
+            done = git.run_bytes(part.cwd, [*asked, "--", *found], handed_on._GIT_SECONDS)
+            named = [os.fsdecode(p) for p in done.stdout.split(b"\0")]
+        except (OSError, ValueError, re.error, ToolError, subprocess.SubprocessError, TooMany):
+            return word
+        for name in map(os.path.basename, named):
+            if is_secret_path(name) and not handed_on._CODE.fullmatch(name.lower()):
+                return word
     return None
 
 
@@ -159,7 +202,10 @@ def _parts(command: str, root: str) -> list:
                 continue
             part = _Part(c, words, cwd)
             if part.program in handed_on.SHELLS:
-                for text in _lines(part.texts):
+                for text in _lines(part.texts) + _fed(c):
+                    go(text, cwd, nesting + 1)
+            elif part.program == "cat" and c.after == "|":  # `cat <<E | sh`
+                for text in c.here:
                     go(text, cwd, nesting + 1)
             parts.append(part)
             if part.program in handed_on._CD and c.after not in ("|", "&"):
@@ -189,6 +235,12 @@ def _bare(words: list) -> list:
     return words[len(words) - left :] if left else []
 
 
+def _fed(command: Command) -> list:
+    """The commands a here-document or a here-string gives a shell."""
+    strings = [f for f in command.feeds if not isinstance(f, str)]
+    return command.here + ["".join(p[1] for p in f if p[0] == "text") for f in strings]
+
+
 def _lines(texts: list) -> list:
     at = next((i for i, t in enumerate(texts) if i and re.fullmatch(r"-\w*c", t)), None)
     return texts[at + 1 : at + 2] if at else []
@@ -207,7 +259,7 @@ def _may_print(part: _Part) -> bool:
     if program in ("find", "gfind"):
         return any(re.match(r"-(exec|ok)", t) for t in texts)
     if program in handed_on.SHELLS:
-        return not _lines(part.texts)  # what is in its -c is a part of its own
+        return not (_lines(part.texts) or _fed(command))  # what is in its -c is a part of its own
     if program == "git":
         options, words = handed_on._after_options(part.args, "Cc", ("git-dir", "work-tree"))
         if not words or "c" in options or words[0].text not in _GIT_QUIET:
@@ -234,20 +286,19 @@ def _holds_a_secret(cwd: Optional[str], wild: str, skips: list) -> bool:
     what cannot be told count as one."""
     if cwd is None or "\0" in wild:
         return True
-    until = time.monotonic() + _SECONDS
 
     def counts(path: str) -> bool:
         return not any(handed_on.glob_matches(s, os.path.basename(path)) for s in skips)
 
     try:
-        for n, path in enumerate(glob.iglob(os.path.join(cwd, os.path.expanduser(wild)))):
-            if n >= _MAX_FOUND or time.monotonic() > until:
+        for n, path in enumerate(one_look.fits(os.path.join(cwd, os.path.expanduser(wild)))):
+            if n >= _MAX_FOUND:
                 return True
             if os.path.isdir(path):
                 if any(map(counts, handed_on.secret_files(path, ("*",), every=True))):
                     return True
             elif counts(path) and (is_secret_path(path) or handed_on.is_a_link(path)):
                 return True
-    except (OSError, ValueError, re.error, handed_on.TooMany):
+    except (OSError, ValueError, re.error, TooMany):
         return True
     return False

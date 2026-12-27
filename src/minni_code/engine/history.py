@@ -28,6 +28,11 @@ MAX_ENTRIES = 50
 MAX_BYTES = 200 * 1024 * 1024
 GONE = "gone"  # a file's state when there is none
 
+NOTHING = "Nothing to undo: no file changes recorded in this session."
+NOTHING_SINCE = (
+    "Nothing to undo: no file changed since this session was opened again. What /undo needs is not "
+    "kept when MinniCode closes."
+)
 CHANGED_SINCE = (
     "{path} was left as it is: it changed after MinniCode's last edit of it, and putting the old "
     "version back would throw that away."
@@ -44,9 +49,23 @@ def _state_of(data: Optional[bytes]) -> str:
     return GONE if data is None else hashlib.sha256(data).hexdigest()
 
 
+LONG_NAME = 120
+
+
+def one_name(path) -> str:
+    """A file's name inside a line of text: on that one line, its middle left out when it is long.
+    A name may hold line breaks, and what came after one read as a line of its own, to the person
+    and to the model."""
+    from minni_code.cli.ui import sanitize
+
+    name = " ".join(sanitize(" ".join(str(path).split())).split())
+    half = (LONG_NAME - 3) // 2
+    return name if len(name) <= LONG_NAME else f"{name[:half]}...{name[-half:]}"
+
+
 def named(paths, shown: int = 8) -> str:
     """'a.py, b.py and 12 more'"""
-    paths = list(paths)
+    paths = [one_name(path) for path in paths]
     more = len(paths) - shown
     if more <= 0:
         return ", ".join(paths)
@@ -85,6 +104,7 @@ class _Turn:
     ran: Counter = field(default_factory=Counter)  # what it ran that no undo takes back
     lost: list = field(default_factory=list)  # (path, why): changed by a command, not kept
     unseen: list = field(default_factory=list)  # why what a command changed is not known
+    request: str = ""  # what the person typed, for a message to the model
 
 
 def kept_line(folder: str) -> str:
@@ -138,6 +158,9 @@ class FileHistory:
         self.review = None
         # What a command changes (command_changes.Watch), from the first one on.
         self.watch = None
+        self._newest: Optional[_Turn] = None  # the last message to the model
+        self._stopped = False  # and it did not run to its end
+        self.reopened = False  # the session was, so what came before it is not here
 
     def __len__(self) -> int:
         return len(self._stack)
@@ -150,6 +173,14 @@ class FileHistory:
         if last.start != now or last.ran or last.lost:
             self._turns.append(_Turn(now))
         return now
+
+    def begin_request(self, text: str) -> None:
+        """This turn is a message to the model. It counts as stopped until end_request."""
+        self._newest, self._stopped = self._turns[-1], True
+        self._newest.request = " ".join(str(text).split())
+
+    def end_request(self, finished: bool) -> None:
+        self._stopped = not finished
 
     def note_ran(self, what: str, unseen: str = "") -> None:
         """This turn ran something whose effects no undo can take back in full ("command").
@@ -308,12 +339,22 @@ class FileHistory:
             changes, self._left = [c for _, c in self._left], []
             return self._put_back(changes, self.position(), force=True)
         if i is None:
-            raise ToolError("Nothing to undo: no file changes recorded in this session.")
+            raise ToolError(NOTHING_SINCE if self.reopened else NOTHING)
+        if self._turns[i] is not self._newest:
+            self._stopped = False  # the person went back past it: not asked again
         turn = self._turns[i]
         ran, turn.ran = turn.ran, Counter()
         done = self._take_back(turn.start, force)
         done.ran, done.unseen = ran, turn.unseen
         return done
+
+    def earlier_request(self) -> Optional[tuple[str, str]]:
+        """(the request the next undo() takes back, the newest one) when the newest was stopped
+        and there is nothing of it to take back, else None."""
+        i = self._last_turn()
+        if i is None or not self._stopped or self._turns[i] is self._newest:
+            return None
+        return self._turns[i].request, self._newest.request
 
     def more_to_undo(self) -> bool:
         return self._last_turn() is not None

@@ -47,6 +47,28 @@ def clean_output(text: str) -> str:
     return crashreport.redact(text)
 
 
+# A key, or a password with the name or the address it is known by. A value ends at a quote or a
+# bracket here: in a minified file `token:` is followed by thousands of characters of code.
+_WHOLE = re.compile(
+    r"(?i:(?:(?:token|auth|password|passwd|secret|api[_-]?key)[\"']?\s*[=:]|Bearer\s)\s*"
+    r"[\"'`]?[^\s\"'`,;<>(){}\[\]]+)"
+    r"|://[^/\s:@]+:[^/\s@]+@|" + _CREDENTIAL.pattern
+)
+_LOOK = 10_000  # no key is longer
+
+
+def part(text: str, start: int, end: int) -> str:
+    """text[start:end], with [redacted] for a key that the cut would split: nothing knows half a
+    key as a key, so no later cleaning would find it. A key that is whole in it stays."""
+    out, at = [], start
+    for found in _WHOLE.finditer(text, max(0, start - _LOOK), end + _LOOK):
+        a, b = found.span()
+        if b > at and a < end and (a < start or b > end):
+            out += [text[at : max(a, at)], "[redacted]"]
+            at = min(b, end)
+    return "".join(out) + text[at:end]
+
+
 def redact(text: str) -> str:
     """Nothing credential-shaped: setup output's redaction (clean_output), the
     room's (memory.compile._CREDENTIAL), and a key a cut left at the end (_TAIL)."""

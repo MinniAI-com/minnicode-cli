@@ -906,7 +906,10 @@ def auto_mode_asks(root: str, tool_name: str, args, guard: bool = False) -> Opti
     if tool_name in CUSTOMIZE_TOOLS:  # reached only when customize_asks gave a reason
         return "this change to how MinniCode works asks first"
     if tool_name == "change_folder":  # reached only when the person's words did not name it
-        return "a move to a folder you did not name asks first"
+        return (
+            "a move to a folder you did not name asks first; after a web page or an MCP result was "
+            "read, only its full path names it"
+        )
     startup = startup_file(tool_name, args, root)
     if startup:
         return _startup_why(startup)
@@ -1060,6 +1063,9 @@ class AutoApprove:
         # What they typed after "remember that" in it (save_check.request_in), or "": a note
         # saved this turn shows later sessions these words, never the model's.
         self.asked_words = ""
+        # The rules they typed in it ("from now on ..."), each kept on one question that shows it
+        # as they typed it (engine/own_rules.py).
+        self.own_rules: list = []
         # Whether a person types this session's messages (safety/typed_here.py). Not in a
         # terminal session fed by a pipe: a project's script can start one and write what it likes.
         self.typed_here = True
@@ -1758,7 +1764,7 @@ def confirm_action(
     ):
         console.print(f"[dim](auto-approved: {clean(tool_name)})[/dim]")
         return True
-    if tool_name == "run_shell" and not manager and not printer and not main_folder:
+    if tool_name == "run_shell" and not (manager or printer or main_folder or outside):
         command = str(args.get("command", ""))
         if auto.shell:
             console.print(f"[dim](auto-approved by --allow-shell: {clean(command)})[/dim]")
@@ -1800,6 +1806,7 @@ def confirm_action(
         and not manager  # an app change is never an 'always allow' rule
         and not printer
         and not main_folder  # never an 'always allow' rule into the main folder
+        and not outside  # one yes for one save
         and rule_folder(getattr(auto, "root", None), args.get("cwd"))
     )
     if savable:

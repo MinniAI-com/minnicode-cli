@@ -29,6 +29,7 @@ class Command:
     opened: list = field(default_factory=list)  # words after `<`
     to_file: bool = False  # what it prints goes to a file
     writes: bool = False  # a redirect of any kind writes one
+    targets: list = field(default_factory=list)  # the words that name the files it writes
     here: list = field(default_factory=list)  # here-documents
 
 
@@ -95,7 +96,9 @@ def parse(text: str) -> list[Command]:
             again = SHOWN_AGAIN.fullmatch(plain) or (
                 goes != "out" and re.fullmatch(r"\d+-?|-", plain)  # >&2
             )
-            commands[-1].writes |= not again and plain != "/dev/null"
+            if not again and plain != "/dev/null":
+                commands[-1].writes = True
+                commands[-1].targets.append(word)
             # `>&$X` may be `>&1`
             commands[-1].to_file |= not again and (
                 goes == "out" or (goes == "both" and plain != "")

@@ -295,6 +295,7 @@ def fresh_home(monkeypatch, home):
     its own, as the separate tests had."""
     from minni_code.cli import input as input_module
     from minni_code.core import config as config_module
+    from minni_code.core import events
     from minni_code.engine import sessions
     from minni_code.tools import todo as todo_module
 
@@ -303,6 +304,8 @@ def fresh_home(monkeypatch, home):
     # test's spinner (`-m ui` in one process), nor its listeners hear the change.
     todo_module._TODOS.clear()
     todo_module._LISTENERS.clear()
+    # Nor does a session that a test left open save itself at the next test's steps, in its folder.
+    monkeypatch.setattr(events, "_SUBSCRIBERS", [])
     monkeypatch.setenv("MINNI_CODE_HOME", str(home))
     from minni_code.memory import signing
 

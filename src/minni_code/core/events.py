@@ -39,6 +39,13 @@ class StepFinished:
 
 
 @dataclass(frozen=True)
+class ReplyKept:
+    """The step's reply is in the conversation, before any call in it runs."""
+
+    step: int
+
+
+@dataclass(frozen=True)
 class ToolCallStarted:
     call_id: str
     name: str

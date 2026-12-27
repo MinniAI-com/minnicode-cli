@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Optional
 
 from minni_code.core import toolresult
-from minni_code.llm.quality import ContentQualityError, looks_collapsed
+from minni_code.llm.quality import LOOPED, CallWatch, ContentQualityError, looks_collapsed
 
 if TYPE_CHECKING:  # httpx loads with the first request, not with this module
     import httpx
@@ -229,6 +229,16 @@ class ProviderHTTPError(Exception):
         self.request_id = typed.get("request_id") or _header(self.headers, "x-request-id")
 
 
+class CutOff(ProviderHTTPError):
+    """The stream ended with no finish_reason and no [DONE]: something between the model and here
+    closed it, and what came is a part of the answer. `reply` is that part, as a done event has
+    it."""
+
+    def __init__(self, reply: Optional[dict] = None):
+        super().__init__(None, "the answer broke off before its end")
+        self.reply = reply
+
+
 def typed_error(text: str) -> dict:
     """The gateway's {"error": {"code": "<word>", ...}} body (or the error object alone), or {}.
     Only a word code counts: a provider's numeric code stays its status."""
@@ -421,14 +431,14 @@ def _retry_after_header(e: ProviderHTTPError) -> ProviderHTTPError:
     return e
 
 
-def _check_collapse(content: Optional[str], tool_calls) -> None:
+def _check_collapse(content: Optional[str]) -> None:
+    """What the model says, never its calls: a file may repeat itself (quality.LOOP_IN_A_CALL),
+    and a whole reply is paid for already."""
     if content and looks_collapsed(content):
-        raise ContentQualityError("response content looks like a repetition collapse")
-    for tc in tool_calls or []:
-        if looks_collapsed(tc["function"]["arguments"] or ""):
-            raise ContentQualityError("tool call arguments look like a repetition collapse")
+        raise ContentQualityError(LOOPED)
 
 
+_WRITTEN_CALL = re.compile(r"\s*(?:\{|\[\s*\{|```(?:json)?\s*[\[{]|<tool_call>)")
 _FENCED = re.compile(r"^\s*(?:```(?:json)?|<tool_call>)\s*(.*?)\s*(?:```|</tool_call>)\s*$", re.S)
 
 
@@ -498,7 +508,7 @@ def complete(http: "httpx.Client", spec: ProviderSpec, key: str, model: str, **c
     content = strip_thinking(msg.get("content"))
     if spec.name == "local" and not tool_calls:
         content, tool_calls = text_tool_calls(content, call.get("tools"))
-    _check_collapse(content, tool_calls)
+    _check_collapse(content)
     return {
         "message": {"role": "assistant", "content": content, "tool_calls": tool_calls},
         "finish_reason": choice.get("finish_reason"),
@@ -595,7 +605,9 @@ def _read_stream(resp, spec, model, call, started, stall_after, silent, first_wa
     text_tail = ""
     since_check = 0
     calls: dict[int, dict] = {}
+    watches: dict[int, CallWatch] = {}
     finish_reason = None
+    ended = False
     usage = None
     got_data = False
     last_data = started
@@ -635,6 +647,7 @@ def _read_stream(resp, spec, model, call, started, stall_after, silent, first_wa
                 )
         raw = line[len("data:") :].strip()
         if raw == "[DONE]":
+            ended = True
             break
         try:
             chunk = json.loads(raw)
@@ -659,10 +672,15 @@ def _read_stream(resp, spec, model, call, started, stall_after, silent, first_wa
             yield ("text", piece)
             text_tail = (text_tail + piece)[-400:]
             since_check += len(piece)
-            if since_check >= _CHECK_EVERY:
+            if spec.name == "local" and _WRITTEN_CALL.match("".join(text_parts[:20])):
+                # A small local model writes its call as text (text_tool_calls).
+                watch = watches.setdefault(-1, CallWatch(_CHECK_EVERY))
+                if watch.loops(text_tail, len(piece)):
+                    raise ContentQualityError(LOOPED)
+            elif since_check >= _CHECK_EVERY:
                 since_check = 0
                 if looks_collapsed(text_tail):
-                    raise ContentQualityError("streamed text looks like a repetition collapse")
+                    raise ContentQualityError(LOOPED)
         for tc in delta.get("tool_calls") or []:
             slot = tc.get("index")
             if not isinstance(slot, int):
@@ -671,7 +689,7 @@ def _read_stream(resp, spec, model, call, started, stall_after, silent, first_wa
                 slot = max(calls, default=0)
                 if tc.get("id") and calls.get(slot, {}).get("id") not in (None, tc["id"]):
                     slot += 1
-            entry = calls.setdefault(slot, {"id": None, "name": None, "arguments": "", "since": 0})
+            entry = calls.setdefault(slot, {"id": None, "name": None, "arguments": ""})
             fn = tc.get("function") or {}
             if tc.get("id"):
                 entry["id"] = tc["id"]
@@ -683,13 +701,9 @@ def _read_stream(resp, spec, model, call, started, stall_after, silent, first_wa
                 # "still waiting for the model" (a 64 s call would show no tokens while
                 # LLMService streamed 400 pieces).
                 yield ("progress", len(fn["arguments"]))
-                entry["since"] += len(fn["arguments"])
-                if entry["since"] >= _CHECK_EVERY:
-                    entry["since"] = 0
-                    if looks_collapsed(entry["arguments"]):
-                        raise ContentQualityError(
-                            "streamed tool call arguments look like a repetition collapse"
-                        )
+                watch = watches.setdefault(slot, CallWatch(_CHECK_EVERY))
+                if watch.loops(entry["arguments"], len(fn["arguments"])):
+                    raise ContentQualityError(LOOPED)
         if choice.get("finish_reason"):
             finish_reason = choice["finish_reason"]
     tool_calls = None
@@ -705,18 +719,14 @@ def _read_stream(resp, spec, model, call, started, stall_after, silent, first_wa
     content = strip_thinking("".join(text_parts) or None)
     if spec.name == "local" and not tool_calls:
         content, tool_calls = text_tool_calls(content, call.get("tools"))
-    yield (
-        "done",
-        {
-            "message": {
-                "role": "assistant",
-                "content": content,
-                "tool_calls": tool_calls,
-            },
-            "finish_reason": finish_reason,
-            "usage": usage,
-        },
-    )
+    reply = {
+        "message": {"role": "assistant", "content": content, "tool_calls": tool_calls},
+        "finish_reason": finish_reason,
+        "usage": usage,
+    }
+    if finish_reason is None and not ended:  # some leave the reason out, and send [DONE]
+        raise CutOff(reply)
+    yield ("done", reply)
 
 
 def catalog_limits(http: "httpx.Client", spec: ProviderSpec) -> dict:

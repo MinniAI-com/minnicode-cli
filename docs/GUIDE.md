@@ -109,7 +109,7 @@ The account does not keep your memory, conversations or settings yet, and nothin
   everyday Chrome is never touched. It never types a password or card number.
 - **Changed your mind?** `/undo` takes back the files MinniCode changed in its last turn, by a command
   or an MCP tool too in a project with git, and leaves alone a file you have typed in since; `/diff`
-  shows what changed.
+  shows what changed. Undo first, close after: a session you open again starts with an empty `/undo`.
 - **Stop it.** Esc stops what it is doing and keeps the work done so far.
 - **Steer it.** Type while it works and press Enter: it reads your message at its next step,
   without stopping.
@@ -119,7 +119,8 @@ The account does not keep your memory, conversations or settings yet, and nothin
   for other coding agents and writes it after your yes.
 - **Pick up where you left off.** `minnicode --continue` resumes your last session in this
   folder, on the model it was on (if that provider is no longer set up, or the model is paid,
-  it says which model it carries on with instead).
+  it says which model it carries on with instead). If the window was closed in the middle of a
+  request, it says at which step and which files had changed by then; type `continue`.
 - **Work in another folder.** Ask ("let's work in C:\Apps\my-app", "make a folder called demo and
   work there") or type `/cd <folder>`. The conversation moves with it, and that folder's own
   settings, notes and auto mode apply from then on. A folder your own message names moves at once;
@@ -134,7 +135,7 @@ The account does not keep your memory, conversations or settings yet, and nothin
 MinniCode can also use tools from other apps, such as Notion, GitHub, Jira or a database,
 through MCP (the Model Context Protocol). None are set up to begin with.
 
-- **GitHub comes first:** until GitHub is connected, MinniCode asks `Connect GitHub? [Y/n/never]` when a
+- **GitHub comes first:** until GitHub is connected, MinniCode asks `Connect GitHub?` when a
   session starts (and once more when a message is about an issue, a PR or GitHub). Enter connects it;
   `Not now` skips the start question for 7 days; `never` stops the question. Once connected it connects at the start of every session, and the model
   uses its tools for GitHub work instead of `gh` or curl. Or connect it yourself: `/mcp add github`. It signs in with your GitHub CLI login (`gh auth login`), or with a
@@ -468,7 +469,8 @@ Flags (all optional):
 | `--provider`, `--model` | Override the config (see Config file below). |
 | `--nvidia-api-key`, `--openrouter-api-key` | Use this key for this run (one-shot runs need one if none is saved). |
 
-Sessions are saved after every turn, so a closed terminal or a crash never loses the context;
+Sessions are saved when you send a request and after every step MinniCode takes, so a closed
+terminal or a crash loses no more than the command that ran;
 `minni --continue` picks up where you left off, always with the current system prompt.
 
 **Approvals.** Each risky step is shown in a box (the file and its numbered diff, or the command) with an arrow-key menu under it: Yes; Yes and don't ask again (all edits this session, or this command in this folder); No, try something else; or No and stop to tell MinniCode what to do instead (Esc). Numbers and the typed answers below work too. File edits start on Yes and are undoable with
@@ -572,7 +574,7 @@ approval prompt, and hands the output to the model as context for your next ques
 | `/reflect` | one reusable note about the task just finished, saved if offered |
 | `/status` | root, memory file, test command, branch, git status, provider/model, approvals, session usage, undo depth, current todos |
 | `/diff [path]` | unstaged git diff |
-| `/undo` | put back every file the agent changed in its last turn (no git needed); repeat to go further back. A file that changed since, by you or by a program, stays as it is and is named; `/undo force` puts that one back too, after keeping a copy of it in MinniCode's home and printing where. In a project with git this covers what a command or an MCP tool changed: a line after each one names the files, text you had not committed included. Whatever such a file held until `/undo` is kept for 30 days, in a folder it names. Not covered, and said: a folder with no git, files git ignores or outside the folder, files over 5 MB, secrets files, git's own steps, and a program left running |
+| `/undo` | put back every file the agent changed in its last turn (no git needed); repeat to go further back. After a request you stopped before it changed a file, it names the one before and asks first. A session opened again (`--continue`, `/cd`) starts with nothing to take back. A file that changed since, by you or by a program, stays as it is and is named; `/undo force` puts that one back too, after keeping a copy of it in MinniCode's home and printing where. In a project with git this covers what a command or an MCP tool changed: a line after each one names the files, text you had not committed included. Whatever such a file held until `/undo` is kept for 30 days, in a folder it names. Not covered, and said: a folder with no git, files git ignores or outside the folder, files over 5 MB, secrets files, git's own steps, and a program left running |
 | `/test` | run the project's configured `test_command` (see Config file) |
 | `/plan <task>` | ask for a numbered plan only, tools disabled; `/go` then executes it |
 | `/clear` | forget the conversation, keep the session open |
@@ -1086,7 +1088,8 @@ undoes the last customization.
   researcher, reviewer, security-reviewer, tester.
 - **It learns from you.** Correct it the same way twice in a session ("no, use uv", later "I
   told you, use uv") and the terminal asks once whether to keep it as a standing instruction,
-  for every project or this one. Nothing is kept without your yes. `/instructions check` shows
+  for every project or this one. Nothing is kept without your yes. Say it as a rule ("from now on
+  commit after every step") and one question shows your own words and asks where they apply. `/instructions check` shows
   what the enforced rules stopped or reminded this session; a rule with no enforced part is the
   model's to follow, and MinniCode does not claim to know whether it did.
 - **Just ask.** Every setting and everything above can be changed by telling MinniCode in your
