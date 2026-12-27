@@ -18,6 +18,7 @@ import subprocess
 from pathlib import Path
 from typing import Optional
 
+from minni_code.core import kept_output
 from minni_code.tools import shell
 from minni_code.tools.fs import ToolError, _refuse_secret, _resolve, assert_allowed_root
 
@@ -64,7 +65,11 @@ def summarize_output(output: str, exit_code: int) -> str:
     lines = output.splitlines()
     summary = next((ln for ln in reversed(lines) if _PYTEST_SUMMARY.match(ln.strip())), None)
     if summary is None:
-        tail = "\n".join(lines[-30:]).strip()
+        tail = "\n".join(lines[-30:])
+        if len(tail) > MAX_CHARS:  # one line may be a megabyte
+            tail = tail[-MAX_CHARS:]
+            tail = tail[kept_output.whole_from(tail) :]
+        tail = tail.strip()
         return f"exit code: {exit_code}\n{tail}" if tail else f"exit code: {exit_code}\n(no output)"
 
     picked: list[str] = []

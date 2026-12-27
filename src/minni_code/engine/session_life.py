@@ -32,7 +32,7 @@ from minni_code.custom import checks as custom_checks
 from minni_code.custom import hooks as custom_hooks
 from minni_code.custom import levels as custom_levels
 from minni_code.custom import skills
-from minni_code.engine import agent, capture_fields, sessions
+from minni_code.engine import agent, capture_fields, cut_turn, sessions
 from minni_code.engine.agent import (
     _claude_cli,
     _report_backend_error,
@@ -51,6 +51,7 @@ from minni_code.engine.compaction import evict_stale
 from minni_code.engine.turn_record import _accumulate_usage
 from minni_code.llm import claudecli, requests_today
 from minni_code.llm import limits as limits_mod
+from minni_code.llm.client import CUT as CUT_OFF
 from minni_code.llm.client import BackendError, answered_route
 from minni_code.llm.direct import DirectClient
 from minni_code.memory import ENV_ACK, ensure_environment, load_system_prompt, notes_trust
@@ -259,6 +260,7 @@ def plan_turn(state: SessionState, task: str) -> bool:
     console, cfg = state.console, state.cfg
     request = {"role": "user", "content": PLAN_INSTRUCTION + memory_loader.neutralize(task)}
     state.messages.append(request)
+    _save_session(state, interrupted_at=1, interrupted={cut_turn.SINCE: time.time()})
     try:
         with interrupt.watching(_can_watch_keys(console)):
             try:
@@ -305,6 +307,8 @@ def plan_turn(state: SessionState, task: str) -> bool:
     plan = result["message"]["content"]
     state.messages.append({"role": "assistant", "content": plan, "tool_calls": None})
     state.last_plan = plan
+    if result.get("finish_reason") in ("length", CUT_OFF):
+        console.print("[yellow]The plan above is not whole: it broke off before its end.[/yellow]")
     console.print("[dim]Type /go to execute this plan, or keep chatting to refine it.[/dim]")
     return True
 
@@ -479,9 +483,11 @@ def _capture_snapshot(state: SessionState) -> dict:
     return capture_fields.snapshot(state.stats, state.messages, outside)
 
 
-def _save_session(state: SessionState, interrupted_at: int = 0) -> None:
+def _save_session(
+    state: SessionState, interrupted_at: int = 0, interrupted: Optional[dict] = None
+) -> None:
     # state.save_sessions: --no-save, the config file, or /settings mid-session.
-    if not state.save_sessions:
+    if not state.save_sessions or not state.session_id:
         return
     try:
         sessions.save(
@@ -491,6 +497,7 @@ def _save_session(state: SessionState, interrupted_at: int = 0) -> None:
             state.session_usage,
             calls=getattr(state.client, "calls", None),
             interrupted_at=interrupted_at,
+            interrupted=interrupted,
             capture=_capture_snapshot(state),
             delivered=memory_delivery.session_record(state.loaded_nested_memory),
             known_files=dict(getattr(state.auto, "known_files", {})),
@@ -703,6 +710,7 @@ def start_session(
     session_id = sessions.new_session_id()
     todo.clear_todos()
 
+    cut = None
     if resume:
         # Always use the current system prompt: the saved one may predate a
         # memory-file edit, and it is never what the user wants to keep.
@@ -723,6 +731,7 @@ def start_session(
         # A resumed session's earlier turns are all over: any large tool
         # result in them is pure resend cost from here on.
         evict_stale(messages, len(messages), cfg.evict_tool_results_over)
+        cut = cut_turn.mend(messages, resume, cfg.root)
     # Live facts go in as their own turn, never in the system prompt.
     ensure_environment(messages, cfg)
 
@@ -762,15 +771,13 @@ def start_session(
     if resume:
         console.print(
             f"[dim]resumed session {session_id}: {len(messages) - 1} messages, "
-            f"{sessions._turns(resume.get('messages', []))} earlier turn(s)[/dim]\n"
+            f"{sessions._turns(resume.get('messages', []))} earlier turn(s). {UNDO_STARTS}[/dim]\n"
         )
-        if resume.get("interrupted_at_step"):
-            console.print(
-                f"[yellow]The last turn stopped part way, at step "
-                f"{int(resume['interrupted_at_step'])}.[/yellow] [dim]Its file changes are on "
-                "disk and the conversation up to that step is kept; send a message to carry "
-                "on.[/dim]\n"
-            )
+        state.history.reopened = True
+        if cut:
+            line, under = cut.for_person()
+            console.print(f"[yellow]{escape(line)}[/yellow]")
+            console.print(f"[dim]{escape(chr(10).join(under))}[/dim]\n")
     if put_away:
         from minni_code.memory import upkeep
 
@@ -1053,7 +1060,12 @@ def handle_input(state: SessionState, user_input: str) -> str:
 
     user_input = take_attachments(state, user_input)
     _finish_background_compact(state)
+    if _git_was_made(state):
+        from minni_code.memory import ensure_environment
+
+        ensure_environment(state.messages, cfg)
     turn_start = len(state.messages)
+    state.history.begin_request(typed or user_input)
     state.finished = run_turn(
         console,
         cfg,
@@ -1070,6 +1082,7 @@ def handle_input(state: SessionState, user_input: str) -> str:
         todos_from_host=todos_from_host,
         typed=typed,
     )
+    state.history.end_request(state.finished)
     if agents_draft is not None:
         from minni_code.memory import agents_file
 
@@ -1100,17 +1113,49 @@ def handle_input(state: SessionState, user_input: str) -> str:
     return "turn"
 
 
+def _git_was_made(state: SessionState) -> bool:
+    """The model was told that the folder is in no git repository, and it is one by now. Other
+    changes of git's state wait for the next ENVIRONMENT turn, which costs tokens."""
+    from minni_code.memory import loader
+
+    told = [m for m in state.messages if loader.is_environment_turn(m)]
+    return (
+        bool(told)
+        and loader.NO_GIT in str(told[-1].get("content"))
+        and os.path.exists(os.path.join(state.cfg.root, ".git"))
+    )
+
+
 def _step_saver(state: SessionState):
-    """Save the conversation at the start of every step after the first one of a turn: the
-    rounds before it are complete, so a crash mid-turn loses at most the step in flight."""
+    """Save the conversation when a request is sent, at each step, when the model's reply is in
+    and after each call: a closed window loses the call that ran, never the request or a call
+    that was done. `cut_turn.mend` reads what is noted beside it."""
+    at = {"step": 1, "since": 0.0, "running": False}
+
+    def save() -> None:
+        if not at["running"]:
+            return
+        noted = {cut_turn.SINCE: at["since"], cut_turn.WAITING: interrupt.queued()}
+        _save_session(state, interrupted_at=at["step"], interrupted=noted)
 
     def on_event(event) -> None:
-        if isinstance(event, events.StepStarted) and event.step > 1:
-            _save_session(state, interrupted_at=event.step)
+        if isinstance(event, events.TurnStarted):
+            at.update(step=1, since=time.time(), running=True)
+        elif isinstance(event, events.TurnEnded):
+            at["running"] = False  # handle_input saves the finished turn
+        elif isinstance(event, events.StepStarted):
+            at["step"] = event.step
+            if event.step == 1:
+                return  # saved a moment ago, when the request was sent
+        elif not isinstance(event, (events.ReplyKept, events.ToolCallFinished)):
+            return
+        save()
 
+    interrupt.WATCHER.on_queued = save  # a message sent while a long command runs
     return on_event
 
 
+UNDO_STARTS = "/undo takes back only what changes from here on."
 RESUME_NOTE = "Session saved. minnicode --continue picks it up."
 
 
@@ -1120,6 +1165,7 @@ def end_session(state: SessionState) -> None:
     if state.step_saver is not None:
         state.step_saver()
         state.step_saver = None
+        interrupt.WATCHER.on_queued = None
     if state.pending_summary is not None:
         state.pending_summary.cancel()  # the session ends with its history as it is
         state.pending_summary = None
@@ -1266,6 +1312,8 @@ def run_session(
     # One line, never a question, when a plugin from Claude Code is new (custom/plugins).
     commands_mod.offer_plugins(state)
 
+    for text in (resume or {}).get(cut_turn.WAITING) or []:
+        interrupt.queue_message(str(text))  # typed while the cut turn worked: in the prompt again
     if carry_on:
         console.print(f"[dim](now working in {ui.clean(cfg.root)})[/dim]")
         handle_input(state, carry_on)
@@ -1284,10 +1332,7 @@ def run_session(
         # sent after its last step, or a draft never sent) starts the next prompt.
         leftover = interrupt.take_leftover()
         if leftover:
-            console.print(
-                "[dim](what you typed while MinniCode worked is in the prompt: Enter sends "
-                "it)[/dim]"
-            )
+            console.print("[dim](what you typed before is in the prompt: Enter sends it)[/dim]")
         try:
             if leftover:
                 user_input = reader.read(ui.prompt_text(), default=leftover).strip()

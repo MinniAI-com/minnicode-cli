@@ -11,7 +11,7 @@ from rich.console import Console
 
 from minni_code.cli.commands import handle_command
 from minni_code.core import config as config_module
-from minni_code.core import copies
+from minni_code.core import copies, interrupt
 from minni_code.custom import hooks as custom_hooks
 from minni_code.engine import agent, history, session_life
 from minni_code.mcp import tools as mcp_tools
@@ -340,3 +340,72 @@ def test_what_undo_takes():
             ("/undo a.py", "usage: /undo, or /undo force"),
         ],
     )
+
+
+# --- after a request that was stopped --------------------------------------------------------
+
+
+@pytest.fixture
+def asked(monkeypatch):
+    """The question /undo asks, and the answer it gets."""
+    from minni_code.tools import help_tools
+
+    seen = []
+
+    def choice(console, ask, why, yes_label="", no_label=""):
+        seen.append(why)
+        return choice.answer
+
+    choice.answer, choice.seen = "no", seen
+    monkeypatch.setattr(help_tools, "ask_choice", choice)
+    return choice
+
+
+def _stop(session, text, *rounds):
+    """A request that Esc ends before its next step."""
+    session.state.client = Scripted([*rounds, interrupt.Interrupted()])
+    session_life.handle_input(session.state, text)
+
+
+def test_undo_after_a_stopped_request_names_the_one_before_and_asks(session, asked):
+    """It took back 30 files of the finished request before, without a word."""
+    session.do([_new("a.py"), _new("b.py")])
+    _stop(session, "write odd notes one by one")
+    assert "Nothing was taken back" in session.undo()
+    assert (session.root / "a.py").exists()
+    [why] = asked.seen
+    assert '("write odd notes one by one") changed no file' in why
+    assert 'take back "go on": a.py, b.py.' in why
+
+    asked.answer = "yes"
+    assert "Undid the last changes to 2 files: a.py, b.py." in session.undo()
+    assert not (session.root / "a.py").exists() and len(asked.seen) == 2
+
+
+def test_undo_of_a_stopped_requests_own_files_asks_nothing(session, asked):
+    session.do([_new("a.py")])
+    _stop(session, "one more", [_new("b.py")])
+    assert "b.py" in session.undo() and asked.seen == []
+    asked.answer = "yes"  # once more goes past it, so it is named and asked
+    assert "a.py" in session.undo() and 'take back "go on"' in asked.seen[0]
+
+
+def test_undo_past_a_request_that_only_answered_asks_nothing(session, asked):
+    session.do([_new("a.py")])
+    session.state.client = Scripted(["Two and two is four."])
+    session_life.handle_input(session.state, "what is 2 + 2?")
+    assert "a.py" in session.undo() and asked.seen == []
+
+
+def test_a_session_opened_again_says_that_undo_starts_empty(tmp_path, monkeypatch):
+    monkeypatch.setenv("MINNI_NVIDIA_API_KEY", "test-key")
+    cfg = config_module.Config(provider="nvidia", model="m", root=str(tmp_path))
+    saved = {"id": "s1", "messages": [{"role": "user", "content": "hi"}]}
+    screen = io.StringIO()
+    state, _ = session_life.start_session(cfg, Console(file=screen, width=300), None, resume=saved)
+    try:
+        assert "/undo takes back only what changes from here on." in screen.getvalue()
+        assert handle_command("/undo", state)
+        assert "since this session was opened again" in screen.getvalue()
+    finally:
+        session_life.end_session(state)

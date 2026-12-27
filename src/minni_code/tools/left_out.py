@@ -115,8 +115,10 @@ def _commands(text: str) -> Optional[list[list[_Word]]]:
             elif c == '"':
                 close_at = text.find('"', i + 1)
                 inside = text[i + 1 : close_at]
-                if close_at < 0 or "\\" in inside or "`" in inside or "$(" in inside:
-                    return None  # where the quote ends is not certain
+                if close_at < 0 or "`" in inside or "$(" in inside:
+                    return None
+                if re.search(r"\\(?![^\\$\n])", inside):
+                    return None  # where the quote ends is not certain; `"/\*"` keeps its backslash
                 word.exact = word.exact and "$" not in inside
                 word.text += inside
                 i = close_at

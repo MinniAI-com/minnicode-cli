@@ -8,12 +8,11 @@ project are not seen.
 """
 
 import fnmatch
-import glob
 import os
 import re
 
 from minni_code.memory import notes_trust
-from minni_code.tools import shell
+from minni_code.tools import found_writes, one_look, shell
 from minni_code.tools.shell_text import parse
 
 _WORDS = re.compile(r"[\s\"'=(),;|&<>]+")
@@ -27,8 +26,11 @@ _SED_PRINTS = re.compile(r"[\d,$]+p")
 _MAX_FOUND = 2000  # files looked at behind one wildcard
 
 
+@one_look.one_question()
 def may_write(command: str, cwd: str) -> bool:
-    return notes_trust.kept_here() and _names_a_note(command, cwd) and not _only_reads(command)
+    if notes_trust.kept_here() and _names_a_note(command, cwd) and not _only_reads(command):
+        return True
+    return found_writes.may_write(command, cwd)
 
 
 def _names_a_note(command: str, cwd: str) -> bool:
@@ -47,10 +49,10 @@ def _is_a_note(word: str, cwd: str) -> bool:
         name = word.rpartition("/")[2].lower()
         if name.strip("*.") and any(fnmatch.fnmatchcase(n, name) for n in notes_trust.names_here()):
             return True  # `sed -i s/a/b/ *.md`, in whatever folder it is by then
-        for n, found in enumerate(glob.iglob(path)):
+        for n, found in enumerate(one_look.fits(path)):
             if n >= _MAX_FOUND or notes_trust.is_own(os.path.realpath(found)):
                 return True
-    except (OSError, ValueError, re.error):
+    except (OSError, ValueError, re.error, one_look.TooMany):
         return True
     return False
 

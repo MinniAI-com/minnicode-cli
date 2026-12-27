@@ -395,6 +395,7 @@ class BackgroundSummary:
     def __init__(self, work, messages: list[dict], start: int, end: int):
         self.start = start
         self.started = time.monotonic()
+        self._ended: Optional[float] = None
         # The objects themselves, not their ids: an id can be reused once an object is gone.
         self._covered = tuple(messages[start:end])
         self._holder = messages
@@ -409,12 +410,17 @@ class BackgroundSummary:
             except BaseException as e:  # noqa: BLE001 - handed to adopt()
                 self._error = e
             finally:
+                self._ended = time.monotonic()
                 self._done.set()
 
         threading.Thread(target=run, name="background-summary", daemon=True).start()
 
     def done(self) -> bool:
         return self._done.is_set()
+
+    def took(self) -> float:
+        """The seconds the summary itself needed: it is taken up at the person's next message."""
+        return (self._ended or time.monotonic()) - self.started
 
     def wait(self, timeout: Optional[float] = None) -> bool:
         return self._done.wait(timeout)

@@ -3,9 +3,12 @@ command with more words for a program in SAFE, where every option is on its shor
 Anything this file does not know asks. An exact rule can always be saved for the rest."""
 
 import glob
+import os
 import re
 import shlex
 from typing import Optional
+
+from minni_code.tools import one_look
 
 # Plain options per command: no option here names a program to run, a file to write, another
 # folder or another config. "-#" stands for a number (-5). Spelled exactly: git and others
@@ -110,10 +113,10 @@ def _as_typed(word: str, cwd: str) -> bool:
         return False
     if word[:1] in ("*", "?", "["):
         try:
-            found = glob.glob(word, root_dir=cwd or ".")
-        except (OSError, ValueError, TypeError):  # root_dir needs Python 3.10
+            found = list(one_look.fits(os.path.join(glob.escape(cwd or "."), word)))
+        except (OSError, ValueError, one_look.TooMany):
             return False
-        return not any(name.startswith(("-", "@")) for name in found)
+        return not any(os.path.relpath(p, cwd or ".")[:1] in ("-", "@") for p in found)
     return True
 
 

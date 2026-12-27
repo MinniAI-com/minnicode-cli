@@ -1,6 +1,10 @@
+import re
+
 import pytest
 
+from minni_code.tools import search
 from minni_code.tools.search import search_files
+from tests.cases import each_case
 
 
 @pytest.fixture
@@ -84,3 +88,80 @@ def test_a_secret_file_is_never_named(project):
     (project / ".env").write_text("KEY=1\n")
 
     assert search_files(str(project), pattern=r"\.env") == "(no matches)"
+
+
+@pytest.fixture
+def minified(tmp_path):
+    (tmp_path / "static").mkdir()
+    for n in range(4):
+        line = "".join(f"function a{i}(b){{return b*{i}}};" for i in range(9000))
+        line = line[: len(line) // 2] + "THE_TOTAL=1;" + line[len(line) // 2 :]
+        (tmp_path / "static" / f"app{n}.js").write_text(line + "\nshort();\n")
+    return str(tmp_path)
+
+
+def _fits_and_shows_the_match(args, minified):
+    found = search.search_files(minified, path="static", pattern="THE_TOTAL", **args)
+    assert len(found) < 6_000 and found.count("THE_TOTAL=1;") == 4
+    assert "[cut: this line has" in found
+
+
+def test_a_long_line_is_cut_around_its_match(minified):
+    """One search in minified files gave 1.4 million characters, more than any model reads."""
+    rows = [{}, {"context": 2}, {"case_insensitive": True}]
+    each_case(_fits_and_shows_the_match, "args", rows, minified=minified)
+    few = search.search_files(minified, path="static/app1.js", pattern="THE_TOTAL")
+    assert "THE_TOTAL=1;" in few and "short();" in few and len(few) < 1_500
+
+
+def test_a_whole_result_is_capped_and_says_so(tmp_path):
+    for n in range(20):
+        (tmp_path / f"{n:02}.txt").write_text(("word " * 60 + "\n") * 100)
+    found = search.search_files(str(tmp_path), pattern="word", max_results=5_000)
+    assert len(found) < search.MAX_RESULT_CHARS + 200
+    assert "[...capped at 20,000 characters, there is more: narrow the pattern" in found
+    assert found.splitlines()[-2].endswith("word")  # whole lines only
+
+
+def test_an_ordinary_line_is_shown_as_it_is(tmp_path):
+    line = "x = " + "1 + " * 90 + "1"
+    (tmp_path / "a.py").write_text(line + "\n")
+    assert f"a.py:1: {line}" in search.search_files(str(tmp_path), pattern="x =")
+
+
+def test_a_match_at_either_end_of_a_long_line_is_shown():
+    line = "START" + "-" * 5_000 + "END"
+    for word in ("START", "END"):
+        assert word in search._cut(line, re.search(word, line)).split(" [cut")[0]
+
+
+def test_a_cut_line_never_shows_half_a_key():
+    """Half a key is not known as a key, so nothing hides it when the result goes on, as into a
+    report. A key that is whole in the line stays as it is."""
+    from minni_code.safety import redact
+
+    key = "sk-" + "ant-" + "Ab3dE9fGh1" * 9
+    word = "hunter" + "TwoHunterTwo" * 3
+    token = "eyJ" + ".".join("hbGciOiJIUzI1NiJ9" * 20 for _ in range(3))
+    rows = [
+        (f'k="{key}";', key, "NEEDLE"),
+        (f'{{"password": "{word}"}}', word, "NEEDLE"),
+        (f"fetch('https://sam:{word}@example.com/x')", word, "NEEDLE"),
+        (f'a.b="{token}"', token, "NEEDLE"),
+        (f'a.b="{token}"', token, token[400:410]),  # the match is inside a key longer than the cut
+    ]
+
+    def case(held, secret, needle):
+        whole = 0
+        for gap in range(0, 420, 3):
+            for text in (held + "z" * gap + ";NEEDLE;", ";NEEDLE;" + "z" * gap + held):
+                line = "var a=1;" * 60 + text + "var b=2;" * 60
+                shown = search._cut(line, re.search(re.escape(needle), line))
+                left = redact.clean_output(shown)
+                pieces = [secret[i : i + 10] for i in range(len(secret) - 9)]
+                assert not any(p in left for p in pieces), (gap, shown)
+                assert len(shown) < search.MAX_LINE_CHARS + 60
+                whole += secret in shown
+        assert whole or len(secret) > search.MAX_LINE_CHARS
+
+    each_case(case, "held, secret, needle", rows)

@@ -357,22 +357,16 @@ HIDDEN_IN_COMMAND = (
 )
 
 
-# A command that plainly takes the child's marks away from what it starts, or gives it others. Not
-# every way to do so is seen.
-_UNMARKS = re.compile(
-    r"(?:(?<!\S)-u\s*|--unset[=\s]|\bunset\s+(?:-\w+\s+|\w+\s+)*|\benv:\\?)MINNI_[A-Z]+_"
-    r"(?:CHILD|TOOLS|OUTSIDE)\b|\bMINNI_[A-Z]+_(?:CHILD|TOOLS|OUTSIDE)\s*="
-    r"|\benv\s+(?:-i|-|--ignore-environment)\s.*minni",
-    re.IGNORECASE,
-)
 MARKS_STAY = (
-    "a MinniCode that this command starts is held to this child agent's rules, so its MINNI_ "
-    "variables stay as they are"
+    "a child agent may start MinniCode only as a plain `minnicode ...`, with its MINNI_ variables "
+    "and the rest of its environment left as they are"
 )
 
 
 def _shell_refusal(command: str) -> Optional[str]:
     from minni_code.cli import ui
+    from minni_code.safety import child_marks
+    from minni_code.tools import shell
 
     # An approval shows the command cleaned (ui.sanitize); one that cleaning would change is
     # refused, so what anyone approves, or a task list's ticked command matches, is what runs.
@@ -380,8 +374,8 @@ def _shell_refusal(command: str) -> Optional[str]:
         return HIDDEN_IN_COMMAND
     if safety._PUBLISH.search(command) or safety._PR_OR_MERGE.search(command):
         return f"publishing, pull requests and merges are {REFUSED_NOTE}"
-    if _UNMARKS.search(command):
-        return MARKS_STAY
+    if child_marks.taken_off(command):
+        return shell.machine_reason(command) or MARKS_STAY  # sudo is refused to everyone
     for name, args in _commands(command):
         if name == "git":
             why = _git_refusal(args)

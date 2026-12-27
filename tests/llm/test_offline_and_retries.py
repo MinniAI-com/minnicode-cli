@@ -1,6 +1,8 @@
 """No network, and a busy provider: MinniCode says which, and shows its retries. No network
 is touched: httpx.MockTransport raises the connection errors."""
 
+import json
+
 import httpx
 import pytest
 
@@ -8,6 +10,7 @@ from minni_code.llm import client as client_mod
 from minni_code.llm import plan as plan_mod
 from minni_code.llm.client import BackendError, MinniClient
 from minni_code.llm.direct import DirectClient
+from tests.cases import each_case
 
 MSGS = [{"role": "user", "content": "hi"}]
 NV_HOST = "integrate.api.nvidia.com"
@@ -61,10 +64,8 @@ def test_one_host_down_and_the_other_busy_is_a_provider_error_not_offline():
     with pytest.raises(BackendError) as e:
         c.turn(MSGS)
     assert not e.value.offline
-    # Every model ended paused after real 503s: nothing more was sent, and the text says so
-    # with the real status, never an invented one.
-    assert "Nothing was sent" in str(e.value)
-    assert "3 failures in a minute, the last a failed connection" in str(e.value)
+    # The model asked last was the one that could not be reached.
+    assert "the connection to" in str(e.value) and "ConnectError" in str(e.value)
 
 
 def test_being_offline_does_not_open_every_models_breaker():
@@ -155,3 +156,86 @@ def test_a_retry_event_never_reaches_the_reply_panel():
     final = ui.stream_assistant(console, Client(), MSGS, None, None, None)
     assert final["message"]["content"] == "Hello"
     assert "retrying" not in console.file.getvalue()
+
+
+class Outage:
+    """No host answers for `seconds` of the client's own waits, then every one does."""
+
+    def __init__(self, seconds, status=None):
+        self.now, self.ends, self.status, self.asked = 1000.0, 1000.0 + seconds, status, []
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def __call__(self, request):
+        self.asked.append(json.loads(request.content)["model"])
+        if self.now < self.ends:
+            if self.status:
+                return httpx.Response(self.status, json={"error": "no"})
+            raise httpx.ReadError("connection reset", request=request)
+        reply = {"choices": [{"message": {"content": "hi"}, "finish_reason": "stop"}]}
+        return httpx.Response(200, json=reply)
+
+
+def _after_an_outage(outage, provider, model):
+    c = DirectClient(
+        openrouter_api_key="sk-or-k",
+        nvidia_api_key="" if provider == "openrouter" else "nvapi-k",
+        sleep=outage.sleep,
+        http=httpx.Client(transport=httpx.MockTransport(outage)),
+        clock=lambda: outage.now,
+    )
+    answer = c.turn(MSGS, provider=provider, model=model)
+    assert answer["message"]["content"] == "hi"
+    return outage.now - outage.ends
+
+
+def _is_back_soon(provider, model, status):
+    waited = _after_an_outage(Outage(20.0, status), provider, model)
+    assert waited <= 15, waited  # it was up to 110 s
+
+
+def test_after_a_short_outage_the_work_goes_on_soon():
+    paid = "anthropic/claude-sonnet-5.6"
+    rows = [
+        ("openrouter", paid, None),
+        ("openrouter", None, None),
+        ("nvidia", None, None),
+        ("nvidia", None, 502),
+        ("openrouter", paid, 500),
+    ]
+    each_case(_is_back_soon, "provider,model,status", rows)
+
+
+def test_a_plans_only_model_is_never_paused():
+    outage = Outage(1e9, 500)
+    runner = plan_mod.Runner(httpx.Client(transport=httpx.MockTransport(outage)))
+    plan = plan_mod.coding_plan("openrouter", "anthropic/claude-sonnet-5.6", "sk-or-k", "")
+    for _ in range(5):
+        with pytest.raises(plan_mod.Failed, match="HTTP 500"):
+            runner.turn(plan, messages=MSGS)
+    assert len(outage.asked) == 5
+
+
+def test_a_pause_a_provider_asked_for_is_kept():
+    outage = Outage(1e9)
+    runner = plan_mod.Runner(httpx.Client(transport=httpx.MockTransport(outage)))
+    plan = plan_mod.coding_plan("openrouter", "anthropic/claude-sonnet-5.6", "sk-or-k", "")
+    runner.breaker.trip(plan[0].model, 60.0, why="it hit a rate limit")
+    with pytest.raises(plan_mod.Failed, match="Nothing was sent"):
+        runner.turn(plan, messages=MSGS)
+    assert outage.asked == []
+
+
+def test_the_wait_on_the_screen_counts_down(monkeypatch):
+    from minni_code.cli import ui
+
+    now = [100.0]
+    monkeypatch.setattr(ui.time, "monotonic", lambda: now[0])
+    spin = ui.SpinnerLine()
+    spin.wait_to_retry({"attempt": 2, "of": 6, "delay": 10.0, "reason": "the connection failed"})
+    assert "the connection failed, retrying in 10s (attempt 2 of 6)" in str(spin.head())
+    now[0] = 106.0
+    assert "retrying in 4s" in str(spin.head())
+    now[0] = 111.0
+    assert "retrying" not in str(spin.head())

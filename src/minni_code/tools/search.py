@@ -26,6 +26,12 @@ from minni_code.tools.fs import (
 
 MAX_RESULTS = 50
 MAX_FILE_BYTES = 1_000_000  # skip anything this big -- almost certainly not source
+# One line of the result, cut around its match, and the whole result. A minified file is one line of
+# 360,000 characters: four of them were 1.4 million characters from one search, more than any
+# model's window, and every later request carried them again.
+MAX_LINE_CHARS = 400
+BEFORE_MATCH = 150
+MAX_RESULT_CHARS = 20_000
 MAX_CONTEXT_LINES = 5
 NAMED_FILES = 5  # file names offered when a content search finds nothing
 # A content search with this few matches, and no context asked for, shows the lines after
@@ -95,7 +101,7 @@ def _walk(start: str) -> _Walk:
 
 def _noted(walk, text: str) -> str:
     """`text` with the walk's stop note, when it stopped early."""
-    return text + (walk.note() if isinstance(walk, _Walk) else "")
+    return _capped(text) + (walk.note() if isinstance(walk, _Walk) else "")
 
 
 def _rel(root: str, full: str) -> str:
@@ -110,6 +116,33 @@ def _rel(root: str, full: str) -> str:
     if rel.startswith(".."):
         rel = full  # outside the working root: give the absolute path back
     return rel.replace(os.sep, "/")
+
+
+def _cut(line: str, match: Optional[re.Match] = None) -> str:
+    """The line, or MAX_LINE_CHARS of it around the match, with how much was left out."""
+    if len(line) <= MAX_LINE_CHARS:
+        return line
+    from minni_code.safety import redact
+
+    start = max(0, match.start() - BEFORE_MATCH) if match else 0
+    start = min(start, len(line) - MAX_LINE_CHARS)
+    end = start + MAX_LINE_CHARS
+    return (
+        ("..." if start else "")
+        + redact.part(line, start, end)
+        + ("..." if end < len(line) else "")
+        + f" [cut: this line has {len(line):,} characters]"
+    )
+
+
+def _capped(text: str) -> str:
+    if len(text) <= MAX_RESULT_CHARS:
+        return text
+    shown = text[:MAX_RESULT_CHARS].rpartition("\n")[0] or text[:MAX_RESULT_CHARS]
+    return (
+        f"{shown}\n[...capped at {MAX_RESULT_CHARS:,} characters, there is more: narrow the "
+        "pattern, the glob or the path, or list the files with output files...]"
+    )
 
 
 def _read_lines(full: str) -> Optional[list[str]]:
@@ -164,7 +197,8 @@ def search_files(
     # before the read.
     named: list[str] = []
     capped = f"\n[...capped at {max_results} results...]"
-    few: list[tuple[str, list[str], list[int]]] = []  # kept while the matches are FEW_HITS or less
+    few: list[tuple[str, list[str], dict]] = []  # kept while the matches are FEW_HITS or less
+    used = 0  # characters in the results so far
     total_hits = 0
     for dirpath, filenames in walk:
         for name in filenames:
@@ -176,7 +210,7 @@ def search_files(
             if compiled is None:
                 results.append(rel)
                 if len(results) >= max_results:
-                    return "\n".join(results) + capped
+                    return _capped("\n".join(results)) + capped
                 continue
 
             if is_secret_path(name):
@@ -188,7 +222,8 @@ def search_files(
             lines = _read_lines(full)
             if lines is None:
                 continue
-            hits = [i for i, line in enumerate(lines) if compiled.search(line)]
+            found = ((i, compiled.search(line)) for i, line in enumerate(lines))
+            hits = {i: match for i, match in found if match}
             if not hits:
                 continue
             total_hits += len(hits)
@@ -199,9 +234,13 @@ def search_files(
             elif output == "count":
                 results.append(f"{rel}: {len(hits)}")
             else:
-                results.extend(_with_context(rel, lines, hits, context))
+                shown = _with_context(rel, lines, hits, context)
+                results.extend(shown)
+                used += sum(map(len, shown))
             if len(results) >= max_results:
-                return "\n".join(results[:max_results]) + capped
+                return _capped("\n".join(results[:max_results])) + capped
+            if used > MAX_RESULT_CHARS:
+                return _capped("\n".join(results))
 
     if show_body and 0 < total_hits <= FEW_HITS:
         out: list[str] = []
@@ -223,11 +262,10 @@ def search_files(
     return _noted(walk, "(no matches)")
 
 
-def _with_body(rel: str, lines: list[str], hits: list[int], prior: list[str]) -> list[str]:
+def _with_body(rel: str, lines: list[str], hits: dict, prior: list[str]) -> list[str]:
     """Few matches: FEW_HITS_BEFORE lines before each and FEW_HITS_AFTER after, numbered like
     read_file's numbered view so an edit can quote it; `--` between groups."""
     out: list[str] = []
-    hit_set = set(hits)
     last = -2
     for i in hits:
         lo = max(0, i - FEW_HITS_BEFORE)
@@ -235,27 +273,26 @@ def _with_body(rel: str, lines: list[str], hits: list[int], prior: list[str]) ->
         if (out or prior) and lo > last + 1:
             out.append("--")
         for j in range(max(lo, last + 1), hi + 1):
-            sep = ":" if j in hit_set else "-"
-            out.append(f"{rel}{sep}{j + 1}{sep} {lines[j].rstrip()}")
+            sep = ":" if j in hits else "-"
+            out.append(f"{rel}{sep}{j + 1}{sep} {_cut(lines[j], hits.get(j)).rstrip()}")
         last = max(last, hi)
     return out
 
 
-def _with_context(rel: str, lines: list[str], hits: list[int], context: int) -> list[str]:
+def _with_context(rel: str, lines: list[str], hits: dict, context: int) -> list[str]:
     """grep-style: `path:n: line` for a match, `path-n- line` around it, `--`
     between groups that do not touch."""
     if not context:
-        return [f"{rel}:{i + 1}: {lines[i].strip()}" for i in hits]
+        return [f"{rel}:{i + 1}: {_cut(lines[i], match).strip()}" for i, match in hits.items()]
     out: list[str] = []
-    hit_set = set(hits)
     last = -2
     for i in hits:
         lo, hi = max(0, i - context), min(len(lines) - 1, i + context)
         if out and lo > last + 1:
             out.append("--")
         for j in range(max(lo, last + 1), hi + 1):
-            sep = ":" if j in hit_set else "-"
-            out.append(f"{rel}{sep}{j + 1}{sep} {lines[j].rstrip()}")
+            sep = ":" if j in hits else "-"
+            out.append(f"{rel}{sep}{j + 1}{sep} {_cut(lines[j], hits.get(j)).rstrip()}")
         last = max(last, hi)
     return out
 
@@ -263,6 +300,9 @@ def _with_context(rel: str, lines: list[str], hits: list[int], context: int) -> 
 # --- glob ----------------------------------------------------------------------
 
 MAX_GLOB_RESULTS = 100
+
+
+_CHARS = re.compile(r"\[([!^]?)([^\]/]+)\]")
 
 
 def _glob_regex(pattern: str) -> re.Pattern:
@@ -278,7 +318,8 @@ def _glob_regex(pattern: str) -> re.Pattern:
 
 
 def _glob_body(pattern: str) -> str:
-    """The regex text for one glob pattern. `{py,js}` is either of them, as a shell writes it
+    """The regex text for one glob pattern. `{py,js}` is either of them and `[02468]` one of
+    these characters, as a shell writes it
     (otherwise `game/**/*.{py,js,html}` answers "(no matches)" in a folder holding all three,
     and the model goes on believing it)."""
     out, i = [], 0
@@ -300,6 +341,16 @@ def _glob_body(pattern: str) -> str:
         elif pattern[i] == "?":
             out.append("[^/]")
             i += 1
+        elif chars := _CHARS.match(pattern, i):
+            # Or the brackets themselves: a folder is really called `[id]` in some projects.
+            some = "".join("-" if c == "-" else re.escape(c) for c in chars.group(2))
+            one = f"[{'^' if chars.group(1) else ''}{some}]"
+            try:
+                re.compile(one)
+            except re.error:
+                one = "(?!)"  # [c-a] is no range
+            out.append(f"(?:{re.escape(chars.group(0))}|(?!/){one})")
+            i = chars.end()
         else:
             out.append(re.escape(pattern[i]))
             i += 1

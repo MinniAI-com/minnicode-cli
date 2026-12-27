@@ -10,6 +10,7 @@ import sys
 from typing import Callable, Optional
 
 from minni_code.core import atomic, tool_records
+from minni_code.tools import one_look
 
 # An uncapped read/list can overflow a free-tier model's context window --
 # and by the time the provider rejects the resulting request, the tool
@@ -804,13 +805,16 @@ def holds_credentials(folder: str) -> Optional[str]:
         place = os.path.join(home, os.path.normpath(name))
         if (whole or _inside(place, real)) and os.path.exists(place):
             return f"your {name}"
-    for at, (here, dirs, files) in enumerate(os.walk(real)):
-        if at >= 2000 or not _sign_in_file(os.path.join(here, "token"), home):
-            dirs.clear()  # too deep, or not a place a tool keeps a sign-in
-            continue
-        for name in files:
-            if _sign_in_name(name):
-                return f"your {os.path.relpath(os.path.join(here, name), home)}"
+    try:
+        for here, dirs, files in one_look.walk(real):
+            if not _sign_in_file(os.path.join(here, "token"), home):
+                dirs.clear()  # too deep, or not a place a tool keeps a sign-in
+                continue
+            for name in files:
+                if _sign_in_name(name):
+                    return f"your {os.path.relpath(os.path.join(here, name), home)}"
+    except one_look.TooMany:
+        return f"your {os.path.relpath(real, home)}"  # tools keep sign-ins there: not all seen
     return None
 
 
@@ -1559,8 +1563,10 @@ def syntax_problem(path: str, content: str) -> Optional[str]:
 
             json.loads(content)
         elif ext == "toml":
-            import tomllib
-
+            try:
+                import tomllib  # Python 3.11 and later
+            except ImportError:
+                return None
             tomllib.loads(content)
     except SyntaxError as e:
         return f"line {e.lineno}: {e.msg}"

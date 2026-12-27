@@ -440,7 +440,8 @@ TOOLS = (
         also_called="write create createfile writetofile savefile newfile",
         description=(
             "Create a file, or overwrite one completely (anything not in 'content' is gone). "
-            "For a change to an existing file use edit_file. Requires user approval."
+            "To change an existing file use edit_file. Over 400 lines, write a first part, "
+            "append the rest with edit_file. Requires user approval."
         ),
         parameters={
             "type": "object",
@@ -918,8 +919,8 @@ TOOLS = (
                 "selector": {"type": "string", "description": "CSS selector"},
                 "text": {
                     "type": "string",
-                    "description": "type: what to type; key: Enter, ctrl+a; select: the "
-                    "option; map, click, wait: words to find",
+                    "description": "type: what to type; key: Enter, ctrl+a (seconds: hold it); "
+                    "select: the option; map, click, wait: words to find",
                 },
                 "x": {"type": "number"},
                 "y": {"type": "number"},
@@ -1166,8 +1167,8 @@ TOOLS = (
     Tool(
         name="save_instruction",
         line=(
-            "Keep a standing instruction the user asked for. Ask them first: this project or "
-            "every project."
+            "Keep a standing instruction the user asked for. MinniCode asks them where it "
+            "applies."
         ),
         runner="tools.instruction_tools:save_instruction",
         risk=RISKY,
@@ -1189,9 +1190,8 @@ TOOLS = (
         label="Save instruction",
         description=(
             "Keep a standing instruction the user asked for: how they want you to work from "
-            "now on. Ask them first whether it is for this project or every project. "
-            "never_run, never_edit and require are enforced in code. Applies at once for "
-            "every project; asks for this project."
+            "now on. MinniCode asks them where it applies: do not ask that first. "
+            "never_run, never_edit and require are enforced in code."
         ),
         parameters={
             "type": "object",

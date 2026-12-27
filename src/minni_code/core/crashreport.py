@@ -7,6 +7,7 @@ Keys never reach the report or the screen: anything shaped like an NVIDIA or Ope
 a bearer token, a Google API key or a JWT, is replaced before it is written. Nothing is sent
 anywhere."""
 
+import errno
 import json
 import os
 import platform
@@ -129,6 +130,10 @@ def guard(main: Callable, home: Optional[Path] = None):
         _drop_output()
         raise SystemExit(0) from None
     except Exception as exc:  # noqa: BLE001 - this is the last guard by design
+        if isinstance(exc, OSError) and exc.errno in (errno.EIO, errno.ENXIO) and _stdout_closed():
+            # The window was closed: its terminal is gone, and nothing went wrong.
+            _drop_output()
+            raise SystemExit(129) from None
         _report(exc, home)
 
 

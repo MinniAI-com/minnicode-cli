@@ -19,7 +19,7 @@ from minni_code.core import config as config_module
 from minni_code.core.config import approved_commands
 from minni_code.engine import capture_fields, sessions
 from minni_code.engine.compaction import compact
-from minni_code.engine.history import FileHistory
+from minni_code.engine.history import FileHistory, one_name
 from minni_code.llm.client import BackendError, answered_route
 from minni_code.mcp import minnimemory
 from minni_code.safety import AutoApprove, confirm_action
@@ -237,7 +237,8 @@ _NAMED = 20  # files put back that /undo names before "and 144 more"
 
 def _named(paths: list, most: Optional[int] = None) -> str:
     more = len(paths) - (most or len(paths))
-    return ", ".join(str(p) for p in paths[:most]) + (f" and {more} more" if more > 0 else "")
+    shown = ", ".join(one_name(p) for p in paths[:most])
+    return shown + (f" and {more} more" if more > 0 else "")
 
 
 def _count(ran: dict) -> str:
@@ -268,6 +269,27 @@ def _what_stays(done) -> str:
     )
 
 
+def _short(text: str, most: int = 60) -> str:
+    return text if len(text) <= most else text[: most - 3].rstrip() + "..."
+
+
+def _take_back_earlier(state, earlier: tuple, paths: list) -> bool:
+    """The request that was stopped changed nothing, so /undo would reach the one before it,
+    which was finished and wanted: named, and asked first."""
+    from minni_code.tools import help_tools
+
+    request, stopped = earlier
+    of = f'"{_short(request)}"' if request else "a request before it"
+    why = (
+        f'The request you stopped ("{_short(stopped)}") changed no file. This would take back '
+        f"{of}: {_named(paths, _NAMED)}."
+    )
+    labels = ("Yes, take it back", "No, keep it")
+    return (
+        help_tools.ask_choice(state.console, "Undo the request before it?", why, *labels) == "yes"
+    )
+
+
 def undo_last_turn(state, force: bool = False) -> str:
     """/undo: every file change of the newest turn, whole (never one edit of a two-file change
     undone and the other kept). Says which file it left alone because it changed since, what the
@@ -276,6 +298,9 @@ def undo_last_turn(state, force: bool = False) -> str:
     and says where the copy of it is."""
     history, root = state.history, state.cfg.root
     paths = history.last_paths()
+    earlier = history.earlier_request() if paths else None
+    if earlier and not _take_back_earlier(state, earlier, paths):
+        return "Nothing was taken back."
     before = _dirty(root, paths) if paths else None
     done = history.undo(force)
     said = []
@@ -1731,7 +1756,7 @@ def _cd(state: SessionState, arg: str) -> None:
     try:
         target = folder_move.check(state.cfg.root, arg)
     except ToolError as e:
-        ui.print_error(console, str(e))
+        ui.print_error(console, folder_move.for_person(e))
         return
     folder_move.request(target)
     console.print(f"[dim](moving to {ui.clean(target)})[/dim]")
@@ -2805,7 +2830,8 @@ _GITHUB_WHY = (
 
 def _github_answer(console, reader=None) -> str:
     """'y', 'n' or 'never'. The arrow-key menu in a real terminal (or the app's choice card,
-    when `reader` is the app's), like every other choice; the typed [Y/n/never] prompt
+    when `reader` is the app's), like every other choice, with no letter as an answer: it opens
+    while a person may be typing their first request; the typed [Y/n/never] prompt
     elsewhere. Asked once, not printed twice."""
     from minni_code import safety
     from minni_code.cli.input import active_reader
@@ -2817,7 +2843,6 @@ def _github_answer(console, reader=None) -> str:
             pick = reader.choose(
                 [("y", "Yes, connect GitHub"), ("n", "Not now"), ("never", "Never ask again")],
                 "y",
-                {"y": "y", "n": "n"},
                 header=header,
             )
         except (EOFError, KeyboardInterrupt):

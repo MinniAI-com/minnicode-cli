@@ -13,13 +13,12 @@ name decides. So a new shape that nobody thought of is refused, never let throug
 
 from __future__ import annotations
 
-import glob
 import os
 import re
 from collections import Counter
 from typing import Callable
 
-from minni_code.tools import handed_on, left_out
+from minni_code.tools import handed_on, left_out, one_look
 from minni_code.tools.handed_on import Word
 from minni_code.tools.shell_text import BETWEEN, CLOSES, OPENS, Command, closing, parse
 
@@ -272,7 +271,7 @@ class _Plain:
             if program not in left_out.GREPS or folder:
                 raise _NotPlain  # grep -r x --include=*.json: no file has such a name
         else:
-            there = glob.glob(os.path.join(self.cwd, os.path.expanduser(text)))
+            there = self._there(text)
             # One that fits nothing stays a wildcard: the program may look for it anywhere, or say
             # it on, to be filled in in another folder.
             quiet = program in _SAY_NOTHING and not self.errors
@@ -282,10 +281,16 @@ class _Plain:
                 raise _NotPlain  # and all that is below the folder with it
         self.seen[text] += 1
 
+    def _there(self, text: str) -> list:
+        try:
+            return list(one_look.fits(os.path.join(self.cwd, os.path.expanduser(text))))
+        except one_look.TooMany:
+            raise _NotPlain from None
+
     def _git_reads_files(self, text: str, quoted: bool) -> bool:
         """A `git grep k -- <this>` searches files by that name and no folder: git reads all below a
         folder that the shell or its own `*` names, a tracked .env too."""
-        there = [] if quoted else glob.glob(os.path.join(self.cwd, os.path.expanduser(text)))
+        there = [] if quoted else self._there(text)
         if there:
             return not any(map(os.path.isdir, there))
         return bool(re.fullmatch(r"(?:[\w./-]*/)?\*\.\w+", text))

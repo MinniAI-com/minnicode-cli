@@ -160,6 +160,15 @@ def _own_names() -> tuple[set, set]:
     return {n for o in ours for n in (o.source, o.manifest)}, {o.module_dir for o in ours}
 
 
+def own_places() -> list:
+    """The project's own notes where they are kept in the project: the files, and the folders of
+    their modules."""
+    if not kept_here():
+        return []
+    root = os.path.realpath(_GATE["own"].root)
+    return [os.path.join(root, *name.split("/")) for kind in _own_names() for name in kind]
+
+
 def is_own(path: str) -> bool:
     """`path` (a real path) is one of the project's own notes, kept in the project (an app), in
     whatever letters it is written: `minni.md` is MINNI.md on a Mac and on Windows. On Linux it is

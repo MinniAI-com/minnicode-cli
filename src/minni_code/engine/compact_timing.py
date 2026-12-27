@@ -557,7 +557,7 @@ def _finish_background_compact(state: SessionState) -> bool:
         events.emit(events.CompactionFinished("between_turns", True, False, before, before))
         return False
     new_messages, usage = outcome
-    _apply_compaction(state, new_messages, usage, time.monotonic() - pending.started)
+    _apply_compaction(state, new_messages, usage, pending.took())
     events.emit(events.CompactionFinished("between_turns", True, True, before, len(state.messages)))
     return True
 

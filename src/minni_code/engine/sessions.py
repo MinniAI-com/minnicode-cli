@@ -129,6 +129,7 @@ def save(
     sessions_dir: Optional[Path] = None,
     calls: Optional[list] = None,
     interrupted_at: int = 0,
+    interrupted: Optional[dict] = None,
     capture: Optional[dict] = None,
     delivered: Optional[list] = None,
     known_files: Optional[dict] = None,
@@ -169,17 +170,20 @@ def save(
     # (AutoApprove.known_files): a resume may replace these while they still hold that.
     if known_files is not None:
         payload["known_files"] = known_files
-    # Saved at the start of a step inside a running turn: if the next save never comes, the
-    # turn stopped part way (a crash, a closed window) at this step.
+    # Saved inside a running turn: if the next save never comes, the turn was cut (a crash, a
+    # closed window) at this step, and cut_turn.mend says so on the next start.
     if interrupted_at:
         payload["interrupted_at_step"] = int(interrupted_at)
+        payload.update(interrupted or {})
     # The agents that worked and their times (lineage.py), for a front end's summary; never sent
     # to the model.
     found = lineage.saved(session_id)
     if found:
         payload["lineage"] = found
+    new = not path.exists()
     atomic.write_text(path, json.dumps(payload, indent=1))  # a crash never leaves half a file
-    _prune(sessions_dir)
+    if new:  # saved after every call: the other sessions' files are read once, not each time
+        _prune(sessions_dir)
     return path
 
 

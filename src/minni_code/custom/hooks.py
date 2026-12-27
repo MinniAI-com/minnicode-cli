@@ -27,8 +27,12 @@ import json
 import os
 import re
 import subprocess
+import sys
+import time
 from dataclasses import dataclass
 from typing import Optional
+
+from minni_code.core.kept_output import KeptOutput
 
 FILE_NAME = "hooks.json"
 EVENTS = ("session_start", "before_tool", "after_edit", "finish")
@@ -107,9 +111,28 @@ class Ran:
     last: str  # its last line of output, or why it did not run
 
 
+def _own_group() -> dict:
+    """A process group of its own, so that everything a hook started ends with it (Windows finds
+    that by itself). It keeps the terminal where Python can: a hook may ring its bell."""
+    if sys.platform == "win32":
+        return {}
+    return {"process_group": 0} if sys.version_info >= (3, 11) else {"start_new_session": True}
+
+
+def _end(proc: subprocess.Popen, printed: list) -> None:
+    """End the hook and what it started: `yes | cat` goes on when only its shell is ended, and
+    what reads its output goes on with it."""
+    from minni_code.tools import shell
+
+    shell._kill_tree(proc)
+    for out in printed:
+        out.ended(1)
+        out.close()
+
+
 def _run(root: str, hook: Hook, target: str = "") -> Ran:
+    from minni_code.tools import shell
     from minni_code.tools.fs import ToolError
-    from minni_code.tools.shell import check_command, child_env
 
     command = hook.run
     if "{path}" in command:
@@ -122,30 +145,44 @@ def _run(root: str, hook: Hook, target: str = "") -> Ran:
             )
         command = command.replace("{path}", _quote(target))
     try:
-        check_command(root, command)
+        shell.check_command(root, command)
     except ToolError as e:
         return Ran(hook, None, f"refused: {e}")
-    env = child_env()
+    env = shell.child_env()
     env[TARGET_ENV] = target
     try:
-        done = subprocess.run(
+        proc = subprocess.Popen(
             command,
             shell=True,
             cwd=root,
             env=env,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=hook.timeout_s,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             stdin=subprocess.DEVNULL,
+            **_own_group(),
         )
-    except subprocess.TimeoutExpired:
-        return Ran(hook, None, f"stopped after {hook.timeout_s} s")
     except OSError as e:
         return Ran(hook, None, f"did not start: {e}")
-    lines = [ln for ln in (done.stdout + "\n" + done.stderr).splitlines() if ln.strip()]
-    return Ran(hook, done.returncode, lines[-1][:200] if lines else "")
+    shell.own_group(proc)
+    deadline = time.monotonic() + hook.timeout_s
+    printed = [KeptOutput(proc.stdout), KeptOutput(proc.stderr)]
+    try:
+        in_time = all([out.ended(max(0, deadline - time.monotonic())) for out in printed])
+        code = proc.wait(max(0.1, deadline - time.monotonic())) if in_time else None
+    except subprocess.TimeoutExpired:  # it closed its output and goes on
+        code = None
+    except BaseException:  # Ctrl+C reaches MinniCode alone: the hook is not in its group
+        _end(proc, printed)
+        raise
+    if code is None:
+        _end(proc, printed)
+        return Ran(hook, None, f"stopped after {hook.timeout_s} s")
+    shell._forget_if_done(proc)
+    for out in printed:
+        out.close()
+    said = b"\n".join(out.data() for out in printed).decode("utf-8", errors="replace")
+    lines = [ln for ln in said.splitlines() if ln.strip()]
+    return Ran(hook, code, lines[-1][:200] if lines else "")
 
 
 def run_event(root: str, event: str, tool: str = "", target: str = "") -> list:

@@ -5,6 +5,7 @@ its item."""
 #  tests/engine/test_terminal_walk.py, tests/llm/test_terminal_walk.py,
 #  tests/memory/test_terminal_walk.py, tests/tools/test_terminal_walk.py
 
+import contextlib
 import io
 import re
 
@@ -245,3 +246,31 @@ def test_a_long_silence_says_it_is_still_waiting(turn, monkeypatch):
     assert "still waiting for the model" in spin.head().plain
     spin.chars = 400
     assert "still waiting" not in spin.head().plain
+
+
+def test_a_long_command_is_not_called_a_wait_for_the_model(tmp_path, monkeypatch):
+    """It said "still waiting for the model" through a five minute test run."""
+    from minni_code.core import interrupt
+    from minni_code.core.config import Config
+    from minni_code.engine import agent
+    from minni_code.safety import AutoApprove
+
+    said = []
+    monkeypatch.setattr(ui, "_can_animate", lambda c: True)
+    monkeypatch.setattr(ui, "WAITING_NOTE_S", 0)
+    monkeypatch.setattr(interrupt.WATCHER, "_thread", object())
+
+    @contextlib.contextmanager
+    def shown(console, spin):
+        said.append(spin.head().plain)
+        yield
+
+    monkeypatch.setattr(ui, "_spinning", shown)
+    cfg = Config(provider="nvidia", model=None, root=str(tmp_path), auto_approve_all=True)
+    auto = AutoApprove()
+    auto.full_auto = True
+    console = Console(file=io.StringIO(), width=100)
+    agent._execute_tool(console, cfg, auto, "run_shell", {"command": "echo hi"})
+    agent._execute_tool(console, cfg, auto, "search_files", {"pattern": "x"})
+    assert "the command is still running" in said[0] and "the tool is still running" in said[1]
+    assert not any("the model" in line for line in said)

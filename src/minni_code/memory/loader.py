@@ -103,6 +103,7 @@ def self_line() -> str:
 
 
 ENV_END = "=== END ENVIRONMENT ==="
+NO_GIT = "(not a git repo)"
 ENV_ACK = "Noted the session facts."
 
 MEMORY_FENCE = "=== MINNICODE MEMORY: "
@@ -427,7 +428,7 @@ def environment_block(cfg, now=None) -> str:
     from minni_code.tools import git
     from minni_code.tools.fs import ToolError, root_is_allowed
 
-    branch = status = "(not a git repo)"
+    branch = status = NO_GIT
     if root_is_allowed(cfg.root):
         try:
             # The repository directly below a root that is in none is the one the git tools

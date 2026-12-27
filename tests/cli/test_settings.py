@@ -358,7 +358,7 @@ def test_agent_save_session_honours_the_live_toggle(state, monkeypatch):
 
     writes = []
     monkeypatch.setattr(session_life.sessions, "save", lambda *a, **k: writes.append(a))
-    state.save_sessions = False
+    state.save_sessions, state.session_id = False, "s1"
     session_life._save_session(state)
     assert writes == []
     state.save_sessions = True

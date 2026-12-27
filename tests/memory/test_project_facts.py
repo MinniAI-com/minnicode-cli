@@ -214,7 +214,9 @@ def test_no_nudge_when_it_would_not_help(tmp_path, monkeypatch):
 
 def test_one_edit_counts_as_real_work(tmp_path):
     _project(tmp_path)
-    script = [[("write_file", {"path": "new.txt", "content": "x\n"})], "Wrote it.", "Nothing."]
+    # It says itself what it did not check, so the one closing question is about what it learned.
+    wrote = "Wrote it. Not tested."
+    script = [[("write_file", {"path": "new.txt", "content": "x\n"})], wrote, "Nothing."]
     auto = AutoApprove()
     auto.files = True
 

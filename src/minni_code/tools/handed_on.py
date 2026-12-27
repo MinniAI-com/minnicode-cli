@@ -21,16 +21,14 @@ opens files by itself, a list of names read from a file and a copy made first ar
 from __future__ import annotations
 
 import fnmatch
-import glob
 import itertools
 import os
 import re
 import subprocess
-import time
 from dataclasses import dataclass, replace
 from typing import Iterator, Optional
 
-from minni_code.tools import left_out
+from minni_code.tools import left_out, one_look
 from minni_code.tools.find_tests import (
     FIND_LEADS,
     FindTest,
@@ -42,12 +40,12 @@ from minni_code.tools.find_tests import (
     plain_regex,
 )
 from minni_code.tools.fs import ToolError, asks_for_a_secret, is_secret_path, only_a_secret
+from minni_code.tools.one_look import TooMany
 from minni_code.tools.shell_text import BETWEEN, CLOSES, OPENS, SHOWN_AGAIN, Command, parse
 
 _SKIPPED_FOLDERS = (".git", "node_modules", ".venv", "venv")
 _MAX_FOLDERS = 2000
 _EVERY_FOLDER = 20_000
-_SECONDS = 3.0
 _MAX_FILES = 200  # .env files looked at below one folder
 _DEEP = 8  # a command in a command in a command
 _MAX_PLACES = 1000  # that one wildcard names
@@ -109,12 +107,6 @@ def own_wildcards(command: str, judged: frozenset[str]) -> set[str]:
     return {word for word in own - others if word in judged and "/" not in word}
 
 
-class TooMany(Exception):
-    """A limit was reached, a look failed or a link is among the files, so what a wildcard fits is
-    not known: then its name decides (shell.command_escape_reason). Every limit that a judged
-    wildcard depends on ends here or counts as a secrets file, never as none."""
-
-
 def is_a_link(path: str) -> bool:
     """The file has another name somewhere, so this one says nothing about what is in it: a link, or
     a hard link outside a dependency's folder (some installers make those for every file)."""
@@ -134,6 +126,17 @@ def _is_installed(path: str) -> bool:
     return bool({*path.split(os.sep)} & {*_SKIPPED_FOLDERS})
 
 
+def _below(folder: str, every: bool) -> Iterator[tuple]:
+    """`every` is False for a command without a wildcard of its own to judge (`grep -r key .`):
+    there the end of the time stays an end, like _MAX_FOLDERS. It is a courtesy for ordinary
+    projects, and a no would refuse every recursive search in a big one."""
+    try:
+        yield from one_look.walk(folder)
+    except TooMany:
+        if every:
+            raise
+
+
 def secret_files(folder: str, wildcards=(), every=False, follows=True) -> Iterator[str]:
     """Every .env below `folder`, every file whose name is only ever a secret's (fs.only_a_secret)
     outside a dependency's folder, and every other secrets file whose name one of the wildcards
@@ -141,9 +144,8 @@ def secret_files(folder: str, wildcards=(), every=False, follows=True) -> Iterat
     because of what is found here, so no folder but .git is passed over, a link that one fits counts
     as well, and TooMany says that some were not looked at. `follows`: what reads the files opens a
     link too, as a recursive grep does not."""
-    until = time.monotonic() + _SECONDS
     skipped = _SKIPPED_FOLDERS[:1] if every else _SKIPPED_FOLDERS
-    for looked, (here, dirs, files) in enumerate(os.walk(folder), 1):
+    for looked, (here, dirs, files) in enumerate(_below(folder, every), 1):
         dirs[:] = [d for d in dirs if d not in skipped]
         ours = not every or not {*here[len(folder) :].split(os.sep)} & {*_SKIPPED_FOLDERS}
         for name in files:
@@ -157,7 +159,7 @@ def secret_files(folder: str, wildcards=(), every=False, follows=True) -> Iterat
                 or (fits and os.path.islink(path) and is_secret_path(os.path.realpath(path)))
             ):
                 yield os.path.relpath(path, folder).replace(os.sep, "/")
-        if every and (looked >= _EVERY_FOLDER or time.monotonic() > until):
+        if every and looked >= _EVERY_FOLDER:
             raise TooMany
         if not every and looked >= _MAX_FOLDERS:
             return
@@ -323,12 +325,14 @@ class _Reader:
                 found.append((None, cwd))
                 continue
             if word.wild:
-                fits = glob.iglob(os.path.join(cwd, word.text))
+                fits = one_look.fits(os.path.join(cwd, word.text))
+                if not self.every:
+                    fits = filter(os.path.isdir, fits)  # the files are not places
                 texts = [
                     os.path.relpath(p, cwd) if not os.path.isabs(word.text) else p
                     for p in itertools.islice(fits, _MAX_PLACES)
                 ]
-                if self.every and next(fits, None):
+                if next(fits, None):
                     raise TooMany
             found += [(t, os.path.join(cwd, t)) for t in texts]
         if not words:
@@ -343,12 +347,14 @@ class _Reader:
         folder = os.path.join(cwd, tar.folder.text)
         if folder == os.path.join(cwd, ""):
             return tar.places, cwd
-        filled = [
-            Word(os.path.relpath(path, cwd), True, False, [])
-            for word in tar.places
-            if word.wild and word.sure
-            for path in itertools.islice(glob.iglob(os.path.join(cwd, word.text)), _MAX_PLACES)
-        ]
+        filled = []
+        for word in tar.places:
+            if word.wild and word.sure:
+                fits = one_look.fits(os.path.join(cwd, word.text))
+                paths = [os.path.relpath(p, cwd) for p in itertools.islice(fits, _MAX_PLACES)]
+                if next(fits, None):
+                    raise TooMany
+                filled += [Word(path, True, False, []) for path in paths]
         return tar.places + filled, folder
 
     def _listed(self, program: str, args: list[Word], cwd: str) -> list[_File]:
@@ -404,7 +410,7 @@ class _Reader:
         for word in args:
             somewhere = word.wild and _HERE in word.text  # `$d/*.json`: any folder below this one
             if word.wild and not somewhere and word.text[:1] != "-":
-                if program in _SHOWS or next(glob.iglob(os.path.join(cwd, word.text)), None):
+                if program in _SHOWS or next(one_look.fits(os.path.join(cwd, word.text)), None):
                     continue
             for folder, name in wildcards_in(word.text):
                 below = cwd if somewhere else os.path.join(cwd, os.path.expanduser(folder))

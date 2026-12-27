@@ -20,7 +20,7 @@ import threading
 from collections import OrderedDict
 from typing import TYPE_CHECKING, Optional
 
-from minni_code.llm.quality import ContentQualityError, looks_collapsed
+from minni_code.llm.quality import LOOPED, CallWatch, ContentQualityError, looks_collapsed
 
 if TYPE_CHECKING:  # httpx loads with the first request, not with this module
     import httpx
@@ -378,9 +378,9 @@ def _usage(raw: dict) -> dict:
     return out
 
 
-def _check(text: str, what: str) -> None:
+def _check(text: str) -> None:
     if text and looks_collapsed(text):
-        raise ContentQualityError(f"{what} looks like a repetition collapse")
+        raise ContentQualityError(LOOPED)
 
 
 def _finished(model: str, blocks: list, stop: Optional[str], details, usage: dict) -> dict:
@@ -396,14 +396,13 @@ def _finished(model: str, blocks: list, stop: Optional[str], details, usage: dic
     for block in blocks:
         if block.get("type") == "tool_use":
             raw = block.pop("arguments", "") or "{}"
-            _check(raw, "tool call arguments")
             fn = {"name": block.get("name"), "arguments": raw}
             calls.append({"id": block.get("id"), "type": "function", "function": fn})
             kept.append({**block, "input": _arguments(raw)})
         elif block.get("type") != "text" or (block.get("text") or "").strip():
             kept.append(block)
     text = "".join(b.get("text") or "" for b in blocks if b.get("type") == "text")
-    _check(text, "response content")
+    _check(text)
     if stop == "tool_use":
         _keep([{k: v for k, v in b.items() if k in _SENT_BACK[b["type"]]} for b in kept])
     return {
@@ -447,9 +446,10 @@ def read_reply(data: dict, model: str) -> dict:
 def read_stream(resp, spec, model: str, started: float, clock):
     """The events of one open stream, as providers.stream yields them: ("text", str) and
     ("progress", n) as they come, then one ("done", dict)."""
-    from minni_code.llm.providers import ProviderHTTPError
+    from minni_code.llm.providers import CutOff, ProviderHTTPError
 
     blocks: dict = {}
+    watches: dict = {}
     usage: dict = {}
     stop, details, ended = None, None, False
     tail, since = "", 0
@@ -482,12 +482,15 @@ def read_stream(resp, spec, model: str, started: float, clock):
                 tail, since = (tail + piece)[-400:], since + len(piece)
                 if since >= _CHECK_EVERY:
                     since = 0
-                    _check(tail, "streamed text")
+                    _check(tail)
             elif what == "input_json_delta":
                 piece = delta.get("partial_json") or ""
                 block["arguments"] = block.get("arguments", "") + piece
                 if piece:
                     yield ("progress", len(piece))
+                watch = watches.setdefault(event.get("index"), CallWatch(_CHECK_EVERY))
+                if watch.loops(block["arguments"], len(piece)):
+                    raise ContentQualityError(LOOPED)
             elif what == "thinking_delta":
                 block["thinking"] = (block.get("thinking") or "") + (delta.get("thinking") or "")
             elif what == "signature_delta":
@@ -504,7 +507,7 @@ def read_stream(resp, spec, model: str, started: float, clock):
             err = event.get("error") if isinstance(event.get("error"), dict) else {}
             raise ProviderHTTPError(_ERROR_STATUS.get(err.get("type")), json.dumps({"error": err}))
     if not ended:
-        raise ProviderHTTPError(None, "the stream ended before the reply did")
+        raise CutOff()
     ordered = [blocks[i] for i in sorted(blocks)]
     yield ("done", _finished(full_id(model), ordered, stop, details, usage))
 

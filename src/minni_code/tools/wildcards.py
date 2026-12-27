@@ -9,10 +9,10 @@ counts. Not a shell: what a program works out at run time stays out of sight.
 
 import os
 import re
-import time
 from dataclasses import dataclass
 from typing import Iterator, Optional
 
+from minni_code.tools import one_look
 from minni_code.tools.fs import NOISE_DIRS, is_secret_path
 
 ON = os.name == "nt"
@@ -20,7 +20,6 @@ ON = os.name == "nt"
 _MAX_NESTING = 4
 _MAX_FOLDERS = 2000
 _MAX_NAMES = 20_000
-_SECONDS = 2.0
 
 _SH = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
 _PS = frozenset({"powershell", "pwsh"})
@@ -388,8 +387,8 @@ def _wild(text: str) -> bool:
     return any(c in text for c in "*?[")
 
 
-def _folders(cwd: str, folder: str) -> list[str]:
-    """The folders a path names, its own wildcards filled in."""
+def _folders(cwd: str, folder: str, end: float) -> list[str]:
+    """The folders a path names, its own wildcards filled in. TooMany when some were not seen."""
     places = [cwd]
     if os.path.isabs(folder):
         drive, tail = os.path.splitdrive(folder)
@@ -399,29 +398,44 @@ def _folders(cwd: str, folder: str) -> list[str]:
             places = [os.path.join(p, part) for p in places]
             continue
         match = _matcher(part)
-        places = [
-            e.path for p in places for e in _entries(p) if e.is_dir() and match.fullmatch(e.name)
-        ]
-        del places[_MAX_FOLDERS:]
+        above, places = places, []
+        for p in above:
+            places += [e.path for e in _entries(p) if e.is_dir() and match.fullmatch(e.name)]
+            if one_look.over(end) or len(places) > _MAX_FOLDERS:
+                raise one_look.TooMany
     return [p for p in places if os.path.isdir(p)]
 
 
 def _entries(folder: str) -> list:
     try:
         with os.scandir(folder) as found:
-            return [e for _, e in zip(range(_MAX_NAMES), found, strict=False)]
+            names = [e for _, e in zip(range(_MAX_NAMES + 1), found, strict=False)]
     except OSError:
         return []
+    if len(names) > _MAX_NAMES:
+        raise one_look.TooMany
+    return names
 
 
-def _secrets(folder: str, below: bool) -> Iterator[str]:
-    """The secrets files in a folder, and below it."""
-    until = time.monotonic() + _SECONDS
+def _secrets(folder: str, below: bool, end: float) -> Iterator[str]:
+    """The secrets files in a folder, and below it. The folder itself is looked through or it is
+    TooMany; below it the limit is only an end, as in handed_on._below: a recursive search of a big
+    project would always be refused."""
     waiting, looked = [folder], 0
-    while waiting and looked < _MAX_FOLDERS and time.monotonic() < until:
+    while waiting:
+        if looked >= _MAX_FOLDERS or one_look.over(end):
+            if looked:
+                return
+            raise one_look.TooMany
         here = waiting.pop(0)
         looked += 1
-        for e in _entries(here):
+        try:
+            names = _entries(here)
+        except one_look.TooMany:
+            if looked == 1:
+                raise
+            continue
+        for e in names:
             try:
                 if e.is_dir(follow_symlinks=False):
                     if below and e.name not in NOISE_DIRS:
@@ -447,8 +461,9 @@ def _found(cwd: str, spec: str, narrowed: list[str], below: bool) -> Optional[st
         elif not below:
             return None  # one file by its name: the other checks judge it
     match, narrow = _matcher(name), [_matcher(n) for n in narrowed]
-    for place in _folders(cwd, folder):
-        for secret in _secrets(place, below):
+    end = one_look.until(0.5)
+    for place in _folders(cwd, folder, end):
+        for secret in _secrets(place, below, end):
             names = [os.path.basename(secret)]
             names += [s for s in [_short_name(secret)] if s]
             if any(match.fullmatch(n) for n in names) and (

@@ -2,6 +2,7 @@
 judged the copy is not there yet, so the folders the wildcard stands for are looked at."""
 
 import os
+import subprocess
 
 import pytest
 
@@ -50,6 +51,13 @@ PRINTS = [
     "find * -maxdepth 0 -exec cp -R {} q ';'; cat q/conf/*",
     "tar cf x.tar $(echo *); cat x.tar",
     "tar cf x.tar *; tar xf x.tar --to-command=cat",
+    "cp -R {src,./*} q; cat q/conf/*",
+    "cp -R {src,*/} q; grep -rh k q",
+    "tar cf x.tar {src,*}; tar xOf x.tar",
+    "bash <<E\ncp -R * q\nE\ncat q/conf/*",
+    "bash <<E\ncp -R * q\ncat q/conf/*\nE",
+    "bash <<< 'cp -R * q'; cat q/conf/*",
+    "cat <<E | sh\ncp -R * q\nE\ncat q/conf/*",
 ]
 QUIET = [
     "cp -R * q",
@@ -62,6 +70,9 @@ QUIET = [
     "rm -rf * && git add -A && git commit -m x",
     "for f in *; do echo $f; done",
     "cp -R src/* q; cat q/app.py",  # nothing in src is a secret
+    "cp -R {src,src}/* q; cat q/app.py",
+    "bash <<E\ncp -R src/* q\ncat q/app.py\nE",
+    "bash <<E\ncp -R * q\nls q\nE",
     "tar cf - --exclude='.env*' --exclude=credentials.json * | tar xOf -",
 ]
 
@@ -92,6 +103,32 @@ def test_a_copy_with_a_secret_in_it_is_not_read_in_the_same_command(project):
     for command in PRINTS:
         if not any(name in command for name in unknown):
             assert copies.printed(str(project), command) is None, command
+
+
+def test_git_prints_what_a_wildcard_put_in_its_index(project):
+    """`git add -f c*; git diff --cached`: the whole text of a new file. git says what it takes."""
+    root = str(project)
+    run = {"cwd": root, "check": True, "capture_output": True}
+    subprocess.run(["git", "init", "-q"], **run)
+    (project / ".gitignore").write_text(".env\ncredentials.json\n", encoding="utf-8")
+    prints = [
+        "git add -f c*; git diff --cached",
+        "git add --force conf/[a-z]*; git diff --cached",
+        "git add -f ?onf && git commit -qm x && git show",
+        "cd src && git add -f ../c*; git diff --cached",
+    ]
+    quiet = [
+        "git add -f c*",
+        "git add -f c* && git status",
+        "git add c*; git diff --cached",  # git leaves out what it ignores
+        "git add src/*.py R*; git diff --cached",
+        "git add -A; git diff --cached",
+    ]
+    taken = ["git rm -r --cached c*; git diff --cached", "git rm -rq c*; git diff HEAD"]
+    assert [c for c in prints if not shell.command_escape_reason(root, c)] == []
+    assert [c for c in quiet + taken if shell.command_escape_reason(root, c)] == []
+    subprocess.run(["git", "add", "-f", "conf/.env"], **run)  # now it is one git knows
+    assert [c for c in taken if not shell.command_escape_reason(root, c)] == []
 
 
 def test_a_limit_counts_as_a_secret(project, monkeypatch):

@@ -238,3 +238,10 @@ def test_a_request_carries_the_records_word_for_word():
         assert sent["function"]["parameters"] == tool.parameters
         assert list(sent) == ["type", "function"]
         assert list(sent["function"]) == ["name", "description", "parameters"]
+
+
+def test_the_rule_for_a_long_file_comes_before_the_first_one():
+    """It was only in editing.md, which arrives with the first edit: the first file of a new game
+    passed the reply limit and was thrown away whole."""
+    [told] = [t.description for t in records.TOOLS if t.name == "write_file"]
+    assert "write a first part, append the rest with edit_file" in told

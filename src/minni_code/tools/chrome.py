@@ -76,6 +76,7 @@ ALWAYS_ASK = frozenset({"javascript", "upload"})
 MAX_CHARS = 20000
 MAX_MAP = 150
 MAX_WAIT_S = 30
+MAX_HOLD_S = 10
 MAX_SCRIPT = 20000
 MAX_DOWNLOAD = 50 * 1024 * 1024
 START_WAIT_S = 15
@@ -83,6 +84,11 @@ CALL_TIMEOUT_S = 20
 NOT_FOUND = (
     "No Chrome, Edge or Chromium found on this computer. Install Google Chrome, or open the page "
     "with run_shell and its path or address."
+)
+NOT_OPEN = "Chrome is not open: call chrome with action open and a url first."
+STILL_OPEN = (
+    "The Minni AI Chrome window of an earlier session is still running and does not answer. Tell "
+    "the person: quit that window, then this works again. Their everyday Chrome is another one."
 )
 CREDENTIAL_REFUSED = (
     "Refused: MinniCode never types a password, card number, CVV, SSN, one-time code or other "
@@ -266,14 +272,37 @@ def _alive(port) -> bool:
         return False
 
 
+def _left_open(marker: str) -> Optional[int]:
+    """The port of MinniCode's own Chrome when it still runs from a session whose window was
+    closed, or from another session. Chrome writes the file with its port and its own address,
+    and keeps one process for a profile, so a second start would only hand its page to the first.
+    The address has to match: by now the port may be another program's."""
+    import httpx
+
+    try:
+        with open(marker, encoding="utf-8") as f:
+            port, address = int(f.readline().strip()), f.readline().strip()
+        if not address.startswith("/devtools/browser/"):
+            return None
+        info = httpx.get(f"http://127.0.0.1:{port}/json/version", timeout=2).json()
+        found = str(info.get("webSocketDebuggerUrl") or "")
+    except (OSError, ValueError, AttributeError, httpx.HTTPError):
+        return None
+    return port if urllib.parse.urlsplit(found).path == address else None
+
+
 def _start() -> None:
     exe = find_browser()
     if not exe:
         raise ToolError(NOT_FOUND)
     profile = profile_dir()
     os.makedirs(profile, exist_ok=True)
-    brand_profile(profile)
     marker = os.path.join(profile, "DevToolsActivePort")
+    port = _left_open(marker)
+    if port:
+        _state.update(proc=None, port=port, tab=None, key="__minni_" + os.urandom(6).hex())
+        return
+    brand_profile(profile)
     try:
         os.remove(marker)
     except OSError:
@@ -299,7 +328,10 @@ def _start() -> None:
     _state["tab"] = None
     _state["key"] = "__minni_" + os.urandom(6).hex()
     deadline = time.monotonic() + START_WAIT_S
-    while time.monotonic() < deadline:
+    handed_over = None  # when it ended: it gave its page to one that runs already
+    while time.monotonic() < deadline and time.monotonic() < (handed_over or deadline) + 3:
+        if handed_over is None and _state["proc"].poll() == 0:
+            handed_over = time.monotonic()
         try:
             with open(marker, encoding="utf-8") as f:
                 port = int(f.readline().strip())
@@ -309,6 +341,8 @@ def _start() -> None:
         except (OSError, ValueError):
             pass
         time.sleep(0.2)
+    if handed_over is not None:
+        raise ToolError(STILL_OPEN)
     raise ToolError(f"Chrome started but its DevTools port did not answer within {START_WAIT_S}s.")
 
 
@@ -730,9 +764,15 @@ def check_url(url) -> str:
     )
 
 
+def not_open(action) -> Optional[str]:
+    """Why an action that always asks cannot run at all: there is no page for the person's yes."""
+    asks = str(action or "").strip().lower() in ALWAYS_ASK
+    return NOT_OPEN if asks and not _alive(_state["port"]) else None
+
+
 def _connect() -> "_Page":
     if not _alive(_state["port"]):
-        raise ToolError("Chrome is not open: call chrome with action open and a url first.")
+        raise ToolError(NOT_OPEN)
     tab = _current()
     _watch(tab)
     return _Page(tab["webSocketDebuggerUrl"])
@@ -968,6 +1008,16 @@ _NAMED_KEYS = {
 }
 
 
+def _wait_held(seconds: float) -> None:
+    """A key stays down for this long, as a game needs it; Esc lets go."""
+    from minni_code.core import interrupt
+
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        interrupt.check()
+        time.sleep(min(0.05, max(0.0, until - time.monotonic())))
+
+
 def key_events(combo: str) -> list:
     """The DevTools key events for one press: "Enter", "ctrl+a", "shift+Tab", "x"."""
     parts = [p.strip() for p in str(combo or "").split("+")]
@@ -1127,11 +1177,16 @@ def run_action(page: "_Page", root: str, action: str, **a) -> str:
         combo = str(a.get("text") or "")
         times = max(1, min(int(a.get("amount") or 1), 50))
         before = _tab_ids()
+        hold = max(0.0, min(float(a.get("seconds") or 0), MAX_HOLD_S))
         for _ in range(times):
-            for event in key_events(combo):
-                page.call("Input.dispatchKeyEvent", event)
+            down, up = key_events(combo)
+            page.call("Input.dispatchKeyEvent", down)
+            try:
+                _wait_held(hold)
+            finally:
+                page.call("Input.dispatchKeyEvent", up)
         return (
-            f"Pressed {combo}"
+            (f"Held {combo} for {hold:g}s" if hold else f"Pressed {combo}")
             + (f" {times} times" if times > 1 else "")
             + ". "
             + _after_move(page, before)
@@ -1513,7 +1568,7 @@ def chrome(
         finally:
             page.close()
     if not _alive(_state["port"]):
-        raise ToolError("Chrome is not open: call chrome with action open and a url first.")
+        raise ToolError(NOT_OPEN)
     if action in ("tabs", "tab_new", "tab_switch", "tab_close"):
         return tabs_action(action, tab, url)
     if action == "dialog":

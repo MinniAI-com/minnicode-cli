@@ -1,5 +1,4 @@
 import fnmatch
-import glob
 import os
 import re
 import shutil
@@ -9,8 +8,19 @@ import sys
 import time
 from typing import Optional
 
-from minni_code.core import interrupt, toolresult
-from minni_code.tools import copies, handed_on, left_out, old_git, plain_wildcards, ran, wildcards
+from minni_code.core import interrupt, kept_output, toolresult
+from minni_code.tools import (
+    copies,
+    handed_on,
+    left_out,
+    old_git,
+    one_look,
+    own_python,
+    plain_wildcards,
+    ran,
+    search_patterns,
+    wildcards,
+)
 from minni_code.tools.fs import (
     MINNICODE_DIR,
     NOISE_DIRS,
@@ -364,7 +374,6 @@ _TOKENS = re.compile(r"[\s\"'=(),;|&<>]+")
 # ordinary files as well (`*.json`: fs.asks_for_a_secret, handed_on.py, _wildcard_files_reason).
 _SECRET_SAMPLES = tuple(pat.replace("*", "x") for pat in SECRET_PATTERNS if pat != "*.env")
 _ENV_FILES = 50_000
-_ENV_SECONDS = 2.0
 
 
 def _env_file_there(root: str, token: str) -> bool:
@@ -374,14 +383,17 @@ def _env_file_there(root: str, token: str) -> bool:
     if ":" in token:
         return True  # git show HEAD:prod.env
     name = token.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower()
-    looked, until = 0, time.monotonic() + _ENV_SECONDS
-    for _here, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if d not in NOISE_DIRS and d != ".git"]
-        if any(fnmatch.fnmatchcase(f.lower(), name) for f in files):
-            return True
-        looked += len(files)
-        if looked > _ENV_FILES or time.monotonic() > until:
-            return True
+    looked = 0
+    try:
+        for _here, dirs, files in one_look.walk(root):
+            dirs[:] = [d for d in dirs if d not in NOISE_DIRS and d != ".git"]
+            if any(fnmatch.fnmatchcase(f.lower(), name) for f in files):
+                return True
+            looked += len(files)
+            if looked > _ENV_FILES:
+                return True
+    except one_look.TooMany:
+        return True
     return False
 
 
@@ -669,7 +681,6 @@ def _wildcard_reason(root: str, text: str) -> Optional[str]:
 _NAME_LISTERS = frozenset({"ls", "dir", "gls", "echo", "pwd", "true"})
 _HANDS_ON = re.compile(r"(?<!\|)\|(?!\|)|`|\$\(|<\(")
 _WILD_FILES = 20_000
-_WILD_SECONDS = 2.0
 
 
 def _only_lists(text: str) -> bool:
@@ -679,20 +690,17 @@ def _only_lists(text: str) -> bool:
     return bool(programs) and all(p in _NAME_LISTERS | _CD_COMMANDS for p in programs)
 
 
-def _filled(cwd: str, word: str, every: bool = False):
-    """What the shell puts in place of a wildcard, up to a limit. A name with a leading dot is
-    matched too: a shell can be told to (dotglob). `every`: the command runs because of what is
-    found here, so a limit that is reached is TooMany."""
+def _filled(cwd: str, word: str):
+    """What the shell puts in place of a wildcard. A name with a leading dot is matched too: a
+    shell can be told to (dotglob). TooMany at a limit: the command runs because of what is found
+    here."""
     path = os.path.join(cwd, os.path.expanduser(word)).replace("[^", "[!")
     folder, name = os.path.split(path)
     patterns = [path] + ([os.path.join(folder, "." + name)] if name[:1] in "*?[" else [])
-    until = time.monotonic() + _WILD_SECONDS
     for pattern in patterns:
-        for n, found in enumerate(glob.iglob(pattern, recursive=True), 1):
-            if n > _WILD_FILES or time.monotonic() > until:
-                if every:
-                    raise handed_on.TooMany
-                return
+        for n, found in enumerate(one_look.fits(pattern, recursive=True), 1):
+            if n > _WILD_FILES:
+                raise one_look.TooMany
             yield found
 
 
@@ -719,7 +727,8 @@ def _wildcard_files_reason(
 ) -> Optional[str]:
     """A wildcard that stands for a file no command may open, judged on the real files behind it
     (the name itself passes the other checks, what it stands for may not). `own`: the words a
-    search gets as they are written, whose secrets files handed_on.py judges. `every`: _filled.
+    search gets as they are written, whose secrets files handed_on.py judges. `every`: they run
+    because of the files, so a link among them and a look that fails are TooMany.
     `passed`: the wildcards of this command that were looked at and may run, each with its folder.
     """
     passed = set() if passed is None else passed
@@ -729,7 +738,7 @@ def _wildcard_files_reason(
             continue
         judged = every and word not in own and _may_be_a_secret(word)
         try:
-            for found in _filled(cwd, word, every):
+            for found in _filled(cwd, word):
                 if judged and handed_on.is_a_link(found):
                     raise handed_on.TooMany  # `cat src/p*`: src/plain may be a key's other name
                 real = os.path.realpath(found)
@@ -776,7 +785,7 @@ CLEANS_RECORDS = (
 )
 # A part of a command that is given what it works on by another part.
 _GIVEN = re.compile(r"\$|`|\bxargs\b|%\w")
-_REDIRECT = re.compile(r"\d*>>?\s*(?!&)(\"[^\"]*\"|'[^']*'|[^\s|&;<>]+)")
+_REDIRECT = re.compile(r"\d*>(?:[>|]|&(?![\d-]))?\s*(?!&)(\"[^\"]*\"|'[^']*'|[^\s|&;<>]+)")
 
 
 def _records_in(folder: str) -> list[str]:
@@ -901,9 +910,24 @@ def _program_name(word: str) -> str:
     return name[:-4] if name.endswith(".exe") else name
 
 
+_ITS_WORD_TEXT = r"""(?:\\.|'[^']*'|"(?:\\.|[^"\\])*"|[^\s;|&<>()`"'\\])*"""
+_REDIRECTS = re.compile(r"(?:&>>?|<<<|<<-?|<>|[<>]&|>>|>\||[<>])(?!\()[ \t]*")
+_REDIRECT_FIRST = re.compile(r"\d*" + _REDIRECTS.pattern + _ITS_WORD_TEXT + r"\s*", re.DOTALL)
+_ITS_NUMBER = re.compile(r"(?:^|(?<=[\s;|&()`]))\d+$")  # the 2 of 2>
+_ITS_WORD = re.compile(_ITS_WORD_TEXT, re.DOTALL)
+
+
 def _commands(text: str) -> list[list[str]]:
-    """The commands of a text as lists of shell words, split at operators outside quotes."""
-    commands, start, quote, i = [], 0, "", 0
+    """The commands of a text as lists of shell words, split at operators outside quotes. Where a
+    redirect goes is no word of the program's: `grep -rn x 2>/dev/null` names no folder, so it
+    searches the one it stands in. The text a here-string gives to a shell is one: it runs it."""
+    commands, before, fed, start, quote, i = [], "", "", 0, "", 0
+
+    def close() -> None:
+        words = _shell_words(before + text[start:i])
+        runs = any(_program_name(word) in _SHELLS | _WINDOWS_SHELLS for word in words)
+        commands.append(words + _shell_words(fed) if runs else words)
+
     while i < len(text):
         c = text[i]
         if c == "\\" and quote != "'" and os.name != "nt":
@@ -912,11 +936,17 @@ def _commands(text: str) -> list[list[str]]:
             quote = "" if c == quote else quote
         elif c in "\"'":
             quote = c
+        elif redirect := _REDIRECTS.match(text, i):
+            piece, word = text[start:i], _ITS_WORD.match(text, redirect.end())
+            before += (piece if c == "&" else _ITS_NUMBER.sub("", piece)) + " "
+            start = word.end()
+            fed += f" {word.group()}" if redirect.group().startswith("<<<") else ""
+            i = start - 1
         elif c in ";|&\n()`":
-            commands.append(_shell_words(text[start:i]))
-            start = i + 1
+            close()
+            before, fed, start = "", "", i + 1
         i += 1
-    commands.append(_shell_words(text[start:]))
+    close()
     return [c for c in commands if c]
 
 
@@ -1195,7 +1225,12 @@ def _way_through(finder: str, env: str, command: str) -> str:
 
 def _handed_on_reason(root: str, command: str, judged=frozenset()) -> Optional[str]:
     """A .env that one part of the command finds and another prints: `find . -exec cat {} +`."""
-    found = handed_on.printed(root, command, judged)
+    try:
+        found = handed_on.printed(root, command, judged)
+    except one_look.TooMany:
+        if judged or not _only_lists(command):
+            raise
+        return None  # names on the screen, and nothing takes them: `ls -d /usr/**/x`
     if not found:
         return None
     if re.search(r"[*?\[]", found.finder):
@@ -1216,11 +1251,12 @@ def _cd_target(segment: str) -> Optional[str]:
     """Where sh's `cd` in this segment goes, quotes and escapes read; None when it names none."""
     if os.name == "nt":
         return None
-    words = _shell_words(segment)[1:]
+    words = next(iter(_commands(segment)), [])[1:]
     return next((w for w in words if not w.startswith("-") and w.lower() != "/d"), None)
 
 
-_SEGMENT_SPLIT = re.compile(r"&&|\|\||\||;|&|\n|\r")
+# Not at the & of 2>&1, or the | of >|.
+_SEGMENT_SPLIT = re.compile(r"&&|\|\||(?<!>)\||;|(?<![<>])&|\n|\r")
 
 
 def _starts_command(text: str) -> list[bool]:
@@ -1274,11 +1310,19 @@ def _bash_is_wsl() -> bool:
     return bool(path) and wsl_launcher(path)
 
 
+def _past_redirects(segment: str) -> str:
+    """`2>/dev/null sudo ls` runs sudo."""
+    seg = segment.strip().lstrip("(").strip()
+    while m := _REDIRECT_FIRST.match(seg):
+        seg = seg[m.end() :]
+    return seg
+
+
 def _first_word(segment: str) -> tuple[str, str]:
     """(raw program token, normalized name) for a command segment. The name is
     the lowercase basename without `.exe`, so `C:\\Windows\\System32\\reg.exe`
     and `reg` are the same command."""
-    seg = segment.strip().lstrip("(").strip()
+    seg = _past_redirects(segment)
     if not seg:
         return "", ""
     if seg[0] in "\"'":
@@ -1372,23 +1416,47 @@ def only_reads(command: str) -> bool:
     return started
 
 
+TOO_MANY_FILES = (
+    "a wildcard in it stands for more files than MinniCode can look through first, and a secrets "
+    "file may be among them: name the files you want or a smaller folder, or use the search_files "
+    "tool"
+)
 NULL_CHARACTER = "the command has a null character in it, and no shell runs one: write it without"
 
 
+@one_look.one_question()
 def command_escape_reason(root: str, command: str) -> Optional[str]:
     """Why `command` must not run, or None if it may: judged as written and as the shell will
     read it (flatten), and refused if either is refused. What a search is told to skip is taken
-    out first (left_out.py)."""
+    out first (left_out.py), and so is the pattern it looks for (search_patterns.py), and the
+    project's own Python where it is only run or asked about (own_python.py)."""
     if "\0" in (command or ""):
         return NULL_CHARACTER
+    command = search_patterns.taken_out(command or "", os.path.realpath(root))
+    command = own_python.taken_out(command, os.path.realpath(root))
     judged = plain_wildcards.judged(os.path.realpath(root), command or "", _may_be_a_secret)
     if judged:
         judged |= {_expand_env(word) for word in judged}  # ~/src/*.json
         try:
             return _judged_reason(root, command, judged)
-        except handed_on.TooMany:
+        except one_look.TooMany:
             pass  # then its name decides
-    return _judged_reason(root, command, frozenset())
+    try:
+        return _judged_reason(root, command, frozenset())
+    except one_look.TooMany:
+        return NOT_PLAIN.format(wild=min(judged)) if judged else TOO_MANY_FILES
+
+
+MACHINE = "'{word}' changes the machine, not the project"
+
+
+def machine_reason(command: str) -> Optional[str]:
+    """The refusal of a command that starts one of SYSTEM_COMMANDS, by its first word."""
+    from minni_code.safety import admin
+
+    words = [_first_word(segment)[1] for segment in _SEGMENT_SPLIT.split(command or "")]
+    word = next((w for w in words if w in SYSTEM_COMMANDS), None)
+    return MACHINE.format(word=word) if word and not admin.on() else None
 
 
 def _judged_reason(root: str, command: str, judged: frozenset[str]) -> Optional[str]:
@@ -1446,7 +1514,7 @@ def _escape_reason(
         if _runs_in_wsl(raw, word):
             return WSL_REFUSED.format(word=word)
         if word in SYSTEM_COMMANDS and not admin_on:
-            return f"'{word}' changes the machine, not the project"
+            return MACHINE.format(word=word)
         if word in LAUNCHER_COMMANDS:
             # The way through goes in the refusal itself: a model asked to "open" its
             # calculator.html otherwise tries `start` again and gives up.
@@ -1544,7 +1612,7 @@ def _cd_chain_reason(root: str, expanded: str, own=frozenset(), every=False) -> 
     for at, segment in enumerate(_SEGMENT_SPLIT.split(expanded)):
         raw, word = _first_word(segment)
         if word in _CD_COMMANDS and starts[at]:
-            rest = segment.strip().lstrip("(").strip()[len(raw) :].strip()
+            rest = _past_redirects(segment)[len(raw) :].strip()
             rest = _CD_FLAGS.sub("", rest).strip().strip("\"'")
             # No target: home on POSIX, the current folder in cmd; judge the wider one.
             target = _cd_target(segment) or rest or os.path.expanduser("~")
@@ -2037,8 +2105,7 @@ def run_elevated(command: str, cwd: str, timeout: int) -> str:
             ran.ended(ran.DECLINED)
             return ADMIN_DECLINED
         try:
-            with open(out, "rb") as f:
-                output = decode_output(f.read())
+            output = decode_output(kept_output.read_file_part(out, 0)[0])
         except OSError:
             output = ""
         ran.exited(done.returncode)
@@ -2293,8 +2360,8 @@ def _launch(command: str, workdir: str, window: bool = False) -> str:
         ended = _window_exit(log_path)
         if ended is not None:
             # The program ended at once; its window stays open a while for the person.
-            output = decode_output(_read_from(_LOGS[proc.pid]))
-            _LOGS[proc.pid]["read"] = len(output.encode("utf-8"))
+            data, _LOGS[proc.pid]["read"] = _read_from(_LOGS[proc.pid])
+            output = decode_output(data)
             ran.exited(ended)
             head = f"exited within {LAUNCH_GRACE_S:g}s, exit code: {ended} (its window stays open)"
             return "\n".join((head, _truncate_output(output).strip())).strip()
@@ -2320,9 +2387,8 @@ def _launch(command: str, workdir: str, window: bool = False) -> str:
         raise
     _forget_if_done(proc)
     ran.exited(code)  # ended within the grace: how it ended, from the process
-    log.seek(0)
-    output = decode_output(log.read())
     log.close()
+    output = decode_output(_read_from({"path": log_path, "read": 0})[0])
     _remove_log(log_path)
     head = f"exited within {LAUNCH_GRACE_S:g}s, exit code: {code}"
     return "\n".join((head, _truncate_output(output).strip())).strip()
@@ -2335,7 +2401,7 @@ def _window_exit(log_path: str):
 
     try:
         with open(exit_path(log_path), encoding="utf-8") as f:
-            return int(f.read().strip() or 0)
+            return int(f.read())  # empty while tee_window writes it: not a code yet
     except (OSError, ValueError):
         return None
 
@@ -2420,17 +2486,16 @@ def _run_process(command, cwd: str, timeout: int) -> tuple[Optional[int], str, s
         env=child_env(),
         **popen_kwargs,
     )
+    printed = kept_output.KeptOutput(proc.stdout)
     try:
         own_group(proc)
-        code, output, how = _wait(proc, timeout)
+        code, output, how = _wait(proc, printed, timeout)
     except BaseException:
         # Ctrl+C (the command is in its own session, so the terminal's never reaches it), a
         # stop signal (stop_signals.py) or a bug: the command never outlives the wait for it.
         _kill_tree(proc)
-        try:
-            proc.communicate(timeout=1)
-        except (OSError, ValueError, subprocess.SubprocessError):
-            pass
+        printed.ended(1)
+        printed.close()
         ran.ended(ran.STOPPED)
         raise
     # How it ended, for the session's tool log: from the process, never from its output.
@@ -2441,15 +2506,19 @@ def _run_process(command, cwd: str, timeout: int) -> tuple[Optional[int], str, s
     return code, output, how
 
 
-def _wait(proc: subprocess.Popen, timeout: int) -> tuple[Optional[int], str, str]:
+def _wait(
+    proc: subprocess.Popen, printed: kept_output.KeptOutput, timeout: int
+) -> tuple[Optional[int], str, str]:
     deadline = time.monotonic() + timeout
     while True:
-        try:
-            out, _ = proc.communicate(timeout=_POLL_S)
-            _forget_if_done(proc)
-            return proc.returncode, decode_output(out), "done"
-        except subprocess.TimeoutExpired:
-            pass
+        if printed.ended(_POLL_S):
+            try:
+                proc.wait(timeout=_POLL_S)
+                _forget_if_done(proc)
+                printed.close()
+                return proc.returncode, decode_output(printed.data()), "done"
+            except subprocess.TimeoutExpired:
+                pass  # it closed its output and goes on
         if interrupt.interrupted():
             how = "interrupted"
         elif time.monotonic() >= deadline:
@@ -2457,11 +2526,9 @@ def _wait(proc: subprocess.Popen, timeout: int) -> tuple[Optional[int], str, str
         else:
             continue
         _kill_tree(proc)
-        try:
-            out, _ = proc.communicate(timeout=5)
-        except subprocess.TimeoutExpired:
-            out = b""
-        return None, decode_output(out), how
+        printed.ended(1)  # what it printed is here either way; Esc gives the screen back now
+        printed.close()
+        return None, decode_output(printed.data()), how
 
 
 def _kill_tree(proc: subprocess.Popen) -> None:
@@ -2585,13 +2652,13 @@ def read_output(root: str, pid: int, wait_for: str = "", seconds: int = 0) -> st
         window_code = _window_exit(entry["path"])  # a window lingers after its program ends
         # Checked before the read: its last lines count.
         ended = proc is None or proc.poll() is not None or window_code is not None
-        data = _read_from(entry)
+        data, upto = _read_from(entry)
         text = decode_output(data)
         found = bool(wait_for) and wait_for.lower() in text.lower()
         if found or ended or time.monotonic() >= deadline:
             break
         time.sleep(READ_POLL_S)
-    entry["read"] += len(data)
+    entry["read"] = upto
     if window_code is not None:
         state = f"ended, exit code {window_code} (its window stays open a while)"
     elif proc is None:
@@ -2609,13 +2676,12 @@ def read_output(root: str, pid: int, wait_for: str = "", seconds: int = 0) -> st
     return f"{head}\n{body}"
 
 
-def _read_from(entry: dict) -> bytes:
+def _read_from(entry: dict) -> tuple[bytes, int]:
+    """(what a background program printed since the last read, where the next one starts)."""
     try:
-        with open(entry["path"], "rb") as f:
-            f.seek(entry["read"])
-            return f.read()
+        return kept_output.read_file_part(entry["path"], entry["read"])
     except OSError:
-        return b""
+        return b"", entry["read"]
 
 
 def background_processes() -> list[dict]:
@@ -2682,6 +2748,7 @@ def _truncate_output(output: str) -> str:
         return output
     tail_chars = MAX_OUTPUT_CHARS - HEAD_OUTPUT_CHARS
     dropped = len(output) - MAX_OUTPUT_CHARS
+    dropped += sum(int(n.replace(",", "")) for n in kept_output.LEFT_OUT.findall(output))
     return (
         output[:HEAD_OUTPUT_CHARS]
         + f"\n[...{dropped} chars omitted from the middle...]\n"

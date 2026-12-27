@@ -48,6 +48,33 @@ def looks_collapsed(text: str) -> bool:
     return False
 
 
+LOOPED = "it repeated the same text over and over"
+
+# What a call's arguments may repeat before it is a loop. They hold a file's content, and a tile
+# map of zeros, equal rows of a table or an SVG grid is a good file. A model that really loops in
+# there ends here, or at the reply's own limit.
+LOOP_IN_A_CALL = 20_000
+
+
+class CallWatch:
+    """Watches the arguments of one call as they arrive: True once their end has been one unit over
+    and over for LOOP_IN_A_CALL characters."""
+
+    def __init__(self, every: int):
+        self.every = every
+        self.since = 0
+        self.looping = 0
+
+    def loops(self, arguments: str, new: int) -> bool:
+        self.since += new
+        if self.since < self.every:
+            return False
+        seen = min(self.since, _WINDOW)  # a large piece is judged by its end alone
+        self.looping = self.looping + seen if looks_collapsed(arguments) else 0
+        self.since = 0
+        return self.looping >= LOOP_IN_A_CALL
+
+
 class ContentQualityError(Exception):
     """A reply that looks like a repetition collapse. Status-less, so the fallback
     loop treats it as transient and moves to the next model."""

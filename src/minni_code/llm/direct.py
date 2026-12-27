@@ -76,6 +76,7 @@ def _error(e: Exception) -> BackendError:
         retryable=bool(getattr(e, "retryable", False)) and not gone,
         cause=getattr(e, "cause", None),
         reason=getattr(e, "reason", None),
+        partial=getattr(e, "partial", None),
     )
 
 

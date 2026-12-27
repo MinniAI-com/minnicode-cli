@@ -23,8 +23,9 @@ def user_text(content) -> str:
     return attachments.for_display(attachments.strip_note(loader.without_blocks(content)).strip())
 
 
-def user_title(content) -> str:
-    """The sidebar title of a saved session: its first real user message, cut to 60 characters."""
+def user_title(content, most: int = 60) -> str:
+    """The sidebar title of a saved session: its first real user message, cut to 60 characters.
+    "" for a message that is not the person's."""
     from minni_code.engine import agent, nudges, session_life
     from minni_code.memory import loader
 
@@ -32,7 +33,7 @@ def user_title(content) -> str:
         return ""
     if loader.is_environment_turn({"role": "user", "content": content}):
         return ""
-    if nudges.is_nudge(content) or SUMMARY.match(content):
+    if nudges.is_own_message(content) or SUMMARY.match(content):
         return ""
     if content.startswith(agent.STEER_PREFIX):
         return ""
@@ -47,4 +48,4 @@ def user_title(content) -> str:
         return ""
     if content.startswith(session_life.PLAN_INSTRUCTION):
         content = content[len(session_life.PLAN_INSTRUCTION) :]
-    return " ".join(ui.sanitize(user_text(content)).split())[:60]
+    return " ".join(ui.sanitize(user_text(content)).split())[:most]

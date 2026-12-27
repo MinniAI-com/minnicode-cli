@@ -117,7 +117,7 @@ def test_how_often_each_cause_is_asked_again():
         "error, tries",
         [
             (BackendError("claude: no reply (timed out)", retryable=True, cause="timeout"), 2),
-            (BackendError("x: the connection failed", retryable=True, cause="connection"), 4),
+            (BackendError("x: the connection failed", retryable=True, cause="connection"), 6),
             (BackendError("x provider error (HTTP 502) on m", retryable=True), 4),
             (BackendError("Nothing was sent: m is paused", cause="skipped"), 1),
             (BackendError("daily Claude cap reached", retryable=True, cause="cap_reached"), 1),
@@ -227,8 +227,8 @@ def test_gateway_keep_alives_keep_the_call_alive_and_others_do_not(monkeypatch):
     ticks = iter(range(0, 10_000, 70))
     monkeypatch.setattr(providers, "_clock", lambda: float(next(ticks)))
     data = 'data: {"choices": [{"delta": {"content": "done"}}]}'
-    lines = [": keep-alive"] * 10 + ["event: minni.status", data]
-    body = ("\n".join(lines) + "\n").encode()
+    lines = [": keep-alive"] * 9 + ["event: minni.status", data]
+    body = ("\n".join([*lines, "data: [DONE]"]) + "\n").encode()
     http = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=body)))
     gateway = gateways.via_gateway(providers.NVIDIA)
     events = list(providers.stream(http, gateway, "k", "m", messages=MSGS))
