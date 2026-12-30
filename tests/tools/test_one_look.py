@@ -147,3 +147,28 @@ def test_windows_wildcards_that_run_out_of_time_are_refused(tree, monkeypatch):
         wildcards.taken_in(str(tree), "type deep\\*\\e\\*")
     # Below a folder the limit is only an end, or every search of a big project would be refused.
     assert wildcards._found(str(tree), "deep\\d1\\*", [], True) is None
+
+
+def test_what_is_kept_is_kept_for_one_question_only(monkeypatch, tmp_path):
+    """The list of refused folders was worked out six times for one command. Between two commands
+    a home or a setting may change, so nothing is kept for longer."""
+    made = []
+
+    def make():
+        made.append(1)
+        return len(made)
+
+    assert (one_look.kept("a", make), one_look.kept("a", make)) == (1, 2)
+    with one_look.one_question():
+        assert one_look.kept("a", make) == 3
+        with one_look.one_question():
+            assert one_look.kept("a", make) == 3
+        assert one_look.kept("a", make) == 3
+    assert one_look.kept("a", make) == 4
+
+    folder = tmp_path / "moved"
+    folder.mkdir()
+    command = f"cat {folder}/a.txt"
+    assert shell.command_escape_reason(str(tmp_path), command) is None
+    monkeypatch.setenv("MINNI_CODE_HOME", str(folder))
+    assert "MinniCode's own home" in shell.command_escape_reason(str(tmp_path), command)

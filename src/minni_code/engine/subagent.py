@@ -12,6 +12,7 @@ from typing import Optional
 from minni_code.cli import ui
 from minni_code.core import interrupt, tool_records, toolresult
 from minni_code.llm.client import BackendError
+from minni_code.safety import redact
 from minni_code.tools.schemas import TOOL_SCHEMAS
 
 # Every "safe" tool that only reads files, as its record says (tool_records.Tool.helper). Left out
@@ -36,7 +37,8 @@ def _schemas() -> list[dict]:
 def _answer(text: str) -> str:
     text = (text or "").strip() or "(the helper gave no answer)"
     if len(text) > MAX_ANSWER_CHARS:
-        return text[:MAX_ANSWER_CHARS] + f"\n(helper answer cut at {MAX_ANSWER_CHARS} characters)"
+        cut = f"\n(helper answer cut at {MAX_ANSWER_CHARS} characters)"
+        return redact.head(text, MAX_ANSWER_CHARS) + cut
     return text
 
 

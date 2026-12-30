@@ -706,7 +706,7 @@ def test_undo_puts_a_home_file_back_owner_only(monkeypatch, tmp_path):
     monkeypatch.setattr(
         atomic,
         "write_bytes",
-        lambda path, data, private=False: (seen.append(private), real(path, data, private)),
+        lambda path, data, private=False, **k: (seen.append(private), real(path, data, private)),
     )
     home = config_module.USER_CONFIG_DIR
     home.mkdir(parents=True, exist_ok=True)

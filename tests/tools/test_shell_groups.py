@@ -3,6 +3,7 @@ used again by the system, is never killed."""
 
 import os
 import signal
+import subprocess
 import sys
 import time
 
@@ -101,3 +102,59 @@ def test_an_emptied_group_is_forgotten_within_seconds(monkeypatch):
     while 21 in shell._GROUPS and time.monotonic() < deadline:
         time.sleep(0.02)
     assert 21 not in shell._GROUPS
+
+
+@posix
+def test_exit_names_what_a_command_left_running_and_stops_nothing(monkeypatch, tmp_path, capfd):
+    from minni_code.engine import session_life
+    from tests.engine.test_agent_edge_cases import _cfg, _CtrlC, _Recorder
+
+    monkeypatch.setattr(shell, "_GROUPS", {})
+    monkeypatch.setattr(session_life, "DirectClient", lambda *a, **k: _Recorder())
+
+    def session(*lines, **how):
+        reader = _CtrlC([*lines, "/exit"])
+        monkeypatch.setattr(session_life, "InputReader", lambda console, **kw: reader)
+        assert session_life.run_session(_cfg(tmp_path), save_sessions=False, **how) == 0
+        said = capfd.readouterr()
+        return " ".join(said.out.split()), said.err
+
+    assert "Still running" not in session("!echo hi")[0]
+    long = "x" * 80
+    screen, _ = session("!sleep 120 > /dev/null 2>&1 &", f"!sleep 121 > /dev/null 2>&1 & : {long}")
+    first, second = shell.left_running()
+    try:
+        assert (
+            f"Still running: sleep 120 > /dev/null 2>&1 & (to stop it: kill -TERM -{first['pid']})"
+            in screen
+        )
+        assert long not in screen.split("Still running")[1]
+        assert f"... (to stop it: kill -TERM -{second['pid']})" in screen
+        # A -p run says it too, and beside a JSON result, never in it.
+        out, err = session(one_shot="hi", json_output=True)
+        assert "Still running" not in out and f"kill -TERM -{first['pid']}" in err
+        # The command in the line does what it says, and what was stopped is no longer named.
+        os.system(f"kill -TERM -{first['pid']}")
+        deadline = time.monotonic() + 10
+        while len(shell.left_running()) > 1 and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert [left["pid"] for left in shell.left_running()] == [second["pid"]]
+    finally:
+        shell.kill_all_groups()
+
+
+@posix
+def test_only_a_command_that_is_over_is_named(monkeypatch, tmp_path):
+    """Not an MCP server, not a background program (they are stopped), not one that is gone."""
+    monkeypatch.setattr(shell, "_GROUPS", {})
+    server = subprocess.Popen(["sleep", "120"], start_new_session=True)
+    shell.own_group(server)
+    try:
+        shell._launch("sleep 122", str(tmp_path))
+        shell._run_process("sleep 0.1 > /dev/null 2>&1 &", str(tmp_path), 30)
+        time.sleep(0.3)
+        assert shell.left_running() == []
+        assert shell.stop_all_background() == 1
+    finally:
+        shell.kill_all_groups()
+        server.wait(timeout=10)

@@ -8,7 +8,10 @@ A crash, a power cut or a full disk mid-write leaves the old file intact and no 
 Windows refuses os.replace while a virus scanner or an indexer holds the target open, so a
 PermissionError is retried briefly and then the file is written in place: an approved edit is
 never refused because a scanner was looking at it (the in-place write is what MinniCode did
-before this module existed)."""
+before this module existed).
+
+A file the person marked read-only is refused (core/read_only.py), as the system refuses
+`echo x > file`. MinniCode's own files are not asked about: its home, and anything `private`."""
 
 import os
 import secrets
@@ -16,6 +19,8 @@ import stat
 import time
 from pathlib import Path
 from typing import Callable, Optional, Union
+
+from minni_code.core import read_only
 
 REPLACE_ATTEMPTS = 5
 REPLACE_DELAY_S = 0.1
@@ -25,6 +30,8 @@ PathLike = Union[str, Path]
 # Asked before every write, with the path; what it returns is called once the file is written
 # (memory/notes_trust.py records MinniCode's own changes to a project's notes).
 before_write: Optional[Callable[[str], Optional[Callable]]] = None
+# MinniCode's home (core/config.py sets it).
+home: Optional[Callable[[], PathLike]] = None
 
 
 def _open_temp(folder: str, name: str, mode: int) -> tuple[int, str]:
@@ -48,13 +55,21 @@ def _replace(tmp: str, full: str, data: bytes) -> None:
     # Still locked: write in place, then drop the temp.
     with open(full, "wb") as f:
         f.write(data)
-    os.remove(tmp)
+    read_only.remove(tmp)
 
 
-def write_bytes(path: PathLike, data: bytes, private: bool = False) -> None:
+def _own(full: str) -> bool:
+    folder = os.fspath(home()) if home else ""
+    return bool(folder) and os.path.realpath(full).startswith(os.path.realpath(folder) + os.sep)
+
+
+def write_bytes(path: PathLike, data: bytes, private: bool = False, put_back: bool = False) -> None:
     """Replace `path` with `data` atomically. An existing file keeps its permission bits; a
-    new one gets the umask default, or owner-only with `private` (files holding keys)."""
+    new one gets the umask default, or owner-only with `private` (files holding keys). A read-only
+    file raises read_only.ReadOnly, except with `put_back`: the person's own undo."""
     full = os.fspath(path)
+    if not private and not put_back and read_only.marked(full) and not _own(full):
+        raise read_only.ReadOnly(full)
     written = before_write(full) if before_write else None
     folder, name = os.path.split(full)
     folder = folder or "."
@@ -63,6 +78,7 @@ def write_bytes(path: PathLike, data: bytes, private: bool = False) -> None:
     except OSError:
         existing = None
     fd, tmp = _open_temp(folder, name, 0o600 if private else 0o666)
+    mark = None  # what the file has back at the end, written or not
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
@@ -70,11 +86,15 @@ def write_bytes(path: PathLike, data: bytes, private: bool = False) -> None:
             os.fsync(f.fileno())
         if existing is not None and not private:
             os.chmod(tmp, existing)
+        if put_back:
+            mark = read_only.lift(full)
         _replace(tmp, full, data)
     except BaseException:
         if os.path.lexists(tmp):
-            os.remove(tmp)
+            read_only.remove(tmp)
         raise
+    finally:
+        read_only.mark_again(full, mark)
     if written:
         written()
 

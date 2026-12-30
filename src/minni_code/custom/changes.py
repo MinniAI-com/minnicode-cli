@@ -161,11 +161,11 @@ def take_back() -> None:
 
 
 def _restore(done: Done) -> None:
-    from minni_code.core import atomic
+    from minni_code.core import atomic, read_only
 
     if done.before is None:
         try:
-            os.remove(done.path)
+            read_only.remove(done.path)
         except FileNotFoundError:
             pass
         return
@@ -173,7 +173,7 @@ def _restore(done: Done) -> None:
 
     # Owner-only again when it is in MinniCode's home, as it was written (a restore with the
     # default mode would widen the file on macOS and Linux).
-    atomic.write_bytes(done.path, done.before, private=_in_home(done.path))
+    atomic.write_bytes(done.path, done.before, private=_in_home(done.path), put_back=True)
 
 
 def _restore_key(done: Done) -> bool:

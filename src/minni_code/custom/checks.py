@@ -4,7 +4,7 @@ follows instructions less well.
 A standing instruction (custom/instructions.py) may carry checks in its frontmatter:
 
     forbid_command: git push --force   the run_shell call is refused (as written, and as the
-                                       shell reads it, shell.flatten); a pattern without * ? [
+                                       shell reads it, shell.readings); a pattern without * ? [
                                        matches anywhere in the command, else it is a glob
     forbid_edit: migrations/*          a file tool writing a matching path (relative to the
                                        root, forward slashes) is refused
@@ -103,10 +103,10 @@ def before_tool(cfg, name: str, args) -> Optional[str]:
         return None
     for rule in rules(cfg):
         if rule.kind == "forbid_command" and name == "run_shell":
-            from minni_code.tools.shell import flatten
+            from minni_code.tools.shell import readings
 
             command = str((args or {}).get("command") or "")
-            if any(_matches(rule.pattern, t) for t in (command, flatten(command))):
+            if any(_matches(rule.pattern, t) for t in readings(command)):
                 FIRED.append((rule.name, rule.kind, command[:120]))
                 return (
                     f"refused by your standing instruction {rule.name} ({rule.text}): commands "

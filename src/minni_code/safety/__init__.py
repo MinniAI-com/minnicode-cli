@@ -515,12 +515,16 @@ def _shell_main_folder(root: str, command: str, cwd: str) -> Optional[str]:
     Judged on the text before the command runs, so a path the command works out only when it
     runs is not seen: an environment variable, inline code (python -c, node -e), or a script or
     program that writes somewhere else."""
+    from minni_code.tools.shell import without_redirects
     from minni_code.workspace import worktrees
 
     top = worktrees.main_checkout(root)
     if not top or not command:
         return None
     own = os.path.realpath(root)
+    plain = without_redirects(command)
+    if plain != command and _shell_main_folder(root, plain, cwd):
+        return top  # `cd 2>&1 ../..`
 
     def flat(text: str) -> str:
         return os.path.normcase(text.replace("/", os.sep).replace("\\", os.sep))
@@ -648,11 +652,11 @@ _PR_OR_MERGE = re.compile(
 )
 
 
-def shell_flatten(command: str) -> str:
-    """shell.flatten, imported when used like the module's other shell helpers."""
-    from minni_code.tools.shell import flatten
+def shell_readings(command: str) -> list[str]:
+    """shell.readings, imported when used like the module's other shell helpers."""
+    from minni_code.tools.shell import readings
 
-    return flatten(command)
+    return readings(command)
 
 
 # A pull merges (or rebases onto) what is on the remote: auto mode asks for it like a merge.
@@ -765,7 +769,7 @@ def forced_install(tool_name: str, args) -> bool:
         command = test_command_of(args)
     return any(
         _FORCE_SETTING.search(t) or (_PIP.search(t) and _FORCE_FLAG.search(t))
-        for t in (command, shell_flatten(command))
+        for t in shell_readings(command)
     ) or system_python.command_reaches(command)
 
 
@@ -917,8 +921,8 @@ def auto_mode_asks(root: str, tool_name: str, args, guard: bool = False) -> Opti
         return "this installs into the system's Python or turns off its guard"
     if tool_name == "run_shell" and isinstance(args, dict):
         command = str(args.get("command") or "")
-        # As written and as the shell reads it, so `g^h pr merge` and `gi^t merge` are caught.
-        texts = (command, shell_flatten(command))
+        # As written and as the shell reads it, so `g^h pr merge` and `git 2>&1 merge` are caught.
+        texts = shell_readings(command)
         if any(_PR_OR_MERGE.search(t) or _API_MERGE.search(t) for t in texts):
             return "a pull request or a merge always asks"
         if any(_PULL.search(t) for t in texts):
@@ -935,9 +939,10 @@ def careful_mode_asks(root: str, tool_name: str, args) -> Optional[str]:
         return "this reaches outside the folder MinniCode started in"
     if tool_name == "run_shell" and isinstance(args, dict):
         command = str(args.get("command") or "")
-        if _PUBLISH.search(command):
+        texts = shell_readings(command)
+        if any(_PUBLISH.search(t) for t in texts):
             return "this command publishes (a push, a PR, a release or a package)"
-        if _INLINE_CODE.search(command):
+        if any(_INLINE_CODE.search(t) for t in texts):
             return "inline code can write anywhere, so where it writes cannot be checked first"
     return None
 
@@ -1112,7 +1117,7 @@ def rule_covers(command: str, rules, root: Optional[str] = None) -> bool:
     # A saved prefix never covers what destroys work or pushes to main: otherwise 's' on `git
     # push origin feature` would save `git push`, which would then run `git push --force origin
     # main` unasked. Typed in full on the list, it still runs.
-    if any(p.search(text) for p in (DESTRUCTIVE, _PUSH_MAIN) for text in (cmd, shell_flatten(cmd))):
+    if any(p.search(text) for p in (DESTRUCTIVE, _PUSH_MAIN) for text in shell_readings(cmd)):
         return False
     if forced_install("run_shell", {"command": cmd}):  # `pip config` never covers its guard
         return False

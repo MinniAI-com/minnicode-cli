@@ -98,6 +98,7 @@ def notes_dir(root: str) -> Path:
 
 USER_CONFIG_DIR = user_home_dir()
 USER_ENV_PATH = USER_CONFIG_DIR / ".env"
+atomic.home = lambda: USER_CONFIG_DIR  # read at each write: it can be moved
 
 # A .env is read from ONE fixed location, never by walking up from the current
 # directory. python-dotenv's find_dotenv() searches upward from the caller,

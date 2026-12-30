@@ -26,6 +26,7 @@ TOO_LARGE = "larger than 5 MB"
 OPEN = "unsaved changes in the editor"
 OWN = "MinniCode's own folder"
 REFUSED = "MinniCode never writes there"
+READ_ONLY = "read-only"
 
 TOP, END = "top", "end"
 # What has to stay the first thing in a file: a program's name, an encoding, a document's type.
@@ -64,7 +65,7 @@ class Bulk(list):
         lines = []
         for what, paths in self.groups():
             line = ""
-            for path in paths:
+            for path in map(fs.one_line, paths):
                 if line and len(line) + len(path) > _LINE:
                     lines.append(line)
                     line = ""
@@ -79,7 +80,7 @@ def _count(n: int) -> str:
 
 def _some(paths: list) -> str:
     more = len(paths) - _SHOWN
-    return ", ".join(paths[:_SHOWN]) + (f" and {more:,} more" if more > 0 else "")
+    return ", ".join(map(fs.one_line, paths[:_SHOWN])) + (f" and {more:,} more" if more > 0 else "")
 
 
 def _matching(root: str, patterns: list) -> list[str]:
@@ -148,6 +149,8 @@ def _read(root: str, path: str) -> tuple[str, str]:
         raise ToolError(LINK)
     try:
         full = fs._resolve_write(root, path)
+    except fs.ReadOnlyFile:
+        raise ToolError(READ_ONLY) from None
     except ToolError:
         raise ToolError(REFUSED) from None
     try:
@@ -235,8 +238,8 @@ def preview_multi_edit(root: str, edits: list = None, **change) -> str:
     diff = difflib.unified_diff(
         content.splitlines(keepends=True),
         _changed(content, edits[0]).splitlines(keepends=True),
-        fromfile=f"a/{path}",
-        tofile=f"b/{path}",
+        fromfile=f"a/{fs.one_line(path)}",
+        tofile=f"b/{fs.one_line(path)}",
     )
     # A file's last line without a line break must not take the next row of the diff into itself.
     rows = "".join(line if line.endswith("\n") else line + "\n" for line in diff)
@@ -259,6 +262,7 @@ def multi_edit(
         edits = spread(root, {"edits": edits, **change})["edits"]
     if not getattr(edits, "bulk", False):
         return fs.multi_edit(root, edits)
+    fs.refuse_hidden_key(root, "multi_edit", {"edits": edits})
     done, broken = [], []
     same, left = list(edits.same), list(edits.left)
     for edit in edits:
@@ -276,9 +280,10 @@ def multi_edit(
         done.append(path)
         problem = fs.syntax_problem(path, new_content)
         if problem and not fs.syntax_problem(path, content):
-            broken.append(f"SYNTAX ERROR in {path}: {problem}. Fix it before running tests.")
+            named = fs.one_line(path)
+            broken.append(f"SYNTAX ERROR in {named}: {problem}. Fix it before running tests.")
     if not done:
-        reasons = "; ".join(f"{path}: {why}" for path, why in left[:_SHOWN])
+        reasons = "; ".join(f"{fs.one_line(path)}: {why}" for path, why in left[:_SHOWN])
         raise ToolError(f"no file was changed. {reasons}".strip())
     found = Bulk([{"path": p} for p in done], edits.pattern, edits.matched, same, left)
     lines = [f"Changed {found.head()}, all in one step."]

@@ -1352,8 +1352,10 @@ def _run_script(page: "_Page", script: str) -> str:
     value = page.evaluate(script)
     _guard(page)  # the script may have moved the page
     href = page.evaluate("location.href") or ""
+    from minni_code.safety import redact
+
     shown = "(no value)" if value is None else json.dumps(value, ensure_ascii=False, default=str)
-    return _fence(href, "Script result: " + shown[:MAX_CHARS])
+    return _fence(href, "Script result: " + redact.head(shown, MAX_CHARS))
 
 
 def _inside(root: str, full: str) -> bool:

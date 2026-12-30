@@ -91,7 +91,9 @@ def summarize_output(output: str, exit_code: int) -> str:
     if body:
         result += f"\n{body}"
     if len(result) > MAX_CHARS:
-        result = result[:MAX_CHARS] + "\n[...truncated...]"
+        from minni_code.safety import redact
+
+        result = redact.head(result, MAX_CHARS) + "\n[...truncated...]"
     return result
 
 

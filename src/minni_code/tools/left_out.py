@@ -324,10 +324,12 @@ _OTHERS = {
         frozenset("ABCEMTdefgjmrt"),
         frozenset(
             (
-                "after-context before-context color colors context context-separator encoding "
-                "engine field-context-separator field-match-separator file glob iglob ignore-file "
-                "max-columns max-count max-depth max-filesize path-separator pre pre-glob regexp "
-                "replace sort sortr threads type type-add type-clear type-not"
+                "after-context before-context color colors context context-separator "
+                "dfa-size-limit encoding engine field-context-separator field-match-separator "
+                "file generate glob hostname-bin hyperlink-format iglob ignore-file max-columns "
+                "max-count max-depth max-filesize maxdepth path-separator pre pre-glob "
+                "regex-size-limit regexp replace sort sortr threads type type-add type-clear "
+                "type-not"
             ).split()
         ),
     ),
@@ -346,6 +348,7 @@ _OTHERS = {
         ),
     ),
 }
+_PAGER = "O"  # git grep's -O[<program>] opens the files it finds; its value is never the next word
 _PRINTS_NAMES = {
     "rg": _NAMES_ONLY | {"files"},  # its -L follows links
     "git": _NAMES_ONLY | {"L", "name-only"},
@@ -380,6 +383,9 @@ def options(program: str, args: list[str]) -> Optional[tuple[dict[str, list[str]
         elif word.startswith("-") and len(word) > 1:
             for n, letter in enumerate(word[1:], 2):
                 value = ""
+                if program == "git" and letter == _PAGER:
+                    found.setdefault(letter, []).append(word[n:])
+                    break
                 if letter in takes:
                     value = word[n:]
                     if not value:
@@ -414,7 +420,11 @@ def names_only(program: str, args: list[str]) -> bool:
     """These words surely tell the program to print names or a number, never a line."""
     read = options(program, args)
     names = _PRINTS_NAMES.get(program, _NAMES_ONLY | {"L"})
-    return read is not None and bool(names & set(read[0]))
+    if read is None or (
+        program == "git" and any(name == _PAGER or name.startswith("op") for name in read[0])
+    ):
+        return False
+    return bool(names & set(read[0]))
 
 
 def excludes(command: str) -> str:

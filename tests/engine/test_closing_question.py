@@ -10,6 +10,7 @@ from rich.console import Console
 from minni_code.engine import agent
 from minni_code.memory import project_facts
 from minni_code.safety import AutoApprove
+from tests.cases import each_case
 from tests.engine.test_turn_rollback import Scripted, _cfg, _usage
 
 WRITE = [("write_file", {"path": "new.txt", "content": "x\n"})]
@@ -83,12 +84,57 @@ def test_on_a_terminal_the_answer_is_shown_while_it_asks_and_printed_last(send):
     assert during and text.rindex("Not verified:") < text.rindex("with one line in it")
 
 
-def test_an_app_gets_the_reply_as_it_comes(monkeypatch):
-    console, fresh = Console(), agent._LoopState()
-    assert agent._may_ask_after(console, fresh)
-    assert not agent._may_ask_after(console, agent._LoopState(asked_after="look"))
-    monkeypatch.setattr(agent.ui, "is_app", lambda c: True)
-    assert not agent._may_ask_after(console, fresh)
+class App(Console):
+    """An app's console: events, drawn as they come; `answer_last` puts one text last."""
+
+    emits_events = True
+
+    def __init__(self):
+        super().__init__(file=io.StringIO())
+        self.drawn, self.moved = [], 0
+
+    def emit(self, kind, **fields):
+        if kind == "answer_last":
+            self.drawn.remove(fields["text"])
+            self.moved += 1
+        if kind in ("assistant_done", "answer_last"):
+            self.drawn.append(fields["text"])
+
+    def __getattr__(self, name):  # the rest of an app's console draws nothing here
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return lambda *a, **k: None
+
+    def print(self, *a, **k):
+        pass
+
+
+def test_an_app_draws_the_answer_as_it_comes_and_is_told_to_put_it_last(tmp_path, monkeypatch):
+    monkeypatch.setattr(agent, "_can_watch_keys", lambda console: False)
+    aside = Talks.aside
+    read = [("read_file", {"path": "new.txt"})]
+    talk = "No frame can be drawn."
+
+    def case(look, script, drawn, moved):
+        monkeypatch.setattr(agent, "_look_at_a_frame_due", lambda *a: look)
+        app, auto = App(), AutoApprove()
+        auto.full_auto = True
+        messages = [{"role": "user", "content": "write new.txt"}]
+        agent._run_tool_loop(app, _cfg(tmp_path), Talks(script), auto, messages, _usage(), stats={})
+        assert [text.strip() for text in app.drawn] == drawn and app.moved == moved
+
+    rows = [
+        (False, [WRITE, REPORT], [aside, REPORT], 1),
+        (True, [WRITE, REPORT, talk], [talk, REPORT], 1),
+        (True, [WRITE, REPORT, read, "It is wrong."], [REPORT, "It is wrong."], 0),
+        (False, ["Nothing to do."], ["Nothing to do."], 0),
+    ]
+    each_case(case, "look, script, drawn, moved", rows)
+
+
+def test_one_closing_question_a_message():
+    assert agent._may_ask_after(agent._LoopState())
+    assert not agent._may_ask_after(agent._LoopState(asked_after="look"))
 
 
 def test_what_was_learned_waits_for_the_next_message_and_goes_first_there(send, monkeypatch):

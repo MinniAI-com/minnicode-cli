@@ -1296,7 +1296,7 @@ window such a program opened (a game, an app) and shows it to the model, on Wind
 cannot see images gets a description of the picture written by Nemotron 3.5 Super VL on the same
 provider and key (NVIDIA or OpenRouter), and MinniCode says on screen each time a picture is sent;
 `stop_background` stops a program you started that way, and MinniCode stops any it left running
-when you `/exit`), `git_commit`, `git_checkout_branch` (from the current commit, or from a named
+when you `/exit`; what a command started with `&` goes on, and is named then with how to stop it), `git_commit`, `git_checkout_branch` (from the current commit, or from a named
 `base` branch), `git_push`, `pr_create` all show a preview and ask (auto mode runs most of them unasked). With MCP servers connected,
 `mcp_tools` (a server's tool list, no approval) and `mcp_call` (one tool call, a typed `y` every
 time) are added; see MCP servers above. `change_folder` moves the session to another folder (see
@@ -1314,6 +1314,15 @@ a hidden folder of your home whose name says it holds a sign-in (`auth.json`, `t
 `credentials`) is refused too. A command whose job is to print a saved sign-in, such as
 `gh auth token`, asks every time, in every mode. Edits
 preserve each file's line endings (an LF file stays LF on Windows).
+
+**Keys that a command prints.** When a command prints a key (`printenv`, `docker inspect`, `git log -p`), the
+model gets `[Stripe key hidden from the model by MinniCode]` in its place. The rest of the output stays word
+for word, and your screen shows it as it was printed. This covers the keys of the well-known services, private
+keys, sign-in tokens, and a password in an address (`postgres://ann:s3cret@db.example.com`). What stays: a
+password that is a plain word behind its name (`PASSWORD=test`) or in the address of a database on your own
+computer (`postgres:postgres@localhost`), the token for the next page of a list (`nextPageToken`), and a key in a
+file the model opens with `read_file`. The
+file tools refuse to write that mark over a real key.
 
 **Verify before the model sees it.** `edit_file`, `multi_edit` (per file) and `replace_lines` echo
 back the edited region (numbered lines, capped; a change over four lines shows its first and last

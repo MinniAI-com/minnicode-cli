@@ -20,6 +20,7 @@ from minni_code.tools.fs import (
     is_secret_path,
     may_be_credential_file,
     missing_dir,
+    one_line,
     outline_entries,
     refused_location,
 )
@@ -115,7 +116,7 @@ def _rel(root: str, full: str) -> str:
         rel = full
     if rel.startswith(".."):
         rel = full  # outside the working root: give the absolute path back
-    return rel.replace(os.sep, "/")
+    return one_line(rel.replace(os.sep, "/"))
 
 
 def _cut(line: str, match: Optional[re.Match] = None) -> str:

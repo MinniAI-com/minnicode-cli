@@ -1546,10 +1546,11 @@ def stream_assistant(
     the spinner comes back until the retry's own text arrives.
 
     `hold`: a reply that ends the work comes back as `held` in the payload (HeldReply), still in
-    the live view and not printed yet: the caller has something to put above it."""
+    the live view and not printed yet: the caller has something to put above it. An app has drawn
+    it by then, and `held` moves it (SentReply)."""
     if _events(console):
         return _stream_events(
-            console, client, messages, tools, provider, model, max_tokens, thinking
+            console, client, messages, tools, provider, model, max_tokens, thinking, hold
         )
     accumulated = []
     last_draw = 0.0
@@ -1716,6 +1717,30 @@ class HeldReply:
         if text:
             self.console.print(_response_panel(text))
 
+    def stays(self) -> None:
+        """Work goes on after it: it stands before that work, not after it."""
+        self.show()
+
+
+class SentReply(HeldReply):
+    """The same in an app, which drew the answer as it came. When MinniCode's question brought
+    something under it, the app is told to put the answer last."""
+
+    brought = False
+
+    def wait(self) -> None:
+        self.brought = True
+
+    pause = wait
+
+    def show(self) -> None:
+        text, self.text = self.text, ""
+        if text and self.brought:
+            self.console.emit("answer_last", text=text)
+
+    def stays(self) -> None:
+        self.text = ""
+
 
 WORKING_MAX = 12  # lines of text before a tool call shown whole
 WORKING_SHOWN = 3
@@ -1728,7 +1753,10 @@ def show_closing(console: Console, text: str, provider, hold=False) -> dict:
     message = {"role": "assistant", "content": text, "tool_calls": None}
     done = {"message": message, "finish_reason": "stop", "usage": None, "provider": provider}
     if _events(console):
-        console.emit("assistant_done", text=sanitize(shown))
+        shown = sanitize(shown)
+        console.emit("assistant_done", text=shown)
+        if hold:
+            return {**done, "held": SentReply(console, shown)}
     elif hold:
         return {**done, "held": HeldReply(console, shown)}
     else:
@@ -1746,7 +1774,7 @@ def retry_plain(info: dict) -> str:
 
 
 def _stream_events(
-    console, client, messages, tools, provider, model, max_tokens=None, thinking=False
+    console, client, messages, tools, provider, model, max_tokens=None, thinking=False, hold=False
 ):
     """stream_assistant for an app: the reply as `text_delta` events (coalesced by the
     console), then `assistant_done` with the whole sanitised text. Same return value."""
@@ -1793,6 +1821,8 @@ def _stream_events(
     text = visible()
     if _visible(text):
         console.emit("assistant_done", text=text)
+        if hold and final and not (final.get("message") or {}).get("tool_calls"):
+            final = {**final, "held": SentReply(console, text)}
     elif final and _visible(_spoken((final.get("message") or {}).get("content") or "", provider)):
         console.emit(
             "assistant_done", text=sanitize(_spoken(final["message"]["content"], provider))

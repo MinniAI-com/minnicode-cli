@@ -89,6 +89,15 @@ class Cut:
         return f"MinniCode was closed in the middle of your last request, at {during}.", under
 
 
+def waiting(saved: Optional[dict]) -> list:
+    """What the person typed while the cut turn worked and it never took, in their own words: it
+    goes back where they type, and is never sent by itself."""
+    from minni_code.engine import transcript
+
+    texts = (transcript.user_text(str(text)) for text in (saved or {}).get(WAITING) or [])
+    return [text for text in texts if text]
+
+
 def _changed_since(root: str, since: float) -> tuple[list, bool]:
     """(the files in the folder written or moved here since then, newest first; whether some were
     not looked at). A deleted file cannot be seen."""

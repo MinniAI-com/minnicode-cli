@@ -6,6 +6,66 @@ date. Newest first. Versions follow `MAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
+## 0.29.0 (2026-12-30)
+
+When a command prints a key, MinniCode now hides it from the model. The model learns that a key was there and
+which kind it was. On your screen the output stays as it was printed.
+
+This is about what a command prints. A file that the model opens still reaches it as it is, with any key in
+it. `.env` and the other secrets files are refused, as before.
+
+On macOS and Linux the model can also check a web page with `node` without being refused. When you leave,
+MinniCode names what is still running. The message box keeps words whole. Please update with `minnicode update`.
+
+### Keys in what a command prints
+
+- In place of the key the model gets `[Stripe key hidden from the model by MinniCode]`. It gets the rest of the
+  output word for word. `printenv`, `docker inspect`, `git log -p` and a build log are examples.
+- MinniCode knows the keys of NVIDIA, OpenRouter, Anthropic, OpenAI, GitHub, GitLab, AWS, Google, Slack, Stripe,
+  npm, PyPI, Hugging Face, Groq, xAI, SendGrid, Docker and DigitalOcean. It also knows private keys, sign-in
+  tokens, HashiCorp Vault's `secret_id`, the token of a Facebook page, and a password in an address such as
+  `postgres://ann:s3cret@db.example.com`.
+- Two things stay readable, because the model needs them for its work: the plain password of a database on your
+  own computer (`postgres:postgres@localhost`), and the token for the next page of a list.
+- This is about what a command prints, and about the kinds above. A file that the model opens still
+  reaches it as it is, with any key in it. `.env` and the other secrets files are refused, as before.
+- Other passwords and keys, such as a short password you chose yourself, can still reach the model.
+- MinniCode's file tools do not write that text into a file, so it does not take the place of a real key. The
+  answer says how to change the other lines.
+- Where a long output is cut, no half of a key is left. Reports to Minni hide more keys too.
+
+### What MinniCode refuses, and what runs now
+
+- MinniCode reads a command more closely before it runs it. More commands that would show a secrets file or
+  change the machine are refused.
+- On macOS and Linux, a command that would change a program outside your project through a link is refused. The
+  answer names the real file. A virtualenv's `python` is such a link. Removing or replacing the link itself
+  still works.
+- On macOS and Linux, a check with `node -e` runs when its code has a regular expression in it, such as
+  `html.match(/<script>([\s\S]*?)<\/script>/)`. Before, it was refused as if it could name a secrets file. It
+  is still refused on Windows.
+- On Windows, `certutil -hashfile` runs now. It only reads the file.
+
+### Your files
+
+- MinniCode's file tools no longer change a read-only file. The answer says that the file is read-only and
+  which command allows it. Before, the file was changed without a word. A shell command can still change
+  one.
+- A line break in a file's name no longer starts a line of its own in what MinniCode shows and what the
+  model reads.
+
+### The session
+
+- The message box no longer breaks a line in the middle of a word. A word that does not fit goes to the next row.
+- When you leave MinniCode, it names what a command left running, such as `npm run dev &`, and how to stop
+  it. It does not stop that by itself. On Windows, MinniCode cannot see such programs.
+- A message that is only a rule, such as "always use tabs", no longer gets "the model stopped before doing
+  the work".
+- A rule you type keeps its first words. "In the tests, from now on use fixtures" is saved whole. What you
+  say a text says, such as "The README says: from now on ...", is not taken as your rule.
+- With an OpenRouter key, each request also says that MinniCode is a command line agent. OpenRouter lists apps by
+  that. Nothing about you is added.
+
 ## 0.28.0 (2026-12-26)
 
 In 0.27.0 and older, closing the window in the middle of a request could lose the request. MinniCode now keeps

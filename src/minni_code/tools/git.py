@@ -14,6 +14,7 @@ from minni_code.tools.fs import (
     is_protected_path,
     is_reserved_file,
     is_secret_path,
+    one_line,
 )
 
 # Git runs code from repository configuration, not just from its arguments:
@@ -500,8 +501,10 @@ def git_diff(root: str, path: str = None) -> str:
     if not output:
         return "(no changes)"
     if len(output) > MAX_DIFF_CHARS:
+        from minni_code.safety import redact
+
         output = (
-            output[:MAX_DIFF_CHARS]
+            redact.head(output, MAX_DIFF_CHARS)
             + f"\n[...diff truncated at {MAX_DIFF_CHARS} chars -- pass path to narrow it...]"
         )
     return output
@@ -686,8 +689,8 @@ def repo_below(root: str, paths=None) -> tuple[str, str]:
     if len(kids) > 1:
         raise ToolError(
             f"This folder is not a git repository, and {len(kids)} folders in it are: "
-            f"{', '.join(kids)}. Name files of the one you mean in path or paths, or "
-            "change_folder to it."
+            f"{', '.join(map(one_line, kids))}. Name files of the one you mean in path or paths, "
+            "or change_folder to it."
         )
     return os.path.join(root, kids[0]), kids[0]
 

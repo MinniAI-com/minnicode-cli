@@ -1735,7 +1735,7 @@ def _offer_test_command(state: SessionState) -> Optional[str]:
     testing.configure(guess, approved_commands(cfg))
     try:
         notice = _save_project_config(cfg, {"test_command": guess})
-    except ToolError as e:
+    except (ToolError, OSError) as e:
         console.print(f"[yellow]Not saved ({clean(str(e))}); it runs this once.[/yellow]")
         notice = None
     state.messages[0] = {"role": "system", "content": load_system_prompt(cfg)}

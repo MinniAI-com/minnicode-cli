@@ -66,6 +66,16 @@ def _dollar(text: str, i: int) -> Optional[tuple[tuple[str, str], int]]:
     return (("var", m.group(1) or m.group(2)), m.end()) if m else None
 
 
+def _runs_in(text: str) -> list[str]:
+    """The commands of the `$(...)` and backticks in a text that the shell fills in."""
+    found, i = [], 0
+    while i < len(text):
+        run = _dollar(text, i) if text[i] in "$`" else None
+        found += [run[0][1]] if run and run[0][0] == "run" else []
+        i = run[1] if run else i + 1 + (text[i] == "\\")
+    return found
+
+
 def _unescaped(text: str) -> str:
     try:
         return text.encode("latin-1", "backslashreplace").decode("unicode_escape")
@@ -108,7 +118,7 @@ def parse(text: str) -> list[Command]:
         elif goes == "text":
             commands[-1].feeds.append(word)
         elif goes == "here":
-            waiting.append((commands[-1], plain))
+            waiting.append((commands[-1], plain, any(p[2] for p in word)))
         elif not goes:
             commands[-1].words.append(word)
         word, goes = None, ""
@@ -185,7 +195,7 @@ def parse(text: str) -> list[Command]:
             commands.append(Command())
             i += len(op) - 1
             if c == "\n" and waiting:
-                for owner, end_word in waiting:
+                for owner, end_word, quoted in waiting:
                     lines = []
                     while i + 1 < len(text):
                         end = text.find("\n", i + 1)
@@ -195,6 +205,8 @@ def parse(text: str) -> list[Command]:
                             break
                         lines.append(line)
                     owner.here.append("\n".join(lines))
+                    if not quoted:  # the shell fills in what the text runs
+                        owner.feeds.extend(_runs_in("\n".join(lines)))
                 waiting.clear()
         else:
             run = _PLAIN.match(text, i)

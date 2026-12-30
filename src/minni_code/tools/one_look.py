@@ -17,7 +17,7 @@ import glob
 import os
 import threading
 import time
-from typing import Iterator
+from typing import Callable, Iterator
 
 SECONDS = 4.0
 _LEAST = 0.2  # for a look when the time is over: enough for an ordinary folder
@@ -32,13 +32,24 @@ class TooMany(Exception):
 
 @contextlib.contextmanager
 def one_question():
-    """All looks in here share the time. One in another has no time of its own."""
-    outer = getattr(_asked, "end", None)
+    """All looks in here share the time, and what is `kept`. One in another has none of its own."""
+    outer, known = getattr(_asked, "end", None), getattr(_asked, "known", None)
     _asked.end = outer or time.monotonic() + SECONDS
+    _asked.known = {} if known is None else known
     try:
         yield
     finally:
-        _asked.end = outer
+        _asked.end, _asked.known = outer, known
+
+
+def kept(name: str, make: Callable):
+    """What `make` gives, worked out once in one question and never kept after it."""
+    known = getattr(_asked, "known", None)
+    if known is None:
+        return make()
+    if name not in known:
+        known[name] = make()
+    return known[name]
 
 
 def until(part: float) -> float:

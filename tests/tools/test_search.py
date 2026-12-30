@@ -160,7 +160,7 @@ def test_a_cut_line_never_shows_half_a_key():
                 left = redact.clean_output(shown)
                 pieces = [secret[i : i + 10] for i in range(len(secret) - 9)]
                 assert not any(p in left for p in pieces), (gap, shown)
-                assert len(shown) < search.MAX_LINE_CHARS + 60
+                assert len(shown) < search.MAX_LINE_CHARS + 60 + len(redact.MARK)
                 whole += secret in shown
         assert whole or len(secret) > search.MAX_LINE_CHARS
 

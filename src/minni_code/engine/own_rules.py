@@ -29,6 +29,13 @@ _MORE = ("never_run", "never_edit", "require", "require_tests")
 _ENDS = re.compile(r"(?<=[.!?])\s+|\n")
 # "Fix the test, and from now on commit after every step": the rule starts at its own words.
 _STARTS = re.compile(r"\b(?:from now on|going forward|in (?:the )?future)\b", re.IGNORECASE)
+# "In the tests, from now on use fixtures", "The README says: from now on ...": what stands before
+# belongs to the rule, or tells whose it is.
+_BELONGS = re.compile(
+    r"(?:in|on|at|for|with|when(?:ever)?|while|if|before|after|during|inside|under|once|unless|"
+    r"until|as|per)\b|.*:\s*$",
+    re.IGNORECASE | re.DOTALL,
+)
 _ORDERS = re.compile(r"(?:please\s+)?(?:always|never|don'?t ever|do not ever)\s+\w", re.IGNORECASE)
 _EVERYWHERE = re.compile(
     r"\b(?:every|all|any)\s+(?:of\s+)?(?:my\s+)?(?:other\s+)?(?:projects?|repos?)\b|\beverywhere\b",
@@ -56,14 +63,15 @@ def rules_in(typed: str) -> list[str]:
         quoted = text.count('"', 0, here) % 2 or text.count("`", 0, here) % 2
         rule = sentence[save_check._THANKS.match(sentence).end() :]
         marker = _STARTS.search(rule)
-        if marker and re.search(r"(?:\band|,|;|:|-)\s*$", rule[: marker.start()]):
+        before = rule[: marker.start()] if marker else rule
+        if marker and re.search(r"(?:\band|,|;|-)\s*$", before) and not _BELONGS.match(before):
             rule = rule[marker.start() :]
-        said = marker.start() if marker else len(rule)
+        plain = re.sub(r"`[^`]*`|\"[^\"]*\"", "x", rule)  # `never ask` in quotes is no order
         if (
-            (nudges.looks_like_preference(rule) or _ORDERS.match(rule))
+            (nudges.looks_like_preference(plain) or _ORDERS.match(plain))
             and not quoted
             and not rule.endswith("?")
-            and not save_check._SAYS.search(rule[:said])
+            and not save_check._SAYS.search(before)
             and 3 <= len(rule.split())
             and len(rule) <= save_check.SHORT_CHARS
             and not memorydir.unsafe_text_reason(rule)
@@ -72,6 +80,28 @@ def rules_in(typed: str) -> list[str]:
         if not typed_out:
             break
     return found
+
+
+# "Never ask, just fix app.py" and "always use tabs, then rename the file" order work as well.
+_AND_WORK = re.compile(
+    r"(?:[,;:-]|\b(?:and|then|but|just|now|so)\b)\s*(?:(?:and|then|but|just|now|so|please)\s+)*"
+    r"(?:fix|add|make|build|create|write|read|open|look|check|find|run|test|update|change|edit|"
+    r"correct|modify|implement|remove|delete|rename|move|refactor|install|commit|continue|do|go|"
+    r"finish|start|show|tell|explain|give)\b",
+    re.IGNORECASE,
+)
+
+
+def only_rules(typed: str) -> bool:
+    """The whole message is a rule or two for later, with no work in it to be done now."""
+    left = " ".join(str(typed or "").split())
+    rules = rules_in(typed)
+    for rule in rules:
+        if _AND_WORK.search(_STARTS.sub("", rule).lstrip(" ,:-")):
+            return False
+        left = left.replace(rule, " ", 1)
+    left = re.sub(r"[\W_]+", " ", left).strip()
+    return bool(rules) and save_check._THANKS.fullmatch(left) is not None
 
 
 def _content(text: str) -> set:

@@ -85,6 +85,11 @@ _CMDLETS = re.compile(
 _CONTAINER_QUIET = frozenset(
     "build buildx images info inspect kill logs ps pull push rm rmi stop tag version".split()
 )
+# Of two Windows programs: what only looks at a file.
+_ONLY_CHECKS = {
+    "certutil": re.compile(r"[-/]hashfile", re.IGNORECASE),
+    "signtool": re.compile(r"verify", re.IGNORECASE),
+}
 _STARTS = re.compile(
     r"subprocess|child_process|popen|spawn|\bexec(?:[lv]?p?e?|File|Sync|FileSync)\b|\bsystem\s*\(|"
     r"\bsystem\s+[\"'$%]|\bpty\b|open3|proc_open|shell_exec|passthru|%x|\bqx\b|Deno\.Command|"
@@ -110,6 +115,10 @@ _PLAINLY = re.compile(
     r"|env\s+(?:-i|-|--ignore-environment)\s.*minni",
     re.IGNORECASE,
 )
+# A quoted path with a drive and a space in it, and nothing cmd or PowerShell would fill in.
+_QUOTED_FOLDER = re.compile(
+    r"""["]([^"%!$`^&|<>\r\n]*[A-Za-z]:[\\/][^"%!$`^&|<>\r\n]* [^"%!$`^&|<>\r\n]*)["]"""
+)
 _GREPS = frozenset("grep egrep fgrep zgrep".split())
 _PRINTS = _GREPS | frozenset(": cat cd cut echo false head jq ls nl printf tail tr true wc".split())
 # These start or write something with an option, so each word of theirs has to be known.
@@ -125,10 +134,31 @@ _GIT_LOOKS = frozenset("blame diff grep log show status".split())
 
 
 def taken_off(command: str) -> bool:
-    texts = {command, shell.flatten(command)} if os.name == "nt" else {command}
+    texts = _on_windows(command) if os.name == "nt" else {command}
     if any(map(_taken_off, texts)):
         return True
     return any(map(_PLAINLY.search, texts)) and not all(map(_only_looks, texts))
+
+
+def _on_windows(command: str) -> set[str]:
+    """The ways cmd and PowerShell may read it. Without its quotes a folder with a space in it falls
+    in two, so one that is there stands for itself first. A `'` quotes nothing in cmd: `echo it's &
+    set NAME=& ...` is three commands there."""
+    folders = _QUOTED_FOLDER.sub(_a_folder, command)
+    texts = {command, shell.flatten(folders)}
+    named = _MARK.search(command) or _PLAINLY.search(command)
+    if "'" in command and named and re.search(r"[&|\n]", command):  # else it is one command
+        texts.add(shell.flatten(folders).replace("'", " "))
+    return texts
+
+
+def _a_folder(m: re.Match) -> str:
+    before, quoted = m.string[: m.start()], m.group(1)
+    given = re.search(r"[^\s&|;({]\s*$", before)  # to a program, and no program itself
+    sure = given and before.count('"') % 2 == 0 and not re.search("['`^]", before)
+    if sure and _MINNICODE.search(quoted) and not _names_it(quoted):
+        return "a-folder"
+    return m.group()
 
 
 def _only_looks(command: str) -> bool:
@@ -204,7 +234,7 @@ def _follow(reader: Reader, words: list) -> None:
     """What the reader does not go into: a shell or an interpreter that another program starts
     (`uv run sh -c ...`), and cmd's and PowerShell's own command."""
     names = [handed_on._program(w).lower() for w in words]
-    if names[:1] and names[0] in _MAY_NAME_ONE:
+    if names[:1] and _may_name_one(names[0]):
         return
     for n, name in enumerate(names):
         if name in _WINDOWS_SHELLS:
@@ -213,6 +243,13 @@ def _follow(reader: Reader, words: list) -> None:
                 reader.go(found.group(1).strip("\"' "), (None,), 1, True)
         elif n and (name in SHELLS or CODE.fullmatch(name)):
             reader.part(words[n:], (None,), Command(), 1, True, None)
+
+
+def _may_name_one(program: str) -> bool:
+    """It only searches or prints. PowerShell's own are written in any case: Select-String."""
+    return program in _MAY_NAME_ONE or bool(
+        _CMDLETS.fullmatch(program) and program.lower() in _MAY_NAME_ONE
+    )
 
 
 def _keeps(words: list) -> bool:
@@ -224,6 +261,8 @@ def _keeps(words: list) -> bool:
     if name in ("docker", "podman"):
         first = next((w.text for w in words[1:] if w.text[:1] != "-"), "")
         return first in _CONTAINER_QUIET
+    if name in _ONLY_CHECKS:
+        return bool(_ONLY_CHECKS[name].fullmatch("".join(w.text for w in words[1:2])))
     if name == "osascript":
         return False
     unnumbered = re.sub(r"[-\d.]+$", "", name)  # pip3.12, clang-18
@@ -235,7 +274,7 @@ def _beginnings(words: list) -> list:
     """Where a command begins in these words: at the first, and at an env, or a program that starts
     others elsewhere, that the first word's program is handed (`setsid env -i minnicode`)."""
     names = [handed_on._program(w) for w in words]
-    if names[:1] and names[0] in _MAY_NAME_ONE:
+    if names[:1] and _may_name_one(names[0]):
         return [0]
     return [0] + [n for n, name in enumerate(names) if n and name in _ELSEWHERE | {"env", "exec"}]
 
@@ -256,10 +295,12 @@ class _Start:
         texts = [w.text for w in words]
         program = handed_on._program(words[0]) if words else ""
         module = program.startswith("python") and texts[1:2] == ["-m"]
-        only_names = (
-            program in _MAY_NAME_ONE or module or (program == "printf" and "-v" not in texts)
-        )
+        only_names = _may_name_one(program) or module or (program == "printf" and "-v" not in texts)
         before = written[: len(written) - len(texts)]
+        if program in XARGS:  # and what it hands on is only searched for
+            _, inner = handed_on._after_options(words[1:], "nPILsdEaJRS", handed_on._XARGS_LONG)
+            only_names = bool(inner) and handed_on._program(inner[0]) in _GREPS
+            before = written[: len(written) - len(inner)]
         self.names_a_mark = any(map(_MARK.search, before if only_names else written + texts))
         self.minnicode = any(map(_MINNICODE.search, written + texts))
         self.unknown = bool(words) and (UNKNOWN in program or words[0].wild)

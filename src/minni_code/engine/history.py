@@ -18,7 +18,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Optional
 
-from minni_code.core import atomic, copies
+from minni_code.core import atomic, copies, read_only
 from minni_code.tools.fs import ToolError, _resolve, file_key
 
 # How many steps are kept. A turn goes whole or not at all: half of one could not be taken back
@@ -438,11 +438,11 @@ class FileHistory:
             raise ToolError("its folder is a link to a place outside the project now")
         if change.before is None:
             if os.path.isfile(full):
-                os.remove(full)
+                read_only.remove(full)
             return
         os.makedirs(os.path.dirname(full), exist_ok=True)
         made = not os.path.lexists(full)
-        atomic.write_bytes(full, change.before)
+        atomic.write_bytes(full, change.before, put_back=True)
         if made and change.mode is not None and os.name == "posix":
             os.chmod(full, change.mode)
 
