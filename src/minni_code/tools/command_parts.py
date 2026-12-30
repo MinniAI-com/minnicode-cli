@@ -152,7 +152,8 @@ class Reader:
                     for fed in parse(feed) if isinstance(feed, str) else []:
                         given += said([self.word(w, cwds) for w in fed.words], fed)
                 if before == "|" and last is not None:
-                    given += last.given if last.program == "cat" else said(last.words, last.command)
+                    through = last.program in ("cat", "tee")
+                    given += last.given if through else said(last.words, last.command)
                 group = groups[-1] if groups else None
                 part = self.part(words, cwds, c, nesting, held, group, given)
                 part.targets = targets

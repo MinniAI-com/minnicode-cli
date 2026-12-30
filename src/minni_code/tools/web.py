@@ -340,7 +340,9 @@ def fetch_url(root: str, url: str, max_chars: int = MAX_CHARS) -> str:
         body = html_to_text(body)
     max_chars = max(1000, min(int(max_chars or MAX_CHARS), MAX_CHARS))
     if len(body) > max_chars:
-        body = body[:max_chars] + f"\n[...truncated at {max_chars} chars...]"
+        from minni_code.safety import redact
+
+        body = redact.head(body, max_chars) + f"\n[...truncated at {max_chars} chars...]"
     head = f"{url} ({content_type or 'unknown type'}, HTTP {resp.status_code})\n"
     return head + UNTRUSTED_HEADER.format(url=url) + _defenced(body) + UNTRUSTED_FOOTER
 

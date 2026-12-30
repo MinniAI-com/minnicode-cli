@@ -442,7 +442,7 @@ class FileHistory:
             return
         os.makedirs(os.path.dirname(full), exist_ok=True)
         made = not os.path.lexists(full)
-        atomic.write_bytes(full, change.before)
+        atomic.write_bytes(full, change.before, put_back=True)
         if made and change.mode is not None and os.name == "posix":
             os.chmod(full, change.mode)
 

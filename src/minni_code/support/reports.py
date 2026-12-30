@@ -51,7 +51,7 @@ from typing import Callable, Optional
 
 from minni_code import __version__, extensions
 from minni_code._generated.report_words import WORDS
-from minni_code.core import child_agent
+from minni_code.core import child_agent, key_shapes
 from minni_code.core import config as config_module
 from minni_code.core.eventlog import _ANSI, HIDDEN
 
@@ -363,7 +363,7 @@ _IPV6 = re.compile(
 )
 # Credentials by their shape, whatever the key redactions know: user:password@host, an
 # Authorization scheme's value, a value after a word that names a secret, a dotted token (a
-# Discord or JWT-like one), a Stripe key.
+# Discord or JWT-like one). What a key looks like is in core/key_shapes.py.
 _USER_PASS = re.compile(r"(?<!\w)[^\s<>\"'`@:]+:[^\s<>\"'`@]+@[\w.-]*\w")
 _AUTH = re.compile(r"\b(?:Basic|Bearer|Token)\s+(?P<value>[A-Za-z0-9+/=._~-]{8,})")
 _SECRET_WORD = re.compile(
@@ -406,7 +406,6 @@ _NOT_A_PASSWORD = frozenset(
     " might do does did".split()
 )
 _DOTTED_TOKEN = re.compile(r"[\w-]{20,}\.[\w-]{6,}\.[\w-]{20,}")
-_STRIPE = re.compile(r"\b[rs]k_(?:live|test)_\w{10,}")
 # A date, day/month/year (or month/day/year) or year-month-day, by ., / or -, with a year of
 # four digits; an ISO time may follow it.
 _DAY = r"(?:0?[1-9]|[12]\d|3[01])"
@@ -648,8 +647,8 @@ def scrub(text, cap: int, names: Optional[Scrubber] = None) -> str:
     compatibility forms and quotes folded (`plain`), runs of spaces made one; every URL `<url>`;
     a git remote and a user:password@host `<remote>`; credentials by their shape `[redacted]`
     (an Authorization value, a password's value, a value after token, secret and the like, a
-    dotted token, a Stripe key); project names `<project>` (in any case and spacing, and in
-    angle brackets too, `_project`); every absolute path
+    dotted token, a key of core/key_shapes.py); project names `<project>` (in any case and
+    spacing, and in angle brackets too, `_project`); every absolute path
     `<path>`, then any other word holding a separator and any file name by its extension
     (MinniCode's own slash commands and file names stay); email addresses `<email>`; a host
     `<host>`, any other dotted name and a dotfile `<path>`; the user's name `<user>` and the
@@ -670,7 +669,7 @@ def scrub(text, cap: int, names: Optional[Scrubber] = None) -> str:
     text = _USER_PASS.sub("<remote>", text)
     text = _PASSWORD.sub(_password_value, _AUTH.sub(_auth, text))
     text = _SECRET_WORD.sub(_secret_value, _PASS_WORD.sub(_redacted_word, text))
-    text = _STRIPE.sub("[redacted]", _DOTTED_TOKEN.sub("[redacted]", text))
+    text = key_shapes.ANY.sub("[redacted]", _DOTTED_TOKEN.sub("[redacted]", text))
     # Names before paths: C:\Zephyr Payroll Data is no path to its end, so a name with a space
     # in it would be cut in two.
     text = _without_projects(text, names.projects)
@@ -693,9 +692,9 @@ def scrub_feedback(text, cap: int) -> str:
     """The person's feedback as they typed it, but for credentials:
     control, invisible and surrogate characters out and one line, as `scrub`; then a
     user:password@host, an Authorization value, a password's value, a value after token, secret
-    and the like, a dotted token, a Stripe key, the key redactions and minniai.com's own key
-    shapes are `[redacted]` or `<remote>`. Emails, names, paths, dates and numbers stay: the
-    person chose to send them."""
+    and the like, a dotted token, a key of core/key_shapes.py, the key redactions and
+    minniai.com's own key shapes are `[redacted]` or `<remote>`. Emails, names, paths, dates and
+    numbers stay: the person chose to send them."""
     from minni_code.core import crashreport
     from minni_code.safety import redact as redaction
 
@@ -704,7 +703,7 @@ def scrub_feedback(text, cap: int) -> str:
     text = _USER_PASS.sub("<remote>", text)
     text = _PASSWORD.sub(_password_value, _AUTH.sub(_auth, text))
     text = _SECRET_WORD.sub(_secret_value, _PASS_WORD.sub(_redacted_word, text))
-    text = _STRIPE.sub("[redacted]", _DOTTED_TOKEN.sub("[redacted]", text))
+    text = key_shapes.ANY.sub("[redacted]", _DOTTED_TOKEN.sub("[redacted]", text))
     text = crashreport.redact(redaction.redact(text))
     text = _SERVER_SHAPES.sub("[redacted]", text)
     return redaction.clean(text, cap)

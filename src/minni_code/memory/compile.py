@@ -17,7 +17,7 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field
 
-from minni_code.core import atomic
+from minni_code.core import atomic, key_shapes
 from minni_code.memory.project import local_memory_file
 from minni_code.tools import fs
 from minni_code.tools.fs import ToolError
@@ -415,19 +415,7 @@ def hook_line(name: str, triggers: list[str]) -> str:
 
 # --- the plan ---------------------------------------------------------------------------
 
-_CREDENTIAL = re.compile(
-    r"nvapi-[A-Za-z0-9_-]{20,}"
-    r"|sk-[A-Za-z0-9_-]{20,}"
-    r"|gh[pousr]_[A-Za-z0-9]{30,}"
-    r"|github_pat_[A-Za-z0-9_]{30,}"
-    r"|AKIA[0-9A-Z]{16}"
-    r"|xox[abposr]-[A-Za-z0-9-]{10,}"
-    r"|AIza[0-9A-Za-z_-]{35}"
-    r"|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
-    r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
-    r"|(?i:\b(?:api[_-]?key|secret|token|password)\b\s*[:=]\s*['\"]?"
-    r"(?=[A-Za-z_/+=-]*\d)[A-Za-z0-9_/+=-]{16,})"
-)
+_CREDENTIAL = key_shapes.ANY
 
 
 def credential_lines(text: str) -> list[int]:

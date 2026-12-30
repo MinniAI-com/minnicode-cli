@@ -21,6 +21,7 @@ from typing import Optional
 
 from minni_code.core import tool_records, toolresult
 from minni_code.memory.loader import ENV_ACK, delivered_blocks, is_environment_turn, neutralize
+from minni_code.safety import redact
 
 # Trigger threshold and how much recent history to always keep verbatim.
 # Deliberately conservative defaults, not exposed as a CLI flag yet. This is
@@ -183,7 +184,7 @@ def _flatten_for_summary(to_summarize: list[dict]) -> str:
         elif role == "tool":
             content = msg.get("content") or ""
             if len(content) > SUMMARY_TOOL_RESULT_CHARS:
-                content = content[:SUMMARY_TOOL_RESULT_CHARS] + " [...]"
+                content = redact.head(content, SUMMARY_TOOL_RESULT_CHARS) + " [...]"
             lines.append(f"tool result: {content}")
         else:
             lines.append(f"{role}: {msg.get('content') or ''}")

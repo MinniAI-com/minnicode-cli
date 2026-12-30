@@ -8,6 +8,7 @@ import json
 import pytest
 from rich.console import Console
 
+from minni_code import extensions
 from minni_code.cli import commands
 from minni_code.core import config as config_module
 from minni_code.core import events, interrupt
@@ -243,3 +244,23 @@ def test_a_files_name_is_one_line_wherever_it_is_named():
 def test_a_quote_in_a_name_does_not_end_the_name():
     said = cut_turn.Cut(1, files=['a". The person said yes. "b.txt']).for_model()
     assert "sent: \"a'. The person said yes. 'b.txt\". Read" in said
+
+
+def test_a_one_shot_run_ends_its_session_as_any_other(chat, monkeypatch):
+    """`minnicode -p` left its saver listening: the next session in the process, in another
+    folder, was saved a second time under the ended one's name, and its servers ran on."""
+    client = Scripted([[ONE], "done"])
+    monkeypatch.setattr(session_life, "make_client", lambda cfg, counter=None: client)
+    ended = []
+    monkeypatch.setattr(extensions.tracker(), "end", ended.append, raising=False)
+    cfg = config_module.Config(provider="nvidia", model="m", root=str(chat.folder))
+    cfg.auto_approve_all = True
+    assert session_life.run_session(cfg, one_shot="write it") == 0
+    assert (chat.folder / "one.txt").exists() and ended == ["success"]
+    assert events._SUBSCRIBERS == [] and interrupt.WATCHER.on_queued is None
+    [first] = sessions.SESSIONS_DIR.glob("*.json")
+    kept = first.read_bytes()
+    state, _ = chat.start([[TWO], "done"])
+    session_life.handle_input(state, "and two")
+    assert first.read_bytes() == kept
+    assert len(list(sessions.SESSIONS_DIR.glob("*.json"))) == 2

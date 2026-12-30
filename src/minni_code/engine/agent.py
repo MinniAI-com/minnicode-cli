@@ -13,7 +13,7 @@ from rich.markup import escape
 from minni_code import extensions
 from minni_code.cli import ui
 from minni_code.core import config as config_module
-from minni_code.core import events, interrupt, tool_args, tool_records, toolresult
+from minni_code.core import events, interrupt, read_only, tool_args, tool_records, toolresult
 from minni_code.core.config import (
     Config,
 )
@@ -137,6 +137,7 @@ from minni_code.safety import (
     confirm_action,
     customize_asks,
     declined_text,
+    redact,
     task_main_folder,
     typed_here,
     was_declined,
@@ -149,6 +150,7 @@ from minni_code.tools import (
     TOOL_SCHEMAS,
     ToolError,
     bulk_edit,
+    fs,
     shell,
     todo,
 )
@@ -607,6 +609,8 @@ def _invoke_tool(cfg: Config, name: str, args: dict, origin=None, client=None) -
         return result, toolresult.failed(result)
     except ToolError as e:
         return f"Tool error: {e}", True
+    except read_only.ReadOnly as e:  # a file no argument names: a skill, a project's settings
+        return f"Tool error: {e}", True
     except PermissionError as e:
         # A write goes through a file beside it, whose name says nothing to anyone.
         named = args.get("path") or e.filename or "it"
@@ -728,7 +732,7 @@ def _execute_tool(
     if why:
         ui.print_tool_call(console, name, args)
         ui.print_error(console, why)
-        return toolresult.Failure(f"Tool error: {why}")
+        return toolresult.Failure(redact.hide(f"Tool error: {why}"))  # a hook's own words too
     from minni_code import safety
 
     if name not in safety.OWN_WORDS_TOOLS:
@@ -750,13 +754,19 @@ def _execute_tool(
         return full_instructions(session_schemas(), names)
     if name not in CORE_TOOLS:
         loaded_tools(cfg).add(name)  # called by name: a structured schema from now on
-    refused = typed_here.tool_refusal(auto, name, args, cfg.root, _snapshot_paths(name, args))
+    paths = _snapshot_paths(name, args)
+    refused = typed_here.tool_refusal(auto, name, args, cfg.root, paths)
     refused = refused or safety.notes_refusal(name, args, cfg.root)
     if refused:  # before every approval: no mode and no piped "y" answers for the person
         result = toolresult.Failure(f"Tool error: {refused}")
         ui.print_tool_call(console, name, args)
         ui.print_tool_result(console, result, name=name, args=args)
         return result
+    refused = fs.read_only_refusal(cfg.root, name, paths)
+    if refused:  # and nobody is asked about a change the system would not make
+        ui.print_tool_call(console, name, args)
+        ui.print_error(console, refused.splitlines()[0])  # whole: it says how to allow it
+        return toolresult.Failure(f"Tool error: {refused}")
     around = None
     if (
         history is not None
@@ -1040,6 +1050,8 @@ def _execute_tool(
         )
 
     ui.print_tool_result(console, result, name=name, args=args, preview=preview)
+    if name in tool_records.GIVES_OUTPUT:  # the person has seen it as it was printed
+        result = toolresult.ended(redact.hide(result), failed)
     if around is not None:
         _print_changed(console, changed)
     if mcp_kept.holds(args):  # what an MCP server said is data here too, not a project's file
@@ -1936,6 +1948,7 @@ class _LoopState:
     # The person asked for something to be remembered, in the message or while it ran.
     asked_to_save: bool = False
     preference: bool = False  # the message reads like a lasting preference
+    only_rules: bool = False  # the message is a rule for later and orders no work now
     save_nudged: bool = False
     not_saved_said: bool = False
     stopped: str = ""  # why MinniCode ended the turn early, as the person read it (_stop)
@@ -1958,6 +1971,11 @@ class _LoopState:
         if held is not None:
             held.show()
 
+    def reply_stays(self) -> None:
+        held, self.held = self.held, None
+        if held is not None:
+            held.stays()
+
     def pause_reply(self) -> None:
         if self.held is not None:
             self.held.pause()
@@ -1969,12 +1987,11 @@ class _LoopState:
         self.batch_call_signatures = []
 
 
-def _may_ask_after(console: Console, st: _LoopState) -> bool:
-    """A closing question may follow this reply. An app draws a reply as it comes."""
+def _may_ask_after(st: _LoopState) -> bool:
+    """A closing question may follow this reply."""
     from minni_code.safety import child_rules
 
-    asks = not (st.asked_after or shell.ONE_SHOT or child_rules.is_child())
-    return asks and not ui.is_app(console)
+    return not (st.asked_after or shell.ONE_SHOT or child_rules.is_child())
 
 
 def _only_saves(st: _LoopState, calls: Optional[list]) -> bool:
@@ -2322,6 +2339,7 @@ def _drive_tool_loop(
     custom_checks.start_turn()
     st.asked_to_save = save_check.asks_to_save(getattr(auto, "last_message", ""))
     st.preference = looks_like_preference(getattr(auto, "last_message", ""))
+    st.only_rules = own_rules.only_rules(getattr(auto, "last_message", ""))
     # The message that started this turn, kept by identity for
     # _trim_context_mid_turn; its text survives a mid-turn summary verbatim.
     anchor = messages[-1] if messages else {}
@@ -2484,7 +2502,7 @@ def _drive_tool_loop(
                 calls_before
             )
             # Only where a closing question may follow: it is printed after what that brings.
-            hold = {"hold": True} if worked and _may_ask_after(console, st) else {}
+            hold = {"hold": True} if worked and _may_ask_after(st) else {}
             if closing:  # the answer came with the last round (claudecli._closing_text)
                 result = ui.show_closing(console, closing, cfg.provider, **hold)
             else:
@@ -2560,7 +2578,7 @@ def _drive_tool_loop(
             if written:
                 msg = {**msg, "content": left or None, "tool_calls": written}
         if st.held is not None and not _only_saves(st, msg.get("tool_calls")):
-            st.show_reply()  # a step of its own: the answer stands above it
+            st.reply_stays()  # a step of its own: the answer stands above it
         usage = result.get("usage") or {}
         events.emit(
             events.StepFinished(
@@ -2679,6 +2697,7 @@ def _drive_tool_loop(
                     st.asked_to_save = st.asked_to_save or save_check.asks_to_save(added)
                     auto.asked_words = save_check.request_in(added) or auto.asked_words
                     auto.own_rules = _rules_typed(auto, added) + auto.own_rules
+                    st.only_rules = st.only_rules and own_rules.only_rules(added)
                     current_request += f"\n\nAdded by the user while working:\n{added}"
                 continue
             stored = messages[-1]
@@ -2814,6 +2833,7 @@ def _drive_tool_loop(
             st.asked_to_save = st.asked_to_save or save_check.asks_to_save(added)
             auto.asked_words = save_check.request_in(added) or auto.asked_words
             auto.own_rules = _rules_typed(auto, added) + auto.own_rules
+            st.only_rules = st.only_rules and own_rules.only_rules(added)
             current_request += f"\n\nAdded by the user while working:\n{added}"
         elif (
             not added

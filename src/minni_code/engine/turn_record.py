@@ -10,8 +10,8 @@ from typing import Optional
 from minni_code.core import tool_records, toolresult
 from minni_code.core.config import Config
 from minni_code.memory import save_check
-from minni_code.safety import AutoApprove, was_declined
-from minni_code.tools import fs, testing
+from minni_code.safety import AutoApprove, redact, was_declined
+from minni_code.tools import fs, shell, testing
 
 # Read-only tools that may run side by side when one reply asks for several in a
 # row: they touch no file, no process and no git index (git_status refreshes the
@@ -257,13 +257,29 @@ def _stale_files(known: dict, root: str, name: str, args) -> frozenset:
     )
 
 
+KEY_IN_COMMAND = (
+    "Tool error: not run: the command has {mark} in it. That stands for a real key that MinniCode "
+    "hid from you in what a command printed, so the command would use these words and not the key. "
+    "Name the variable or the file the key is in, such as $API_KEY, or ask the person."
+)
+
+
 def _write_refused(cfg: Config, auto: AutoApprove, name: str, args) -> Optional[str]:
     """The answer to a call that would write over something the model has not seen, or None when
     the call may go on: a whole file this session has neither read nor written, a whole file that
-    changed since, or lines picked by number in one that changed since. In every mode, before
-    any approval, and again after it: the person can type in the file while the box is open."""
+    changed since, lines picked by number in one that changed since, or a key that was hidden from
+    the model (fs.refuse_hidden_key). In every mode, before any approval, and again after it: the
+    person can type in the file while the box is open."""
     if not isinstance(args, dict):
         return None
+    if name == "run_shell":
+        command = str(args.get("command") or "")
+        for mark in redact.marks(command):
+            return None if shell.only_reads(command) else KEY_IN_COMMAND.format(mark=mark)
+    try:
+        fs.refuse_hidden_key(cfg.root, name, args)
+    except fs.ToolError as e:
+        return toolresult.TOOL_ERROR + str(e)
     whole = fs.replaced_file(cfg.root, name, args)
     by_number = tool_records.replaces(name) == tool_records.LINES
     path = whole or (args.get("path") if by_number else None)

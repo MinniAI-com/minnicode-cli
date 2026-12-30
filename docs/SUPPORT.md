@@ -1480,18 +1480,61 @@ section 1).
   refused only when a secrets file is among them, and the message names it: leave that file out, or
   name the files you want.
 
+### "[Stripe key hidden from the model by MinniCode]" is in an answer or in an old chat
+- **Cause:** a command printed a key. The model gets this mark in its place, with the kind of key it was, and
+  everything else word for word. Your screen shows the output as it was printed. A chat you open again shows
+  what the model got.
+- **Fix:** nothing to do. The key is where it was. A command can still use it by its name (`$STRIPE_KEY`). When
+  the text hidden is no key, tell us with `/report`.
+
+### "nothing was written to pay.ini: the text has [Stripe key hidden from the model by MinniCode] in it. That stands for a real key that MinniCode hid from you in what a command printed, so these words would take the key's place."
+- **Cause:** the model wanted to write a file with the mark of a hidden key in it. Your real key would have
+  been replaced by those words, so nothing was written.
+- **Fix:** nothing to do: the model changes the other lines and leaves that one. To put a key in a file, or to
+  change one, do it yourself in your editor.
+
+### "not run: the command has [Stripe key hidden from the model by MinniCode] in it."
+- **Cause:** the model wrote a command with the mark of a hidden key in place of the key. It would have used or
+  saved those words. A command that only reads runs.
+- **Fix:** nothing to do: the model names the variable or the file that has the key, such as `$STRIPE_KEY`.
+
+### "(the last characters may be half of a key: they come with the next read)"
+- **Cause:** a program that still runs had printed what may be the first half of a key. Half a key is not known
+  as one, so MinniCode keeps it back until the rest is there or the program ends.
+- **Fix:** nothing to do.
+
 ### "Refused: '*.json' could stand for a secrets file, and this command does not show what it stands for: name the files you want, or use the search_files tool."
 - **Cause:** the pattern also fits a name like `credentials.json`, and MinniCode cannot tell which files
   the command would open: the folder comes from a variable or another command (`cat $dir/*.json`), the
   pattern is in pieces, git reads its history, or an earlier part of the command may make files. On
   Windows every such pattern is refused.
-- **Fix:** write the folder out in a command of its own (`cat src/*.json`), or name the files. The model
-  usually does this by itself.
+- **Fix:** write the folder out in a command of its own (`cat src/*.json`), or name the files. When the
+  pattern is a part of code in the command (`python3 -c "..."`, on Windows `node -e "..."` too), put the code
+  in a file and run the file. The model usually does this by itself.
+
+### "Refused: '.venv/bin/python' is a link to …, a file outside this project, and this command would write over it. To replace only the link, remove it first"
+- **Cause:** a file in the project is a link to a program elsewhere, as a virtualenv's `python` is, and the
+  command would write through it (`cp`, `tee`, `curl -o`, a `>`). That changes the program for every project
+  that uses it. MinniCode says the same when the command names the link by a wildcard or by its folder. For a
+  `chmod` or a `strip` it says "would change it".
+- **Fix:** remove the link first, then copy or write the file. To make a virtualenv again, delete its folder
+  and create it anew. To change the program itself, run the command in your own terminal.
+
+### "app.py is read-only, so it was not changed. To allow it, run: chmod u+w app.py"
+- **Cause:** your system marks the file as one not to change: `chmod a-w`, the lock in Finder's Get Info or
+  the read-only box in Windows' Properties. MinniCode's file tools leave such a file as it is, in every mode,
+  and do not delete it. Moving it still works.
+- **Fix:** run the command from the message in your own terminal, then ask again. "Its permissions keep this
+  account out" means that the file belongs to another account: change that yourself, or copy the file.
 
 ### "Refused: the command has a null character in it, and no shell runs one: write it without."
 - **Cause:** the model wrote a command with a null character (`\0`) in it, which no program can be
   given.
 - **Fix:** nothing to do: the model writes the command again.
+
+### "Refused: MinniCode could not work out what this command does, so it was not run: write it in smaller steps, one command at a time."
+- **Cause:** MinniCode's own check of the command ended in an error, so the command was not run.
+- **Fix:** nothing to do: the model writes it another way. If it comes back, `/report` it with the command.
 
 ### "Refused: .minnicode.json sets what runs without asking; only the user changes it."
 - **Cause:** a shell command would write the project's `.minnicode.json` (a redirect, copy,
@@ -2369,6 +2412,13 @@ output is in `logs/mcp-<server>.log` in MinniCode's home (keys redacted).
 - **Fix:** ask MinniCode to stop it (the `stop_background` tool stops only what this session
   started; with no pid it lists them, and `/status` shows how many run). Leaving with `/exit`
   stops any it left running. A program from an earlier session is not tracked: close it yourself.
+
+### "Still running: npm run dev & (to stop it: kill -TERM -12345)"
+- **Cause:** a command started a program with `&` and ended, and the program goes on. MinniCode does not stop
+  it when you leave, because it may be a server you want. It names each one it started itself.
+- **Fix:** none needed. To stop it, run the command from the line, with the `-` before the number: it stops
+  the program and what that started. A program that moved itself away (`setsid`, a daemon) is not named, and
+  on Windows none is.
 
 ### The status bar shows "near the limit"
 - **Cause:** on the claude provider the bar shows your Claude plan window as Claude Code reports

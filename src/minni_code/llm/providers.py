@@ -105,8 +105,12 @@ OPENROUTER = ProviderSpec(
         "chat_template_kwargs": {"enable_thinking": False, "thinking": False},
         "reasoning": {"enabled": False},
     },
-    # OpenRouter's optional attribution headers: the app's name, never the user's.
-    extra_headers={"HTTP-Referer": "https://minniai.com", "X-Title": "MinniCode"},
+    # OpenRouter's optional attribution headers: the app's name and kind, never the user's.
+    extra_headers={
+        "HTTP-Referer": "https://minniai.com",
+        "X-Title": "MinniCode",
+        "X-OpenRouter-Categories": "cli-agent",
+    },
 )
 PROVIDERS = {NVIDIA.name: NVIDIA, OPENROUTER.name: OPENROUTER}
 # Claude on the person's own Anthropic API key. Not in PROVIDERS: those have a public catalog and

@@ -282,6 +282,16 @@ def is_nudge(content: str) -> bool:
     )
 
 
+def is_closing_question(content: str) -> bool:
+    """What a message is asked after its answer (agent._drive_tool_loop, `asked_after`): to look
+    at what it made, to name what it did not verify, to keep what it learned. The answer to the
+    person stands after what these bring."""
+    from minni_code.memory import project_facts
+
+    asked = (LOOK_NUDGE, LOOK_FILE_NUDGE, UNVERIFIED_NUDGE, project_facts.NUDGE)
+    return content.startswith(tuple(text.partition("{")[0] for text in asked))
+
+
 # The module's own user-role messages beyond its `*_NUDGE` constants (a format string is
 # matched by its text before the first field).
 _OWN_NOTES = ("SWITCHED_BACK_NOTE",)
@@ -673,8 +683,9 @@ def _read_it_yourself_nudge(
 ) -> bool:
     """At most READ_NUDGES_MAX a message. A local model: the reply ran no tool and asks for
     code or announces a step. The claude provider, whose tools go as text: the reply is only a
-    short announcement. Returns True when the nudge was added (the loop goes on)."""
-    if st.read_nudges >= READ_NUDGES_MAX:
+    short announcement. Never on a message that is only a rule: "Understood, I'll use tabs" is
+    the whole answer to it. Returns True when the nudge was added (the loop goes on)."""
+    if st.read_nudges >= READ_NUDGES_MAX or st.only_rules:
         return False
     text = str(reply.get("content") or "")
     if cfg.provider == "local":

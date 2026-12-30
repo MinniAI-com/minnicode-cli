@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Optional, Union
 
 from minni_code import extensions
-from minni_code.cli import ui
+from minni_code.cli import ui, whole_words
 from minni_code.core.config import USER_CONFIG_DIR
 
 
@@ -598,6 +598,7 @@ def build_session(
         reserve_space_for_menu=0,
         # The drawn input area goes when Enter is pressed; read() prints '> text' instead.
         erase_when_done=True,
+        input_processors=[whole_words.processor()],
         **session_kwargs,
     )
     _input_at_bottom(session)
@@ -704,7 +705,8 @@ class InputReader:
             return self._console.input(f"[bold]{prompt}[/bold]")
         from prompt_toolkit import PromptSession
 
-        return PromptSession(**self._io).prompt(prompt)
+        words = [whole_words.processor()]
+        return PromptSession(input_processors=words, **self._io).prompt(prompt)
 
     def ask_secret(self, prompt: str) -> str:
         """A single-line answer that is not shown while typed (a pasted token), and never

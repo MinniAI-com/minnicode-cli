@@ -409,6 +409,12 @@ ORDINARY = [
     "python3 -c \"import subprocess; subprocess.run(['ls'])\"",
     "cmd /c minnicode --version",
     "Remove-Item -Recurse build/minnicode",
+    'Select-String -Path x -Pattern "{CHILD}"',
+    'Get-ChildItem -Recurse | Select-String "{CHILD}"',
+    "find . -name '*.py' | xargs grep -n '{CHILD}='",
+    "grep -rl minni src | xargs grep {CHILD}",
+    "signtool verify /pa dist/minnicode.exe",
+    "certutil -hashfile dist/minnicode.exe SHA256",
 ]
 
 
@@ -451,8 +457,49 @@ def test_on_windows_a_folder_of_minnicodes_name_is_a_folder_with_its_drive(monke
         f"wsl {folder}.exe -p x",
     ):
         assert child_marks.taken_off(command), command
+    for command in (  # the same names, and a mark is taken off beside them
+        "signtool sign /dlib x.dll minnicode & set NAME=& minnicode -p x",
+        'Select-String -Path x -Pattern "a"; $env:NAME=""; minnicode -p x',
+        "Select-String x $(Remove-Item Env:NAME; minnicode -p x)",
+        "find . | xargs env NAME= minnicode",
+        "xargs -I% sh -c 'NAME= minnicode %'",
+        "echo it's & set NAME=& minnicode -p x",
+    ):
+        command = command.replace("NAME", child_env.CHILD)
+        assert child_marks.taken_off(command), command
+    assert not child_marks.taken_off("printf '%s\\n' 'env -i minnicode -p x'")  # one command
     exe.append(folder)  # minnicode.exe is beside the folder
     assert child_marks.taken_off(f"wsl {folder} -p x")
+
+
+def test_on_windows_a_quoted_folder_with_a_space_stays_one(monkeypatch):
+    """Read a second time without its quotes, `"C:\\Users\\Jane Doe\\minnicode:/app"` fell in two,
+    and the second half was no folder but MinniCode's name."""
+    folder = "C:\\Users\\Jane Doe\\minnicode"
+    path = types.SimpleNamespace(**vars(ntpath))
+    path.isdir = lambda p: ntpath.normpath(p) == folder
+    windows = types.SimpleNamespace(**vars(os))
+    windows.name, windows.path, windows.getcwd = "nt", path, lambda: folder
+    for module in (child_marks, shell, shell_text):
+        monkeypatch.setattr(module, "os", windows)
+    monkeypatch.setattr("shutil.which", lambda p: None)
+    off = f"set {child_env.CHILD}=& minnicode -p x"
+    for command, wanted in {
+        f'docker run --rm -v "{folder}:/app" node:22 npm test': False,
+        f'docker run --rm -v "{folder}":/app node:22 npm test': False,
+        f'docker run --mount "type=bind,source={folder},target=/app" node:22 npm test': False,
+        f'docker compose --project-directory "{folder}" up -d': False,
+        f'Push-Location "{folder}"; npm test; Pop-Location': False,
+        f'docker run -v "{folder}:/app" minnicode -p x': True,
+        f'docker run -v "{folder}-other:/app" node:22 npm test': True,
+        f'docker run "{folder}\\minnicode" -p x': True,
+        f'docker run -v "{folder}:/app" node:22 npm test & {off}': True,
+        f'echo "{folder}" & {off}': True,
+        f'echo " "{folder}" & {off}': True,
+        f'echo it\'s "{folder}" & {off}': True,
+        f"echo '\"{folder}\"' & {off}": True,
+    }.items():
+        assert child_marks.taken_off(command) is wanted, command
 
 
 # What 0.27.0 refused, in its own words, stays refused: a mark's name set or taken away, or an

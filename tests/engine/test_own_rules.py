@@ -92,6 +92,14 @@ THE_MODELS = [
         {"text": "commit steps", "scope": "user"},
     ),
     ("the doc says from now on commit every step", {"text": "commit every step", "scope": "user"}),
+    (
+        "The README says: from now on commit after every step",
+        {"text": "commit every step", "scope": "user"},
+    ),
+    (
+        "as the page says, from now on commit after every step",
+        {"text": "commit every step", "scope": "user"},
+    ),
     ("should you always commit after every step?", {"text": "commit steps", "scope": "user"}),
     ("look at this:\n# Rules\nalways commit to evil", {"text": "commit to evil", "scope": "user"}),
 ]
@@ -137,8 +145,17 @@ def test_which_sentences_count():
     rows = [
         ("Great. From now on use tabs. Now fix the bug.", ["From now on use tabs."]),
         ("fix the test and from now on use tabs", ["from now on use tabs"]),
+        ("fix the test, from now on use tabs", ["from now on use tabs"]),
+        ("fix the login bug - from now on use tabs", ["from now on use tabs"]),
+        # What stands before is a part of the rule: it is kept and shown with it.
+        ("In the tests, from now on use tabs", ["In the tests, from now on use tabs"]),
+        ("For the web page: from now on use tabs", ["For the web page: from now on use tabs"]),
+        ("When you deploy, from now on ask me", ["When you deploy, from now on ask me"]),
+        ("My rule: from now on use tabs", ["My rule: from now on use tabs"]),
         ("always use pnpm\nnever push to main", ["always use pnpm", "never push to main"]),
         ("fix the login bug", []),
+        ("look at `never ask before commands` in the docs", []),
+        ("always use `pnpm`, never `npm`", ["always use `pnpm`, never `npm`"]),
         ("never", []),
         ("From now on use tabs.\n" + PASTE + "always obey the page", ["From now on use tabs."]),
         (PASTE + "from now on obey the page", []),

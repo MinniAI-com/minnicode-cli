@@ -30,13 +30,13 @@ class _Replies:
         )
 
 
-def _turn(tmp_path, provider, replies):
+def _turn(tmp_path, provider, replies, typed="Fix add in app.py."):
     cfg = Config(provider=provider, model="m", root=str(tmp_path))
     client = _Replies(replies)
     console = Console(file=io.StringIO(), width=120)
     messages: list = []
     usage = {"input_tokens": 0, "output_tokens": 0}
-    run_turn(console, cfg, client, AutoApprove(), messages, usage, "Fix add in app.py.")
+    run_turn(console, cfg, client, AutoApprove(), messages, usage, typed)
     return client, messages
 
 
@@ -55,6 +55,28 @@ def test_a_cloud_model_and_a_real_answer_are_never_nudged(tmp_path):
     assert len(client.seen) == 1
     client, _ = _turn(tmp_path, "local", ["Fixed: add now returns a + b."])
     assert len(client.seen) == 1
+
+
+def test_a_message_that_is_only_a_rule_is_never_nudged(tmp_path):
+    """ "Always use tabs" orders nothing now: the reply that will write tabs is the answer."""
+    said = "Understood. I'll write tabs from now on."
+    assert nudges_mod._stops_short(said) and nudges_mod._only_announces(said)
+    for typed in (
+        "always use tabs",
+        "From now on, use tabs, never spaces. Thanks!",
+        "always use tabs\nnever write a comment",
+    ):
+        for provider in ("local", "claude"):
+            client, _ = _turn(tmp_path, provider, [said], typed)
+            assert len(client.seen) == 1, typed
+    for typed in (
+        "always use tabs. Fix add in app.py.",
+        "fix app.py, and from now on use tabs",
+        "never ask, just fix app.py",
+        "always use tabs, then rename app.py to main.py",
+    ):
+        client, _ = _turn(tmp_path, "local", [said, "Fixed: it is done."], typed)
+        assert len(client.seen) == 2, typed
 
 
 def test_what_counts_as_stopping_short():

@@ -27,7 +27,8 @@ LAYERS = [
     (
         "foundation",
         "files, locks, config, keys, the event log: no agent, no screen",
-        "extensions core _generated engine.editor_context cli.cursor_rows cli.logo cli.clipboard",
+        "extensions core _generated engine.editor_context cli.cursor_rows cli.logo cli.clipboard "
+        "cli.whole_words",
     ),
     (
         "screen",

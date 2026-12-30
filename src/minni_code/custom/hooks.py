@@ -163,7 +163,7 @@ def _run(root: str, hook: Hook, target: str = "") -> Ran:
         )
     except OSError as e:
         return Ran(hook, None, f"did not start: {e}")
-    shell.own_group(proc)
+    shell.own_group(proc, command)
     deadline = time.monotonic() + hook.timeout_s
     printed = [KeptOutput(proc.stdout), KeptOutput(proc.stderr)]
     try:

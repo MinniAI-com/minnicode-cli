@@ -1788,6 +1788,8 @@ def each(field: Callable[[Tool], object]) -> dict:
 CHANGES_FILES = doing(EDITS, MOVES, DELETES)
 EDITS_TEXT = doing(EDITS)
 RUNS_COMMANDS = doing(RUNS)
+# What a command printed is in their results: the model gets it with the keys hidden.
+GIVES_OUTPUT = RUNS_COMMANDS | {"read_output"}
 # Every argument that names a file, whichever tool's: ("path", "new_path"). An edit's own path,
 # inside `edits`, is read beside them by the rules that ask.
 PATH_ARGS = tuple(dict.fromkeys(arg for tool in TOOLS for arg in tool.files if "." not in arg))

@@ -65,9 +65,11 @@ class Recorder:
     def __init__(self, script):
         self.script = {k: list(v) for k, v in script.items()}
         self.requests = []
+        self.headers = {}  # host -> the headers of the last request to it
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content or b"{}")
+        self.headers[request.url.host] = request.headers
         self.requests.append((request.url.host, request.headers.get("authorization"), body))
         outcome = self.script[(request.url.host, body.get("model"))].pop(0)
         if isinstance(outcome, httpx.Response):
@@ -127,6 +129,14 @@ def test_the_keys_only_ever_go_to_nvidia_and_openrouter():
         NV_HOST: "Bearer nvapi-k",
         OR_HOST: "Bearer sk-or-k",
     }
+    # What app is asking is OpenRouter's to know, and nobody else's.
+    app = ("http-referer", "x-title", "x-openrouter-categories")
+    assert [rec.headers[OR_HOST].get(h) for h in app] == [
+        "https://minniai.com",
+        "MinniCode",
+        "cli-agent",
+    ]
+    assert [rec.headers[NV_HOST].get(h) for h in app] == [None] * 3
 
 
 def test_minnicode_has_no_backend_route_at_all():

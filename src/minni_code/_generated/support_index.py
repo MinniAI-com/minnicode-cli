@@ -1639,13 +1639,71 @@ ENTRIES = (
     },
     {
         "section": "9. Refusals that keep the session safe (after 0.8.0)",
+        "heading": '"[Stripe key hidden from the model by MinniCode]" is in an answer or in an old chat',
+        "patterns": ("\\[Stripe\\s+key\\s+hidden\\s+from\\s+the\\s+model\\s+by\\s+MinniCode\\]",),
+        "cause": "a command printed a key. The model gets this mark in its place, with the kind of key it was, and everything else word for word. Your screen shows the output as it was printed. A chat you open again shows what the model got.",
+        "fix": "nothing to do. The key is where it was. A command can still use it by its name (`$STRIPE_KEY`). When the text hidden is no key, tell us with `/report`.",
+        "id": "stripe-key-hidden-from-the-model-0403aa",
+    },
+    {
+        "section": "9. Refusals that keep the session safe (after 0.8.0)",
+        "heading": '"nothing was written to pay.ini: the text has [Stripe key hidden from the model by MinniCode] in it. That stands for a real key that MinniCode hid from you in what a command printed, so these words would take the key\'s place."',
+        "patterns": (
+            "nothing\\s+was\\s+written\\s+to\\s+pay\\.ini:\\s+the\\s+text\\s+has\\s+\\[Stripe\\s+key\\s+hidden\\s+from\\s+the\\s+model\\s+by\\s+MinniCode\\]\\s+in\\s+it\\.\\s+That\\s+stands\\s+for\\s+a\\s+real\\s+key\\s+that\\s+MinniCode\\s+hid\\s+from\\s+you\\s+in\\s+what\\s+a\\s+command\\s+printed,\\s+so\\s+these\\s+words\\s+would\\s+take\\s+the\\s+key's\\s+place\\.",
+        ),
+        "cause": "the model wanted to write a file with the mark of a hidden key in it. Your real key would have been replaced by those words, so nothing was written.",
+        "fix": "nothing to do: the model changes the other lines and leaves that one. To put a key in a file, or to change one, do it yourself in your editor.",
+        "id": "nothing-was-written-to-pay-ini-73566c",
+    },
+    {
+        "section": "9. Refusals that keep the session safe (after 0.8.0)",
+        "heading": '"not run: the command has [Stripe key hidden from the model by MinniCode] in it."',
+        "patterns": (
+            "not\\s+run:\\s+the\\s+command\\s+has\\s+\\[Stripe\\s+key\\s+hidden\\s+from\\s+the\\s+model\\s+by\\s+MinniCode\\]\\s+in\\s+it\\.",
+        ),
+        "cause": "the model wrote a command with the mark of a hidden key in place of the key. It would have used or saved those words. A command that only reads runs.",
+        "fix": "nothing to do: the model names the variable or the file that has the key, such as `$STRIPE_KEY`.",
+        "id": "not-run-the-command-has-stripe-d52150",
+    },
+    {
+        "section": "9. Refusals that keep the session safe (after 0.8.0)",
+        "heading": '"(the last characters may be half of a key: they come with the next read)"',
+        "patterns": (
+            "\\(the\\s+last\\s+characters\\s+may\\s+be\\s+half\\s+of\\s+a\\s+key:\\s+they\\s+come\\s+with\\s+the\\s+next\\s+read\\)",
+        ),
+        "cause": "a program that still runs had printed what may be the first half of a key. Half a key is not known as one, so MinniCode keeps it back until the rest is there or the program ends.",
+        "fix": "nothing to do.",
+        "id": "the-last-characters-may-be-half-365ff4",
+    },
+    {
+        "section": "9. Refusals that keep the session safe (after 0.8.0)",
         "heading": "\"Refused: '*.json' could stand for a secrets file, and this command does not show what it stands for: name the files you want, or use the search_files tool.\"",
         "patterns": (
             "Refused:\\s+'\\*\\.json'\\s+could\\s+stand\\s+for\\s+a\\s+secrets\\s+file,\\s+and\\s+this\\s+command\\s+does\\s+not\\s+show\\s+what\\s+it\\s+stands\\s+for:\\s+name\\s+the\\s+files\\s+you\\s+want,\\s+or\\s+use\\s+the\\s+search_files\\s+tool\\.",
         ),
         "cause": "the pattern also fits a name like `credentials.json`, and MinniCode cannot tell which files the command would open: the folder comes from a variable or another command (`cat $dir/*.json`), the pattern is in pieces, git reads its history, or an earlier part of the command may make files. On Windows every such pattern is refused.",
-        "fix": "write the folder out in a command of its own (`cat src/*.json`), or name the files. The model usually does this by itself.",
+        "fix": 'write the folder out in a command of its own (`cat src/*.json`), or name the files. When the pattern is a part of code in the command (`python3 -c "..."`, on Windows `node -e "..."` too), put the code in a file and run the file. The model usually does this by itself.',
         "id": "refused-json-could-stand-for-a-94e8f7",
+    },
+    {
+        "section": "9. Refusals that keep the session safe (after 0.8.0)",
+        "heading": "\"Refused: '.venv/bin/python' is a link to …, a file outside this project, and this command would write over it. To replace only the link, remove it first\"",
+        "patterns": (
+            "Refused:\\s+'\\.venv/bin/python'\\s+is\\s+a\\s+link\\s+to.*?,\\s+a\\s+file\\s+outside\\s+this\\s+project,\\s+and\\s+this\\s+command\\s+would\\s+write\\s+over\\s+it\\.\\s+To\\s+replace\\s+only\\s+the\\s+link,\\s+remove\\s+it\\s+first",
+        ),
+        "cause": 'a file in the project is a link to a program elsewhere, as a virtualenv\'s `python` is, and the command would write through it (`cp`, `tee`, `curl -o`, a `>`). That changes the program for every project that uses it. MinniCode says the same when the command names the link by a wildcard or by its folder. For a `chmod` or a `strip` it says "would change it".',
+        "fix": "remove the link first, then copy or write the file. To make a virtualenv again, delete its folder and create it anew. To change the program itself, run the command in your own terminal.",
+        "id": "refused-venv-bin-python-is-a-d21f69",
+    },
+    {
+        "section": "9. Refusals that keep the session safe (after 0.8.0)",
+        "heading": '"app.py is read-only, so it was not changed. To allow it, run: chmod u+w app.py"',
+        "patterns": (
+            "app\\.py\\s+is\\s+read\\-only,\\s+so\\s+it\\s+was\\s+not\\s+changed\\.\\s+To\\s+allow\\s+it,\\s+run:\\s+chmod\\s+u\\+w\\s+app\\.py",
+        ),
+        "cause": "your system marks the file as one not to change: `chmod a-w`, the lock in Finder's Get Info or the read-only box in Windows' Properties. MinniCode's file tools leave such a file as it is, in every mode, and do not delete it. Moving it still works.",
+        "fix": 'run the command from the message in your own terminal, then ask again. "Its permissions keep this account out" means that the file belongs to another account: change that yourself, or copy the file.',
+        "id": "app-py-is-read-only-so-it-was-5ccaaa",
     },
     {
         "section": "9. Refusals that keep the session safe (after 0.8.0)",
@@ -1656,6 +1714,16 @@ ENTRIES = (
         "cause": "the model wrote a command with a null character (`\\0`) in it, which no program can be given.",
         "fix": "nothing to do: the model writes the command again.",
         "id": "refused-the-command-has-a-null-10816a",
+    },
+    {
+        "section": "9. Refusals that keep the session safe (after 0.8.0)",
+        "heading": '"Refused: MinniCode could not work out what this command does, so it was not run: write it in smaller steps, one command at a time."',
+        "patterns": (
+            "Refused:\\s+MinniCode\\s+could\\s+not\\s+work\\s+out\\s+what\\s+this\\s+command\\s+does,\\s+so\\s+it\\s+was\\s+not\\s+run:\\s+write\\s+it\\s+in\\s+smaller\\s+steps,\\s+one\\s+command\\s+at\\s+a\\s+time\\.",
+        ),
+        "cause": "MinniCode's own check of the command ended in an error, so the command was not run.",
+        "fix": "nothing to do: the model writes it another way. If it comes back, `/report` it with the command.",
+        "id": "refused-minnicode-could-not-work-347bb2",
     },
     {
         "section": "9. Refusals that keep the session safe (after 0.8.0)",
@@ -2906,6 +2974,16 @@ ENTRIES = (
         "cause": "`/skills` says why: a name with capitals, spaces or more than 40 characters, a body over 4,000 characters, a built-in command of that name, or the user's skill of that name shadowing the project's. A project `.minnicode/skills` folder reached through a link is not read at all.",
         "fix": "rename or shorten the file (the file name is the command), or use the other name. `docs/SKILLS.md` (linked from the README) explains names, folders and trigger words.",
         "id": "a-skill-does-not-show-up-or-name-130eeb",
+    },
+    {
+        "section": "15. Installs, background programs and limits (after 0.12.2)",
+        "heading": '"Still running: npm run dev & (to stop it: kill -TERM -12345)"',
+        "patterns": (
+            "Still\\s+running:\\s+npm\\s+run\\s+dev\\s+\\&\\s+\\(to\\s+stop\\s+it:\\s+kill\\s+\\-TERM\\s+\\-12345\\)",
+        ),
+        "cause": "a command started a program with `&` and ended, and the program goes on. MinniCode does not stop it when you leave, because it may be a server you want. It names each one it started itself.",
+        "fix": "none needed. To stop it, run the command from the line, with the `-` before the number: it stops the program and what that started. A program that moved itself away (`setsid`, a daemon) is not named, and on Windows none is.",
+        "id": "still-running-npm-run-dev-to-c4a20e",
     },
     {
         "section": "15. Installs, background programs and limits (after 0.12.2)",

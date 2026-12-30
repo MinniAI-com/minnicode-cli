@@ -269,7 +269,10 @@ def finish(console, cfg, draft: Draft, reply: str) -> str:
         picked = "beside"
     name = HOST if picked == "write" else _beside(folder, text)
     path = os.path.join(folder, name)
-    atomic.write_text(path, text)
+    try:
+        atomic.write_text(path, text)
+    except OSError as e:  # read-only, or a folder nobody may write in
+        return say(f"{name} was not written. {e}")
     if picked == "write":
         sha = notes_trust._sha(path)
         if sha and notes_trust._GATE is not None:

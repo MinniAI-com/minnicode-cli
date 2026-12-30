@@ -19,6 +19,7 @@ _ADMIN_NAMES = frozenset(
     "--user --group --host --prompt --chdir --chroot --close-from --role --type --other-user "
     "--command-timeout --auth-type".split()
 )
+_WRAPPERS = frozenset("env command time nice nohup exec builtin xargs".split())
 _WRAPPER_LETTERS = {"env": "uCP", "nice": "n", "time": "fo", "exec": "a", "xargs": "IiLnPsdEa"}
 _KEYWORDS = frozenset({"{", "!", "then", "do", "else", "elif", "if", "while", "until"})
 _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=")
@@ -109,7 +110,7 @@ def _ran(text: str, admin: bool = False, nesting: int = 0):
             elif name in _ADMIN:
                 as_admin = True
                 words = _after_options(words[1:], _ADMIN_LETTERS, _ADMIN_NAMES)
-            elif name in shell._WRAPPERS:
+            elif name in _WRAPPERS:
                 words = _after_options(words[1:], _WRAPPER_LETTERS.get(name, ""), {"--unset"})
                 if name == "nice" and words and words[0].isdigit():
                     words = words[1:]

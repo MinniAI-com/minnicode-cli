@@ -364,6 +364,19 @@ MARKS_STAY = (
 
 
 def _shell_refusal(command: str) -> Optional[str]:
+    return _asked_of_both(_refusal_of, command)
+
+
+def _asked_of_both(rule, command: str) -> Optional[str]:
+    """The rule's answer for the command as written, and without a redirect in the middle: bash
+    reads `git &>/dev/null push` as a push."""
+    from minni_code.tools import shell
+
+    plain = shell.without_redirects(command)
+    return rule(command) or (rule(plain) if plain != command else None)
+
+
+def _refusal_of(command: str) -> Optional[str]:
     from minni_code.cli import ui
     from minni_code.safety import child_marks
     from minni_code.tools import shell
@@ -385,6 +398,10 @@ def _shell_refusal(command: str) -> Optional[str]:
 
 
 def _shell_asks(command: str) -> Optional[str]:
+    return _asked_of_both(_question_of, command)
+
+
+def _question_of(command: str) -> Optional[str]:
     """Why a child's command asks whatever the plan approved: gh, or a string handed to a
     shell, which no check here can read."""
     if _PIPED_TO_RUNNER.search(command):
@@ -455,7 +472,7 @@ def refused(tool_name: str, args) -> Optional[str]:
         if why:
             return why
         ask = _shell_asks(command)
-        if not ask and safety._INLINE_CODE.search(command):
+        if not ask and any(map(safety._INLINE_CODE.search, safety.shell_readings(command))):
             ask = "inline code"
         if not ask and app_manager(command):
             ask = "an app manager"

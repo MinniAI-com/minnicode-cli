@@ -1,6 +1,7 @@
 import fnmatch
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -8,18 +9,22 @@ import sys
 import time
 from typing import Optional
 
-from minni_code.core import interrupt, kept_output, toolresult
+from minni_code.core import eventlog, interrupt, kept_output, toolresult
 from minni_code.tools import (
     copies,
     handed_on,
+    inner_commands,
     left_out,
+    node_code,
     old_git,
     one_look,
     own_python,
     plain_wildcards,
     ran,
     search_patterns,
+    search_places,
     wildcards,
+    written_links,
 )
 from minni_code.tools.fs import (
     MINNICODE_DIR,
@@ -39,10 +44,12 @@ from minni_code.tools.fs import (
     is_secret_path,
     location_judge,
     may_be_code,
+    one_line,
     refused_location,
     unsafe_name_form,
     wildcard_location,
 )
+from minni_code.tools.shell_text import parse
 
 MAX_OUTPUT_CHARS = 4000
 DEFAULT_TIMEOUT = 60
@@ -253,9 +260,13 @@ def _windows_drives(text: str) -> str:
 def _expand_env(text: str) -> str:
     """The command text with %VAR%, $env:VAR, $VAR and ${VAR} replaced by their current
     values, and ~ by the home folder, for the path check only: the shell would expand
-    them, so the gate judges the place they expand to. Unknown names are left as written."""
+    them, so the gate judges the place they expand to. Unknown names are left as written, and so
+    is $OLDPWD after a cd: it is another folder by then."""
+    moves = re.search(r"\b(?:cd|chdir|pushd|popd)\b", text)
 
     def env(m):
+        if moves and m.group(1) == "OLDPWD":
+            return m.group(0)
         value = os.environ.get(m.group(1))
         if value is None and os.name == "nt" and m.group(1) == "HOME":
             # Unset for MinniCode on Windows, but Git's bash sets it and PowerShell's $HOME is
@@ -686,6 +697,11 @@ _WILD_FILES = 20_000
 def _only_lists(text: str) -> bool:
     if _HANDS_ON.search(text):
         return False
+    # `echo x > bin/python*` writes to what the wildcard stands for.
+    if ">" in text and any(
+        re.search(r"[*?\[]", piece[1]) for c in parse(text) for word in c.targets for piece in word
+    ):
+        return False
     programs = [_program_name(words[0]).lower() for words in _commands(text)]
     return bool(programs) and all(p in _NAME_LISTERS | _CD_COMMANDS for p in programs)
 
@@ -880,7 +896,6 @@ def _given_record_reason(cwd: str, text: str) -> Optional[str]:
 # What a search is told to leave out is never read: grep --exclude='.env*' is the way through
 # _recursive_reason offers. The one-word form only, so no program takes it for a file.
 _LEFT_OUT = re.compile(r"(?<=\s)--exclude(?:-dir)?=(?:'[^']*'|\"[^\"]*\"|[^\s;|&<>()\"']+)")
-_WRAPPERS = frozenset({"env", "command", "time", "nice", "nohup", "exec", "builtin", "xargs"})
 _GREPS = frozenset({"grep", "egrep", "fgrep", "ggrep", "zgrep"})
 _SEARCHERS = frozenset({"rg", "ag", "ack"})
 _COPIERS = frozenset({"cp", "gcp", "rsync", "scp", "ditto"})
@@ -918,15 +933,21 @@ _ITS_WORD = re.compile(_ITS_WORD_TEXT, re.DOTALL)
 
 
 def _commands(text: str) -> list[list[str]]:
-    """The commands of a text as lists of shell words, split at operators outside quotes. Where a
+    """The commands of a text as lists of shell words."""
+    return [words for words, _ in _pieces(text) if words]
+
+
+def _pieces(text: str) -> list[tuple[list[str], str]]:
+    """The words of each command of a text, split at operators outside quotes, with the character
+    it was split at: `a && b` has a piece without words in the middle. Where a
     redirect goes is no word of the program's: `grep -rn x 2>/dev/null` names no folder, so it
     searches the one it stands in. The text a here-string gives to a shell is one: it runs it."""
     commands, before, fed, start, quote, i = [], "", "", 0, "", 0
 
-    def close() -> None:
+    def close(after: str) -> None:
         words = _shell_words(before + text[start:i])
         runs = any(_program_name(word) in _SHELLS | _WINDOWS_SHELLS for word in words)
-        commands.append(words + _shell_words(fed) if runs else words)
+        commands.append((words + _shell_words(fed) if runs else words, after))
 
     while i < len(text):
         c = text[i]
@@ -943,11 +964,43 @@ def _commands(text: str) -> list[list[str]]:
             fed += f" {word.group()}" if redirect.group().startswith("<<<") else ""
             i = start - 1
         elif c in ";|&\n()`":
-            close()
+            close(c)
             before, fed, start = "", "", i + 1
         i += 1
-    close()
-    return [c for c in commands if c]
+    close("")
+    return commands
+
+
+def without_redirects(command: str) -> str:
+    """The command without where its output goes, when that stands in the middle of it: bash reads
+    `rm &>/dev/null -r x` as `rm -r x`, and dash as `rm` and a second command, so a check that
+    reads a command's text asks about both. The same text when nothing comes after a redirect."""
+    text, kept, start, quote, i, middle = command or "", [], 0, "", 0, False
+    while i < len(text):
+        c = text[i]
+        if c == "\\" and quote != "'" and os.name != "nt":
+            i += 1
+        elif quote:
+            quote = "" if c == quote else quote
+        elif c in "\"'":
+            quote = c
+        elif redirect := _REDIRECTS.match(text, i):
+            piece = text[start:i]
+            piece = piece if c == "&" else _ITS_NUMBER.sub("", piece)
+            kept.append(piece.rstrip(" \t") + " ")
+            start = _ITS_WORD.match(text, redirect.end()).end()
+            start += len(text[start:]) - len(text[start:].lstrip(" \t"))
+            middle |= not re.match(r"$|[;|&)<>\r\n]|\d+[<>]", text[start:])
+            i = start - 1
+        i += 1
+    return "".join(kept) + text[start:] if middle else text
+
+
+def readings(command: str) -> list[str]:
+    """The texts a rule about a command's words is asked of: as written, as the shell joins the
+    words (flatten), and both without a redirect in the middle (`git 2>&1 push`)."""
+    plain = without_redirects(command)
+    return list(dict.fromkeys((command or "", flatten(command), plain, flatten(plain))))
 
 
 def _has_flag(words: list[str], letters: str, *names: str) -> bool:
@@ -1050,13 +1103,16 @@ def _name_the_files(secret: str) -> str:
 
 
 def _env_file_below(
-    folder: str, program: str, args: list[str], known: bool, every: bool, place: str = "."
+    folder: str, program: str, args: list[str], known: bool, every: bool, place=".", fits=None
 ) -> Optional[str]:
     """A .env in `folder`, or a secrets file one of these words fits (--include='*.json'), that a
     recursive grep or an rg with them would print, or None. `known`: an option after the first
-    file is still one. A courtesy for ordinary projects, not a wall."""
+    file is still one. `fits`: which files it looks in at all, when only some. A courtesy for
+    ordinary projects, not a wall."""
     names = [name for word in args for _folder, name in handed_on.wildcards_in(word)]
     for found in handed_on.secret_files(folder, names, every, follows=False):
+        if fits and not fits(found):
+            continue
         if program != "rg":
             printed = left_out.grep_prints(found, args if known else [], place)
         else:
@@ -1101,39 +1157,62 @@ def _is_there(cwd: str, word: str) -> bool:
     return os.path.exists(os.path.join(cwd, os.path.expanduser(word)))
 
 
-def _git_outside_index(args: list[str]) -> Optional[tuple[str, str, list[str]]]:
-    """("git" or "diff" for left_out.names_only, the folder, the words of a recursive grep) for a
-    git command that reads files git does not track: `git grep --no-index` or --untracked,
-    `git diff --no-index`. Else None."""
-    folder = "."
-    for i, a in enumerate(args):
-        if a == "-C" and i + 1 < len(args):
-            folder = os.path.join(folder, args[i + 1])
-        if a not in ("grep", "diff"):
-            continue
-        rest = args[i + 1 :]
-        outside = any(re.match(r"--no-i|--unt|--no-e", w) for w in rest) or any(
-            "fallbacktonoindex" in w.lower() for w in args[:i]
-        )
-        if not outside:
-            return None
-        if a == "grep":
-            return "git", folder, ["-r", *rest]
-        return "diff", folder, ["-r", "x", *rest]
-    return None
-
-
-def _recursive_reason(root: str, text: str, nesting: int = 0, every=False) -> Optional[str]:
+def _recursive_reason(
+    root: str, text: str, nesting: int = 0, every=False, written: str = ""
+) -> Optional[str]:
     """A command that reads every file under a folder: refused when a credential folder is among
     them (`grep -r x ~` reads .ssh), and for a grep that would print a project's .env.
-    search_files skips both."""
-    cwd = os.path.realpath(root)
-    commands = _commands(text)
-    for at, words in enumerate(commands):
-        while words and (
-            _program_name(words[0]) in _WRAPPERS or re.match(r"[A-Za-z_]\w*=", words[0])
-        ):
-            words = words[1:]
+    search_files skips both. `written`: the command before its variables were filled in."""
+    pieces = _pieces(text)
+    reason = _reads_too_much(root, text, pieces, nesting, every, written, False)
+    if reason or not _moves_in_a_group(pieces):
+        return reason
+    return _reads_too_much(root, text, pieces, nesting, every, written, True)
+
+
+def _moves_in_a_group(pieces: list[tuple[list[str], str]]) -> bool:
+    """A cd that may not move what comes after it: `(cd dist); grep -r x .`, `cd dist & grep`, one
+    in a body that may never run (`for i in; do cd dist; done`), and `env cd dist`."""
+    before, outer = "", []
+    for (words, after), (then, _) in zip(pieces, [*pieces[1:], ([], "")], strict=True):
+        search_places.group(outer, before, words, "")
+        cd = next((n for n, word in enumerate(words) if word in _CD_COMMANDS), None)
+        if cd is not None and (cd or outer or _alone(after, then)):
+            return True
+        before = after
+    return False
+
+
+def _alone(after: str, then: list[str]) -> bool:
+    """A `|` or a `&`, not a `||` or a `&&`."""
+    return after in ("|", "&") and bool(then)
+
+
+def _reads_too_much(
+    root: str, text: str, pieces: list, nesting: int, every: bool, written: str, groups: bool
+) -> Optional[str]:
+    """_recursive_reason, with a cd in a `( )` or in the body of a loop, an if, a `{ }` or a
+    function for that group only when `groups`, and else for all that follows, so a group that is
+    not read right frees nothing. Then a search whose place is not sure is also asked in `plain`,
+    where the command is without each cd that stands behind a word (`if cd dist; then`)."""
+    cwd = plain = os.path.realpath(root)
+    left = [cwd]  # the folders it was in
+    outer: list[tuple[str, str]] = []  # the groups it is in, for search_places.group
+    kept: dict[str, str] = {}
+    commands = [words for words, _ in pieces if words]
+    loops: dict[str, list[str]] = {}
+    at = -1
+    for n, (words, after) in enumerate(pieces):
+        if groups:
+            cwd = search_places.group(outer, pieces[n - 1][1] if n else "", words, cwd)
+        if not words:
+            continue
+        at += 1
+        search_places.keep(words, cwd, kept)
+        if words[0] == "for" and words[2:3] == ["in"]:
+            loops[words[1]] = [search_places.settled(w, cwd, kept) for w in words[3:]]
+            continue
+        whole, words = words, search_places.unwrapped(words, _program_name)
         if not words:
             continue
         program, args = _program_name(words[0]), words[1:]
@@ -1141,23 +1220,36 @@ def _recursive_reason(root: str, text: str, nesting: int = 0, every=False) -> Op
         if program == "git":
             # `git grep --no-index` is a plain recursive grep (and `git diff --no-index` prints
             # two folders): the files git does not know are read too.
-            found = _git_outside_index(args)
+            args = [search_places.settled(a, here, kept) for a in args]
+            args = [search_places.from_the_last(a, left) for a in args]
+            found = search_places.git_outside(args, cwd, text, _shell_words, loops)
             if found:
                 options_of, folder, args = found
                 program, here = "grep", os.path.join(cwd, os.path.expanduser(folder))
+        args = [search_places.settled(a, here, kept) for a in args]
         if program in _CD_COMMANDS and not re.search(r"[\\/]", words[0]):
             target = next((w for w in args if not w.startswith("-") and w.lower() != "/d"), "~")
             moved = os.path.realpath(os.path.join(cwd, os.path.expanduser(target)))
             # A cd into a folder that is not there fails, and with `&` or `||` the next command
             # runs where it was: `cd nope & grep -rl x ..` read the home folder.
-            if os.path.isdir(moved):
+            gone = groups and (
+                _alone(after, [w for ws, _ in pieces[n + 1 : n + 2] for w in ws])
+                or search_places.in_a_program(whole[: -len(words)], _program_name)
+            )
+            if os.path.isdir(moved) and not gone:
                 cwd = moved
+                left.append(cwd)
+            if whole[0] == words[0]:
+                moved = os.path.realpath(os.path.join(plain, os.path.expanduser(target)))
+                plain = moved if os.path.isdir(moved) else plain
             continue
         if program in _SHELLS | _WINDOWS_SHELLS and nesting < _MAX_NESTING:
             for a in [a for a in args if " " in a] + _command_tail(args):
-                reason = _recursive_reason(cwd, a, nesting + 1, every)
+                reason = _recursive_reason(cwd, a, nesting + 1, every, a)
                 if reason:
                     return reason
+        if program == "read":
+            loops |= {a: ["$"] for a in args if a[:1] != "-"}  # something, never nothing
         piped = any("xargs" in map(_program_name, c[:2]) for c in commands[at + 1 : at + 4])
         places = _reads_below(program, args, piped, followed=at + 1 < len(commands))
         if places is None:
@@ -1167,16 +1259,28 @@ def _recursive_reason(root: str, text: str, nesting: int = 0, every=False) -> Op
             try:
                 path = os.path.realpath(os.path.join(here, os.path.expanduser(place)))
                 if os.path.isdir(path):
-                    folders.append((place, path))
+                    folders.append((place, path, ""))
                 elif any(c in place for c in "*?["):
                     behind = (os.path.realpath(p) for p in _filled(here, place))
-                    folders.extend((place, p) for p in behind if os.path.isdir(p))
+                    folders.extend((place, p, "") for p in behind if os.path.isdir(p))
             except (OSError, ValueError):
                 continue
-        searches = program in _GREPS or program in _SEARCHERS
-        if not folders and searches and not any(_is_there(here, p) for p in places[1:]):
-            folders = [(".", here)]
-        for place, path in folders:
+        if program in _GREPS or program in _SEARCHERS:
+            named = search_places.named(options_of, args)
+            if not folders and not any(
+                _is_there(here, p)
+                or search_places.is_one_file(place, written)
+                or search_places.stays_below(place, p)
+                for place in places[1:]
+                for p in search_places.filled(place, loops)
+            ):
+                folders = [(".", here, "")]
+            if named is not None:  # not an ag or an ack
+                more = _also_searched(options_of, named, here, left, loops, written)
+                if groups and search_places.is_unsure(whole, named, loops, written):
+                    more.append((".", plain, ""))
+                folders += [f for f in more if f[1:] not in {f[1:] for f in folders}]
+        for place, path, _spec in folders:
             held = holds_credentials(path)
             if held:
                 return (
@@ -1186,12 +1290,77 @@ def _recursive_reason(root: str, text: str, nesting: int = 0, every=False) -> Op
         prints = program in _GREPS or program == "rg"
         ordered = not left_out.files_first(text)
         if prints and not (ordered and left_out.names_only(options_of, args)):
-            for place, path in folders:
-                found = _env_file_below(path, program, args, ordered, every, place)
+            for place, path, spec in folders:
+                fits = _git_fits(here, path, spec) if spec else None
+                found = _env_file_below(path, program, args, ordered, every, place, fits)
                 if found:
-                    way = _way_through("rg" if program == "rg" else "grep", found, text)
-                    return f"'{program}' would print '{found}': use the search_files tool, or {way}"
+                    finder = {"git": "git grep", "diff": "git diff"}.get(options_of, program)
+                    way = _way_through(
+                        finder if finder[:3] in ("rg", "git") else "grep", found, text
+                    )
+                    return f"'{finder}' would print '{found}': use the search_files tool, or {way}"
     return None
+
+
+def _also_searched(
+    program: str,
+    named: list[str],
+    here: str,
+    left: list[str],
+    loops: dict[str, list[str]],
+    written: str,
+) -> list[tuple[str, str, str]]:
+    """(as written, the folder, git's own pattern or "") for what a search looks in and no word of
+    the command says: the folder it stands in when it names no other, what a loop's variable
+    stands for, a place that is not known, and one that git reads in its own way. `left`: the
+    folders the command was in, for a place that says so."""
+    found, there, places = [], False, []
+    for place in named:
+        filled = search_places.filled(place, loops)
+        if search_places.is_one_file(place, written):
+            there = True
+        else:
+            there |= any(search_places.stays_below(place, p) for p in filled)
+            places += filled
+    for place in places:
+        above = search_places.unknown_from(place)
+        spec = search_places.git_place(place, here) if program == "git" else None
+        if search_places.in_the_last(place):
+            below = place.partition("/")[2]
+            found.extend((place, os.path.join(folder, below), "") for folder in left)
+            continue
+        if above is not None:
+            found.append((place, os.path.join(here, os.path.expanduser(above)), ""))
+        elif program == "git" and search_places.only_leaves_out(place):
+            continue
+        elif spec:
+            found.append((place, *spec))
+        elif any(c in place for c in "*?["):
+            behind = list(_filled(here, place))
+            found.extend((place, path, "") for path in behind)
+            there |= bool(behind)
+            continue
+        else:
+            found.append((place, os.path.join(here, os.path.expanduser(place)), ""))
+            there |= os.path.exists(found[-1][1])
+            continue
+        there |= bool(spec)
+    if not there:
+        found.append((".", here, ""))
+    return [
+        (place, os.path.realpath(folder), spec)
+        for place, folder, spec in found
+        if os.path.isdir(folder)
+    ]
+
+
+def _git_fits(here: str, folder: str, spec: str):
+    """Whether a file below `folder` is one that git's own pattern fits: its `*` takes in a `/`
+    and a leading dot."""
+    here = os.path.realpath(here)
+    return lambda path: fnmatch.fnmatchcase(
+        os.path.relpath(os.path.join(folder, path), here), spec.removeprefix("./")
+    )
 
 
 _FIND_BRANCHES = re.compile(r"\s(?:-o|-or|-prune|,)\s")
@@ -1211,6 +1380,8 @@ def _way_through(finder: str, env: str, command: str) -> str:
         "grep": f"add --exclude={pattern}",
         "tar": f"add --exclude={pattern} before the folder",
         "git": "name the files you want (git ls-files '*.py')",
+        "git grep": "leave out what makes it read files that git does not track (--no-index)",
+        "git diff": "name two files, not a folder",
         "ls": "leave out its -a" if name[:1] == "." else "name the files you want",
         "rg": f"add -g '!{pattern[1:]}",
     }.get(
@@ -1421,6 +1592,10 @@ TOO_MANY_FILES = (
     "file may be among them: name the files you want or a smaller folder, or use the search_files "
     "tool"
 )
+NOT_READ = (
+    "MinniCode could not work out what this command does, so it was not run: write it in smaller "
+    "steps, one command at a time"
+)
 NULL_CHARACTER = "the command has a null character in it, and no shell runs one: write it without"
 
 
@@ -1428,12 +1603,25 @@ NULL_CHARACTER = "the command has a null character in it, and no shell runs one:
 def command_escape_reason(root: str, command: str) -> Optional[str]:
     """Why `command` must not run, or None if it may: judged as written and as the shell will
     read it (flatten), and refused if either is refused. What a search is told to skip is taken
-    out first (left_out.py), and so is the pattern it looks for (search_patterns.py), and the
-    project's own Python where it is only run or asked about (own_python.py)."""
+    out first (left_out.py), and so is the pattern it looks for (search_patterns.py), the
+    project's own Python where it is only run or asked about (own_python.py), and the signs of
+    JavaScript in node's code (node_code.py)."""
     if "\0" in (command or ""):
         return NULL_CHARACTER
+    try:
+        reason = _reason_for(root, command)
+    except (interrupt.Interrupted, ToolError):
+        raise
+    except Exception as e:  # what was not looked at is refused, and in plain words
+        eventlog.record("error", f"the command guard: {type(e).__name__}: {e}")
+        return NOT_READ
+    return one_line(reason) if reason else None  # a file's name in it may hold a line break
+
+
+def _reason_for(root: str, command: str) -> Optional[str]:
     command = search_patterns.taken_out(command or "", os.path.realpath(root))
     command = own_python.taken_out(command, os.path.realpath(root))
+    command = node_code.taken_out(command)
     judged = plain_wildcards.judged(os.path.realpath(root), command or "", _may_be_a_secret)
     if judged:
         judged |= {_expand_env(word) for word in judged}  # ~/src/*.json
@@ -1448,6 +1636,13 @@ def command_escape_reason(root: str, command: str) -> Optional[str]:
 
 
 MACHINE = "'{word}' changes the machine, not the project"
+# The way through goes in the refusal itself: a model asked to "open" its calculator.html
+# otherwise tries `start` again and gives up.
+LAUNCHES = (
+    "'{word}' launches another program, which this gate cannot inspect. To open a project file (a "
+    "page, an image), call run_shell with only its path and background true; to start an app, run "
+    "its own command (python app.py) with background true"
+)
 
 
 def machine_reason(command: str) -> Optional[str]:
@@ -1457,6 +1652,48 @@ def machine_reason(command: str) -> Optional[str]:
     words = [_first_word(segment)[1] for segment in _SEGMENT_SPLIT.split(command or "")]
     word = next((w for w in words if w in SYSTEM_COMMANDS), None)
     return MACHINE.format(word=word) if word and not admin.on() else None
+
+
+# `certutil -hashfile a.exe SHA256` prints the hash of a file. Its other verbs download and install.
+_HASHES = re.compile(
+    r"[-/]hashfile\s+(?:\"[^\"]*\"|[^\s\"/-]\S*)(?:\s+(?:MD\d|SHA\d+))?", re.IGNORECASE
+)
+
+
+def _program_reason(word: str, given: str) -> Optional[str]:
+    """Why no command may start this program with these words, or None."""
+    from minni_code.safety import admin
+
+    if word == "certutil" and _HASHES.fullmatch(given.strip()):
+        return None
+    if word in SYSTEM_COMMANDS and not admin.on():
+        return MACHINE.format(word=word)
+    return LAUNCHES.format(word=word) if word in LAUNCHER_COMMANDS else None
+
+
+def _inner_reason(root: str, command: str, own, judged: frozenset[str]) -> Optional[str]:
+    """The refusal of a command inside this one (inner_commands.py), each judged in the folder it
+    runs in, and of a machine command behind `env` or `if`. On Windows only where a bash reads it:
+    cmd's and PowerShell's quotes and backticks are others."""
+    if os.name == "nt" and not re.search(r"\b(?:ba)?sh\b", command):
+        return None
+    texts, words, lost = inner_commands.read(command, os.path.realpath(root))
+    if lost:
+        return "it runs a command in a command so many times over that this gate cannot follow it"
+    if "case" not in command:  # `mount)` in a case is a word, and no program
+        name = lambda word: _first_word(shlex.quote(word))[1]  # noqa: E731
+        for word, *given in inner_commands.programs(words, name):
+            reason = _program_reason(name(word), " ".join(given))
+            if reason:
+                return reason
+    for text, cwds in texts:
+        searched = left_out.find_tests(text)
+        named = left_out.excludes(searched)
+        for cwd in {cwd or root for cwd in cwds}:
+            reason = _escape_reason(cwd, named, searched, own, judged)
+            if reason:
+                return reason
+    return None
 
 
 def _judged_reason(root: str, command: str, judged: frozenset[str]) -> Optional[str]:
@@ -1471,10 +1708,16 @@ def _judged_reason(root: str, command: str, judged: frozenset[str]) -> Optional[
         reason = _escape_reason(root, named, searched, own, judged)
         if reason is None and flat != (command or ""):
             reason = _escape_reason(root, flatten(named), flatten(searched), own, judged)
+        plain = without_redirects(named)
+        if reason is None and plain != named:
+            reason = _escape_reason(root, plain, without_redirects(searched), own, judged)
+    reason = reason or _inner_reason(root, command or "", own, judged)
     reason = reason or _handed_on_reason(root, command or "", judged)
     if reason is None:
         copied = copies.printed(root, command or "")
         reason = NOT_PLAIN.format(wild=copied) if copied else None
+    if reason is None:
+        reason = written_links.reason(root, command or "")
     if reason is None and wildcards.ON:
         taken = wildcards.taken_in(root, _expand_env(command or ""))
         if taken:
@@ -1495,7 +1738,8 @@ def _escape_reason(
     """`searched`: the command with its --exclude words, which say what a recursive grep prints.
     `own`: _wildcard_files_reason. `judged`: _secret_reference."""
     text = _THIS_FOLDER.sub(".", plain_wildcards.THIS_FOLDER.sub(".", command or ""))
-    searched = _THIS_FOLDER.sub(".", plain_wildcards.THIS_FOLDER.sub(".", searched))
+    marked = search_places.with_marks(searched)
+    marked = _THIS_FOLDER.sub(".", plain_wildcards.THIS_FOLDER.sub(".", marked))
     from minni_code.safety import admin
 
     # Admin mode lets machine commands, cmdlets and the registry through; paths are still
@@ -1513,17 +1757,9 @@ def _escape_reason(
             continue
         if _runs_in_wsl(raw, word):
             return WSL_REFUSED.format(word=word)
-        if word in SYSTEM_COMMANDS and not admin_on:
-            return MACHINE.format(word=word)
-        if word in LAUNCHER_COMMANDS:
-            # The way through goes in the refusal itself: a model asked to "open" its
-            # calculator.html otherwise tries `start` again and gives up.
-            return (
-                f"'{word}' launches another program, which this gate cannot inspect. "
-                "To open a project file (a page, an image), call run_shell with only its "
-                "path and background true; to start an app, run its own command (python "
-                "app.py) with background true"
-            )
+        reason = _program_reason(word, _past_redirects(segment)[len(raw) :])
+        if reason:
+            return reason
         # Not after `;` or `^&`: there it is an argument (`type x ; C:\Windows\win.ini`).
         if starts[at] and os.path.isabs(raw) and os.path.isfile(raw):
             programs.add(os.path.normcase(raw))
@@ -1548,7 +1784,12 @@ def _escape_reason(
         return ".minnicode.json sets what runs without asking; only the user changes it"
 
     expanded = _expand_env(_fill_in(text))
-    reason = _recursive_reason(root, _expand_env(_fill_in(searched)), every=bool(judged))
+    reason = _recursive_reason(
+        root,
+        _expand_env(_fill_in(marked)),
+        every=bool(judged),
+        written=searched,
+    )
     if reason:
         return reason
     expanded = _LEFT_OUT.sub("", expanded)
@@ -1641,7 +1882,7 @@ def _cd_chain_reason(root: str, expanded: str, own=frozenset(), every=False) -> 
 
 def check_command(root: str, command: str) -> None:
     reason = command_escape_reason(root, command)
-    if reason and ("search_files" in reason or reason == NULL_CHARACTER):
+    if reason and ("search_files" in reason or reason in (NULL_CHARACTER, NOT_READ)):
         raise ToolError(f"Refused: {reason}.")  # the way through is in the reason
     if reason == RECORD_WRITE:
         raise ToolError(f"Refused: {reason}")
@@ -1758,9 +1999,9 @@ def execute(root: str, command: str, timeout: int = DEFAULT_TIMEOUT) -> tuple[in
     timeout = max(1, min(int(timeout or DEFAULT_TIMEOUT), MAX_TIMEOUT))
     code, output, how = _run_process(command, root, timeout)
     if how == "timeout":
-        return 124, f"{output}\n[timed out after {timeout}s]".lstrip()
+        return 124, f"{_stopped(output)}\n[timed out after {timeout}s]".lstrip()
     if how == "interrupted":
-        return 130, f"{output}\n{INTERRUPTED_NOTE}".lstrip()
+        return 130, f"{_stopped(output)}\n{INTERRUPTED_NOTE}".lstrip()
     return code, output
 
 
@@ -1858,7 +2099,7 @@ def run_shell(
             "if the command legitimately needs longer]"
         )
     if how == "interrupted":
-        return f"{INTERRUPTED_NOTE}\n{_truncate_output(output).strip()}".strip()
+        return f"{INTERRUPTED_NOTE}\n{_truncate_output(_stopped(output)).strip()}".strip()
     if _is_pytest_command(command) and not has_shell_operators(command):
         # With no test command configured the model runs pytest through run_shell; the
         # result line and the failure lines are what it needs, not 4,000 chars of dots
@@ -1907,7 +2148,7 @@ def run_powershell_line(root: str, line: str, timeout: int = MAX_TIMEOUT) -> str
     if how == "timeout":
         return toolresult.Failure(f"[timed out after {timeout}s]")
     if how == "interrupted":
-        return f"{INTERRUPTED_NOTE}\n{_truncate_output(output).strip()}".strip()
+        return f"{INTERRUPTED_NOTE}\n{_truncate_output(_stopped(output)).strip()}".strip()
     return f"exit code: {code}\n{_truncate_output(output).strip()}"
 
 
@@ -2156,6 +2397,9 @@ READ_POLL_S = 0.25
 # found empty is forgotten for good. serve's guard checks every PRUNE_EVERY_S, so an emptied id
 # stays on the list only seconds, not the hours a pid number takes to come round again.
 _GROUPS: dict[int, subprocess.Popen] = {}
+# The commands among them, by the same number: what `npm run dev &` left running is named when the
+# session ends (left_running). An MCP server is not one of them.
+_COMMANDS: dict[int, str] = {}
 PRUNE_EVERY_S = 2.0
 
 
@@ -2173,6 +2417,21 @@ def _prune_groups() -> None:
     for pid, proc in list(_GROUPS.items()):
         if not _group_alive(pid, proc):
             _GROUPS.pop(pid, None)
+    for pid in list(_COMMANDS):
+        if pid not in _GROUPS:
+            _COMMANDS.pop(pid, None)
+
+
+def left_running() -> list[dict]:
+    """The commands of this session that are over and left a program running (`npm run dev &`).
+    Known from the group each one was started in, never from a program's name: what moved to a
+    group of its own (`setsid`, a daemon) is not known, and Windows has no such groups."""
+    _prune_groups()
+    return [
+        {"pid": pid, "command": _COMMANDS[pid]}
+        for pid, proc in list(_GROUPS.items())
+        if _COMMANDS.get(pid) and pid not in _BACKGROUND and proc.returncode is not None
+    ]
 
 
 def start_pruning() -> None:
@@ -2187,11 +2446,13 @@ def start_pruning() -> None:
     threading.Thread(target=prune, name="group-prune", daemon=True).start()
 
 
-def own_group(proc: subprocess.Popen) -> None:
-    """Remember a child started with start_new_session, for kill_all_groups."""
+def own_group(proc: subprocess.Popen, command: str = "") -> None:
+    """Remember a child started with start_new_session, for kill_all_groups, and the command it
+    is, for left_running."""
     if sys.platform != "win32":
         _prune_groups()
         _GROUPS[proc.pid] = proc
+        _COMMANDS[proc.pid] = command
 
 
 def _forget_if_done(proc: subprocess.Popen) -> None:
@@ -2488,7 +2749,7 @@ def _run_process(command, cwd: str, timeout: int) -> tuple[Optional[int], str, s
     )
     printed = kept_output.KeptOutput(proc.stdout)
     try:
-        own_group(proc)
+        own_group(proc, command if isinstance(command, str) else " ".join(command))
         code, output, how = _wait(proc, printed, timeout)
     except BaseException:
         # Ctrl+C (the command is in its own session, so the terminal's never reaches it), a
@@ -2658,6 +2919,11 @@ def read_output(root: str, pid: int, wait_for: str = "", seconds: int = 0) -> st
         if found or ended or time.monotonic() >= deadline:
             break
         time.sleep(READ_POLL_S)
+    waits = 0 if ended else _half_a_key(data)
+    if waits:
+        text, upto = decode_output(data[:-waits]), upto - waits
+    elif ended:
+        text = _stopped(text)
     entry["read"] = upto
     if window_code is not None:
         state = f"ended, exit code {window_code} (its window stays open a while)"
@@ -2673,7 +2939,18 @@ def read_output(root: str, pid: int, wait_for: str = "", seconds: int = 0) -> st
     elif wait_for:
         head += f" {wait_for!r} appeared."
     body = _truncate_output(text).strip() if text.strip() else "(no new output)"
-    return f"{head}\n{body}"
+    return f"{head}\n{body}" + (f"\n{HALF_A_KEY}" if waits else "")
+
+
+HALF_A_KEY = "(the last characters may be half of a key: they come with the next read)"
+
+
+def _half_a_key(data: bytes) -> int:
+    """How many bytes at the end may be the start of a key that is still being printed. Two reads
+    with half of it in each would hold no key that anything knows, and so hide none."""
+    from minni_code.core import key_shapes
+
+    return len(data) - key_shapes.unfinished(data.decode("latin-1"))  # one character a byte
 
 
 def _read_from(entry: dict) -> tuple[bytes, int]:
@@ -2743,14 +3020,22 @@ def stop_all_background() -> int:
 HEAD_OUTPUT_CHARS = 1000
 
 
+def _stopped(output: str) -> str:
+    from minni_code.safety import redact
+
+    return redact.stopped(output)
+
+
 def _truncate_output(output: str) -> str:
     if len(output) <= MAX_OUTPUT_CHARS:
         return output
+    from minni_code.safety import redact
+
     tail_chars = MAX_OUTPUT_CHARS - HEAD_OUTPUT_CHARS
     dropped = len(output) - MAX_OUTPUT_CHARS
     dropped += sum(int(n.replace(",", "")) for n in kept_output.LEFT_OUT.findall(output))
     return (
-        output[:HEAD_OUTPUT_CHARS]
+        redact.head(output, HEAD_OUTPUT_CHARS)
         + f"\n[...{dropped} chars omitted from the middle...]\n"
-        + output[-tail_chars:]
+        + redact.tail(output, tail_chars)
     )
