@@ -140,7 +140,8 @@ def named(program: str, args: list[str]) -> Optional[list[str]]:
         return []
     found, places = read
     without = {"e", "f", "regexp", "file", "files"}  # then the first word is a place too
-    return places if without & set(found) else places[1:]
+    places = places if without & set(found) else places[1:]
+    return [place.replace(os.sep, "/") for place in places]  # Windows, and git there, take both
 
 
 def filled(place: str, loops: dict[str, list[str]]) -> list[str]:
@@ -229,8 +230,10 @@ _KEEPS_NAMES = frozenset("cat egrep fgrep grep head sort tail uniq".split())
 def files_one_by_one(text: str) -> frozenset[str]:
     """The variables that each hold the name of one file and never a folder, as far as the command
     says: `for f in $(git ls-files '*.py')`, `git diff --name-only | while read -r f`, and "{}" for
-    an `xargs -I{}`. Not seen: a submodule's folder among the names git prints."""
+    an `xargs -I{}`. Not `F=$(git diff --name-only)`: nothing at all when nothing changed. Not seen:
+    a submodule's folder among the names git prints."""
     given: dict[str, list] = {}  # each variable: True for names of files, or a variable they are in
+    assigned: dict[str, list] = {}  # of these, what a `F=` gives
     before: list = []  # the commands whose output comes through the pipe
     for command in parse(text):
         words = command.words
@@ -239,6 +242,7 @@ def files_one_by_one(text: str) -> frozenset[str]:
             if m and "+" not in m.group():
                 rest = [(k, t) for k, t, _q in word if (k, t) != ("text", m.group())]
                 given.setdefault(m.group()[:-1], []).append(_holds(rest))
+                assigned.setdefault(m.group()[:-1], []).append(_holds(rest))
         plain = [_plain(word) for word in words]
         while plain and (plain[0] in _KEYWORDS or _ASSIGNED.match(plain[0] or "")):
             plain, words = plain[1:], words[1:]
@@ -260,7 +264,13 @@ def files_one_by_one(text: str) -> frozenset[str]:
             return False  # ${f%/*} is its folder
         return all(h is True or (isinstance(h, str) and sure(h, (*seen, name))) for h in held)
 
-    return frozenset(filter(sure, given))
+    def empty(name: str, seen: tuple = ()) -> bool:
+        return name not in seen and any(
+            h is True or (isinstance(h, str) and empty(h, (*seen, name)))
+            for h in assigned.get(name, [])
+        )
+
+    return frozenset(name for name in given if sure(name) and not empty(name))
 
 
 def _plain(word: list) -> Optional[str]:
@@ -402,6 +412,11 @@ def _outside(places: tuple, here: str, elsewhere: bool) -> bool:
     outside = len(known) == len(places) and (elsewhere or top == UNKNOWN)
     top = os.path.realpath(here) if top == UNKNOWN else top
     for place in known:
+        if place == "/dev/null":  # git's own word for no file, on Windows too
+            outside = True
+            continue
+        if os.name == "nt" and place.lower() == "nul":
+            continue
         path = os.path.join(here, os.path.expanduser(place))
         if not os.path.lexists(path):
             return False  # a branch or a commit

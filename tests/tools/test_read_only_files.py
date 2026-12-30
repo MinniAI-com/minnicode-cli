@@ -5,6 +5,7 @@ import io
 import os
 import stat
 import sys
+import types
 
 import pytest
 from rich.console import Console
@@ -13,6 +14,7 @@ from minni_code.cli import commands
 from minni_code.core import atomic, read_only
 from minni_code.core.config import Config
 from minni_code.engine import agent
+from minni_code.engine import history as history_mod
 from minni_code.engine.history import FileHistory
 from minni_code.safety import AutoApprove
 from minni_code.tools import fs
@@ -110,6 +112,65 @@ def test_undo_puts_back_a_file_that_was_marked_since(project):
     os.chmod(project / "free.py", 0o444)
     history.undo()
     assert (project / "free.py").read_text() == OLD
+
+
+@pytest.fixture
+def windows(monkeypatch):
+    """Windows' rule on any system: a file with the mark is neither replaced nor deleted. The
+    paths in `locked` are held by another program too."""
+    locked = set()
+
+    class Windows(types.ModuleType):
+        name = "nt"
+
+        def __getattr__(self, name):
+            return getattr(os, name)
+
+        def _ask(self, path):
+            held = os.path.isfile(path) and not os.stat(path).st_mode & stat.S_IWRITE
+            if held or os.path.basename(path) in locked:
+                raise PermissionError(13, "Access is denied", str(path))
+
+        def remove(self, path):
+            self._ask(path)
+            os.remove(path)
+
+        def replace(self, source, target):
+            self._ask(target)
+            os.replace(source, target)
+
+    for module in (atomic, read_only, history_mod):
+        monkeypatch.setattr(module, "os", Windows("os"))
+    monkeypatch.setattr(atomic, "REPLACE_DELAY_S", 0)
+    return locked
+
+
+def _names(project):
+    return sorted(p.name for p in project.iterdir())
+
+
+def test_undo_reaches_a_marked_file_where_the_mark_stops_a_replace(project, windows):
+    history, names = FileHistory(), _names(project)
+    change = {"path": "free.py", "old_text": "one", "new_text": "1"}
+    assert _run(project, "edit_file", change, history)[0].startswith("Replaced")
+    _run(project, "write_file", {"path": "made.py", "content": "x\n"}, history)
+    for name in ("free.py", "made.py"):
+        os.chmod(project / name, 0o444)
+    done = history.undo()
+    assert done.failed == [] and sorted(done.back) == ["free.py", "made.py"]
+    assert (project / "free.py").read_text() == OLD and _names(project) == names
+    assert read_only.marked(str(project / "free.py"))  # the mark is the person's
+
+
+def test_an_undo_that_cannot_reach_a_file_leaves_it_marked_and_nothing_beside_it(project, windows):
+    history = FileHistory()
+    _run(project, "write_file", {"path": "made.py", "content": "x\n"}, history)
+    os.chmod(project / "made.py", 0o444)
+    names = _names(project)
+    windows.add("made.py")
+    done = history.undo()
+    assert [path for path, _ in done.failed] == ["made.py"]
+    assert _names(project) == names and read_only.marked(str(project / "made.py"))
 
 
 def test_a_link_to_a_read_only_file_is_judged_by_the_file(project, tmp_path):

@@ -8,11 +8,13 @@ question asked here is the system's own: could a program open this file to write
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import os
 import shlex
 import stat
 import sys
+from typing import Optional
 
 
 def marked(full: str) -> bool:
@@ -26,6 +28,33 @@ def marked(full: str) -> bool:
     except OSError:
         return True
     return False
+
+
+def lift(full: str) -> Optional[int]:
+    """Takes the mark off where the system replaces and deletes no file that has it: Windows. The
+    others ask only the folder. The mode it had, to put the mark on again, or None."""
+    if os.name != "nt" or os.path.islink(full) or not marked(full):
+        return None
+    mode = stat.S_IMODE(os.stat(full).st_mode)
+    os.chmod(full, mode | stat.S_IWRITE)
+    return mode
+
+
+def mark_again(full: str, mode: Optional[int]) -> None:
+    """`mode`: what lift gave."""
+    if mode is not None:
+        with contextlib.suppress(OSError):
+            os.chmod(full, mode)
+
+
+def remove(full: str) -> None:
+    """os.remove, for a file that may have the mark. One that cannot go keeps it."""
+    mode = lift(full)
+    try:
+        os.remove(full)
+    except OSError:
+        mark_again(full, mode)
+        raise
 
 
 def allow(full: str, shown: str) -> str:

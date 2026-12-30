@@ -55,7 +55,7 @@ def _replace(tmp: str, full: str, data: bytes) -> None:
     # Still locked: write in place, then drop the temp.
     with open(full, "wb") as f:
         f.write(data)
-    os.remove(tmp)
+    read_only.remove(tmp)
 
 
 def _own(full: str) -> bool:
@@ -78,6 +78,7 @@ def write_bytes(path: PathLike, data: bytes, private: bool = False, put_back: bo
     except OSError:
         existing = None
     fd, tmp = _open_temp(folder, name, 0o600 if private else 0o666)
+    mark = None  # what the file has back at the end, written or not
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
@@ -85,11 +86,15 @@ def write_bytes(path: PathLike, data: bytes, private: bool = False, put_back: bo
             os.fsync(f.fileno())
         if existing is not None and not private:
             os.chmod(tmp, existing)
+        if put_back:
+            mark = read_only.lift(full)
         _replace(tmp, full, data)
     except BaseException:
         if os.path.lexists(tmp):
-            os.remove(tmp)
+            read_only.remove(tmp)
         raise
+    finally:
+        read_only.mark_again(full, mark)
     if written:
         written()
 

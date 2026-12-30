@@ -161,11 +161,11 @@ def take_back() -> None:
 
 
 def _restore(done: Done) -> None:
-    from minni_code.core import atomic
+    from minni_code.core import atomic, read_only
 
     if done.before is None:
         try:
-            os.remove(done.path)
+            read_only.remove(done.path)
         except FileNotFoundError:
             pass
         return

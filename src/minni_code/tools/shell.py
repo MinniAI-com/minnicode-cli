@@ -1356,10 +1356,11 @@ def _also_searched(
 
 def _git_fits(here: str, folder: str, spec: str):
     """Whether a file below `folder` is one that git's own pattern fits: its `*` takes in a `/`
-    and a leading dot."""
+    and a leading dot. The pattern has a `/` on every system, a path on Windows has none."""
     here = os.path.realpath(here)
     return lambda path: fnmatch.fnmatchcase(
-        os.path.relpath(os.path.join(folder, path), here), spec.removeprefix("./")
+        os.path.relpath(os.path.join(folder, path), here).replace(os.sep, "/"),
+        spec.removeprefix("./"),
     )
 
 

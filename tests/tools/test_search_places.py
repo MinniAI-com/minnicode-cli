@@ -2,9 +2,11 @@
 the folder it stands in. With the 3 taken for its pattern and KEY for a file, an ignored .env was
 printed, and so it was where the search did not stand at the start of the command."""
 
+import ntpath
 import os
 import shutil
 import subprocess
+import types
 
 import pytest
 
@@ -35,6 +37,8 @@ REFUSED = [
     "git diff ../other src",
     "git diff -- src ../other",
     "git -C .. diff project/src project/plain",
+    "git diff src /dev/null",
+    "git diff $X /dev/null",
     "cd ..; git diff project/src project/plain",
     # not at the start of the command
     "nice -n 5 grep -r KEY",
@@ -44,6 +48,14 @@ REFUSED = [
     "time -p grep -r KEY",
     "echo . | xargs -n1 grep -r KEY",
     "echo . | xargs -I{} grep -r KEY {}",
+    # nothing at all when nothing changed, and then grep looks in the folder it stands in
+    "bash -c 'F=$(git diff --name-only); grep -r KEY $F'",
+]
+REFUSED_WINDOWS = [
+    "git grep --no-index KEY src\\*",
+    "git grep --no-index KEY there .\\src\\*",
+    "git grep --no-index KEY src/plain src\\.e*",
+    "git diff ..\\other NUL",
 ]
 REFUSED_POSIX = [
     "if grep -r KEY; then :; fi",
@@ -93,7 +105,6 @@ REFUSED_POSIX = [
     # what the command itself says is a path
     "A=../other; git diff $A src",
     "for d in ../other; do git diff $d src; done",
-    "git diff $X /dev/null",
     "cd /; git diff $OLDPWD/src $OLDPWD/plain",
     # not one file at a time: nothing at all, a folder, or something else beside the files
     "F=$(git diff --name-only); grep -r KEY $F",
@@ -123,6 +134,8 @@ FREE = [
     "git diff src plain",
     "git diff main",
     "git diff there ../other/a.txt",
+    "git diff --no-index /dev/null src/a.py",
+    "git diff plain /dev/null",
     "nice -n 5 grep -r KEY plain",
     "time -p grep -n KEY there",
 ]
@@ -193,7 +206,10 @@ def _wrong(root, commands, wanted):
 
 def test_a_search_that_would_print_the_env_is_refused(project, monkeypatch):
     monkeypatch.setenv("OLDPWD", os.path.join(project, "plain"))  # not the folder a cd left
-    assert _wrong(project, REFUSED + REFUSED_POSIX * POSIX, True) == []
+    with open(os.path.join(project, "../other/.env"), "w", encoding="utf-8") as f:
+        f.write("KEY\n")
+    of_this_system = REFUSED_POSIX if POSIX else REFUSED_WINDOWS
+    assert _wrong(project, REFUSED + of_this_system, True) == []
 
 
 def test_an_ordinary_search_runs(project):
@@ -239,6 +255,45 @@ def test_the_places_of_a_search():
     assert named("ag", ["KEY"]) is None
     assert not left_out.names_only("git", ["-l", "-Ocat", "KEY"])
     assert left_out.names_only("git", ["-l", "KEY"])
+
+
+def test_a_path_as_windows_writes_it_fits_gits_own_pattern(project, monkeypatch):
+    """git takes a `\\` for a `/` there, and its pattern is asked of a path with a `\\`."""
+    windows = types.SimpleNamespace(
+        name="nt",
+        sep="\\",
+        path=types.SimpleNamespace(
+            join=ntpath.join, relpath=ntpath.relpath, realpath=ntpath.normpath
+        ),
+    )
+    monkeypatch.setattr(shell, "os", windows)
+    monkeypatch.setattr(search_places, "os", windows)
+    for written, printed, not_printed in [
+        ("src/*", [".env", "lib\\.env"], []),
+        ("src\\*", [".env", "lib\\.env"], []),
+        (".\\src\\*.py", ["a.py", "lib\\b.py"], [".env"]),
+    ]:
+        (place,) = search_places.named("git", ["-r", "KEY", written])
+        folder, spec = search_places.git_place(place, "C:\\web")
+        fits = shell._git_fits("C:\\web", folder, spec)
+        assert ntpath.normpath(folder) == "C:\\web\\src"
+        assert all(map(fits, printed)) and not any(map(fits, not_printed)), written
+
+
+def test_gits_word_for_no_file_needs_no_file(project, monkeypatch):
+    there = os.path.lexists
+    monkeypatch.setattr(os.path, "lexists", lambda p: "null" not in str(p) and there(p))
+    assert _wrong(project, ["git diff src /dev/null", "git diff $X /dev/null"], True) == []
+    assert _wrong(project, ["git diff plain /dev/null", "git diff src/a.py /dev/null"], False) == []
+
+
+def test_a_variable_that_may_hold_nothing_is_not_one_file():
+    held = search_places.files_one_by_one
+    assert held("F=$(git diff --name-only); grep -r KEY $F") == frozenset()
+    assert held("F=$(git diff --name-only); G=$F; grep -r KEY $G") == frozenset()
+    assert held("F=$(git ls-files); for f in $F; do grep -r KEY $f; done") == {"f"}
+    assert held("for f in $(git ls-files); do g=$f; grep -r KEY $g; done") == {"f", "g"}
+    assert held("git ls-files | while read -r f; do grep -r KEY $f; done") == {"f"}
 
 
 def test_the_folder_after_a_body_is_the_one_before_it():
