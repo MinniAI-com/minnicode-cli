@@ -19,6 +19,7 @@ everyday commands on Windows run. Please update with `minnicode update`.
   goes on as a conversation of its own and says so.
 - A command with one very long word in it, such as a small picture as text, no longer freezes the session. When
   you press Esc before a command has started, it does not start.
+- A key you press before a question is on the screen no longer answers it.
 - On Windows, everyday commands that MinniCode refused now run. Examples are `go test ./...`,
   `git show main:src/app.py`, `git clone git@github.com:org/repo.git`, `git push origin HEAD:feature/x`,
   `docker run -v ./data:/data`, `curl localhost:8000/health` and `pytest tests/test_x.py::TestA::test_b`.
