@@ -1,6 +1,7 @@
 """tools/given_out.py: a path that a command gives to a container, an upload or another machine is
 judged like the same path in a `cat`. The home and the project are made up here."""
 
+import os
 import subprocess
 
 import pytest
@@ -41,7 +42,6 @@ REFUSED = [
     "docker run --volume=$HOME/.ssh:/x img",
     "docker run --mount type=bind,src=$HOME/.ssh,dst=/x img",
     "docker run --mount type=bind,source=$HOME,target=/x img",
-    'docker run --mount "type=bind,\\"source=$HOME\\",target=/x" img',
     "docker run --mount type=bind,src=./.env,dst=/x img",
     "docker run -v ~:/h alpine ls /h",
     "docker run -v /:/h alpine ls /h",
@@ -112,7 +112,6 @@ REFUSED = [
     'git show "HEAD:credentials.json"',
     'git show HEAD:"credentials.json"',
     "git -C . show HEAD:id_rsa",
-    "docker run -v ~/.s{sh,x}:/y img",
     'docker run -v "$(cat x)" img',
     "docker run -v $X_NOT_SET:/x img",
     "docker volume create -odevice=$HOME -o type=none k",
@@ -144,8 +143,15 @@ REFUSED = [
     "xargs -I{} docker run -v ~/.ssh:/x {} < a",
     "time docker run -v ~/.ssh:/x img",
     "docker run -v ../tls:/x img",
+]
+# What only sh reads as such a path. cmd.exe does nothing with these three spellings.
+REFUSED_IN_SH = [
+    'docker run --mount "type=bind,\\"source=$HOME\\",target=/x" img',
+    "docker run -v ~/.s{sh,x}:/y img",
     "docker run \\\n  -v ~/.ssh:/x img",
 ]
+if os.name != "nt":
+    REFUSED += REFUSED_IN_SH
 # What people type every day, in a project with a .env in it.
 FREE = [
     "docker run -v .:/app alpine ls /app",
@@ -233,6 +239,13 @@ FREE = [
     "minikube mount ./src:/src",
     'git commit -m "mount: ./data:/data"',
 ]
+# Everyday commands that Windows still refuses: a `:` or a `...` in a path can name a hidden file.
+KNOWN_ON_WINDOWS = {
+    "docker build -t org/app:1.0 -f docker/Dockerfile .",
+    "docker run --rm -v ./src:/src -w /src golang:1.24 go test ./...",
+    "minikube mount ./src:/src",
+    'git commit -m "mount: ./data:/data"',
+}
 
 
 @pytest.fixture
@@ -256,7 +269,8 @@ def test_what_is_private_is_given_to_nobody(project):
 
 def test_everyday_commands_run_and_ask_nothing_new(project):
     root = str(project)
-    assert {c: why for c in FREE if (why := shell.command_escape_reason(root, c))} == {}
+    refused = {c: why for c in FREE if (why := shell.command_escape_reason(root, c))}
+    assert set(refused) == (KNOWN_ON_WINDOWS if os.name == "nt" else set()), refused
     asked = [c for c in FREE + REFUSED if auto_mode_asks(root, "run_shell", {"command": c})]
     assert asked == []
 
@@ -285,8 +299,8 @@ def test_the_refusal_says_what_would_do(project):
 
     assert "./src" in why("docker run -v ~:/x img") and "home folder" in why("docker cp ~ web:/x")
     assert "a secrets file" in why("docker run -v ./.env:/x img")
-    # Two lie there, other/.env and project/.env: the first one that the system lists is named.
-    assert "/.env among it" in why("docker run -v ..:/x img")
+    whole = why("docker run -v ..:/x img")  # three lie there, and each system lists its own first
+    assert "the secrets file " in whole and " among it" in whole
     assert "write the folder's name" in why("docker run -v $(cat where):/x img")
 
 

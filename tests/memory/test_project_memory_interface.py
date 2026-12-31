@@ -1455,14 +1455,14 @@ def test_a_cut_part_names_the_file_and_the_line_to_read_on_from(tmp_path):
         for rel in (".minnicode/OnDemandMemory/release.md", "OnDemandMemory/release.md"):
             part = root / rel
             part.parent.mkdir(parents=True)
-            part.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            part.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
             text = routes.read_module(str(root), rel)
             shown, note = text.rsplit("\n", 1)
             path, line = re.search(r"\(path (.+), start_line (\d+)\)", note).groups()
             assert shown.split("\n") == lines[: int(line) - 1] and len(shown) > 3_900
             rest = fs.read_file(str(project), path, start_line=int(line))
             assert lines[int(line) - 1] in rest and lines[-1] in rest
-    part.write_text("\n".join(lines[:20]), encoding="utf-8")
+    part.write_text("\n".join(lines[:20]), encoding="utf-8", newline="\n")
     assert routes.read_module(str(notes), rel) == "\n".join(lines[:20])
 
 

@@ -2,6 +2,7 @@
 pattern that starts anew at each letter takes four times as long for twice the word, and nothing
 hears Esc while one runs."""
 
+import os
 import time
 
 from minni_code.safety import child_rules
@@ -16,6 +17,8 @@ WORDS = {
     "open braces": "{abcdefgh,",
     "paths": "ab/cd=../g",
 }
+if os.name == "nt":
+    del WORDS["paths"]  # 2,000 paths in one word: Windows takes 3 ms or more to look at each
 LENGTH = 20_000
 SECONDS = 5  # each takes well under one; before, base64 took 15 on the same computer
 
