@@ -1,0 +1,18 @@
+# message | the section it asks for | what each step holds, all of it must arrive
+make the release and tell me when it is live | Release | npm run e2e && docs/version.txt && ask Mira for a second look && dist/size.txt && backup.sh orders && migrate.sh staging && push the tag && deploy.sh production && rollback.sh && support channel
+Release version 1.4 of the shop | Release | npm run e2e && docs/version.txt && ask Mira for a second look && dist/size.txt && backup.sh orders && migrate.sh staging && push the tag && deploy.sh production && rollback.sh && support channel
+Please do the release now, all steps | Release | npm run e2e && docs/version.txt && ask Mira for a second look && dist/size.txt && backup.sh orders && migrate.sh staging && push the tag && deploy.sh production && rollback.sh && support channel
+the shop is down, there is an outage, do what we do then | Outage | I take it && status page and set it && journalctl && df -h && never twice && standby server && with its time && set the status page to green && incident file on the same day
+handle the outage | Outage | I take it && status page and set it && journalctl && df -h && never twice && standby server && with its time && set the status page to green && incident file on the same day
+add Twint as a new payment method | New payment method | before it is signed && payments/<name>/test && src/pay/card.ts && webhooks.ts && one cent on staging && flag `pay_<name>`
+we want to offer a new payment method, start with it | New payment method | before it is signed && payments/<name>/test && src/pay/card.ts && webhooks.ts && one cent on staging && flag `pay_<name>`
+restore the backup from yesterday | Restore a backup | stop lantern-worker && `.ok` file && createdb lantern_restore && number of orders in both && swap_db.sh && one test order && after seven days
+please restore last night's database backup | Restore a backup | stop lantern-worker && `.ok` file && createdb lantern_restore && number of orders in both && swap_db.sh && one test order && after seven days
+merge the two accounts of customer 4711 | Move a customer | which of the two addresses stays && switch "frozen" && --dry` and read && without `--dry` && ticket number
+move customer 4711 over to the other account | Move a customer | which of the two addresses stays && switch "frozen" && --dry` and read && without `--dry` && ticket number
+do the server update tomorrow morning | Server update | a day before && snapshot of the machine && keep the local version && Drain the load balancer && --back && snapshot from last month
+update the server | Server update | a day before && snapshot of the machine && keep the local version && Drain the load balancer && --back && snapshot from last month
+run the monthly invoices for November | Monthly invoice run | ledger close && exports/<month>.csv && invoices build && invoices send && bounced.csv && invoices remind
+renew the certificate of the shop | Renew the certificate | genrsa && req -new && wait for the mail && new.crt /etc/ssl/lantern/new.crt && modulus && live.key && live.crt && reload nginx
+list every house rule | House rules | is ever deleted && integers in cents && 8 and 20 o'clock && German, French and English && without consent && one reviewer && no mail address && yes from Mira && office network && from a search
+which rules do we have in this house? all of them | House rules | is ever deleted && integers in cents && 8 and 20 o'clock && German, French and English && without consent && one reviewer && no mail address && yes from Mira && office network && from a search

@@ -12,7 +12,8 @@ from minni_code.cli import commands
 from minni_code.core.config import Config, user_home_dir
 from minni_code.engine import session_life  # noqa: F401 - it says how much a model takes
 from minni_code.llm.limits import ModelLimits
-from minni_code.memory import host_notes, loader
+from minni_code.memory import host_notes, loader, routes
+from minni_code.memory.compile import LIST_END, LIST_START
 from minni_code.safety import AutoApprove
 
 LAST_RULE = "Never merge on a Friday."
@@ -157,3 +158,64 @@ def test_the_person_is_told_once(project):
     commands.settle_notes(roomy := _state(_cfg(project, 200_000, model="large/one")), Reader())
     assert roomy.console.file.getvalue() == ""
     assert json.loads((user_home_dir() / "long_notes.json").read_text(encoding="utf-8"))
+
+
+# -- MinniCode's own notes, and one of their on-demand files ---------------------------------------
+
+
+def _own(project, tmp_path, name="MINNI.md", text=None):
+    notes = tmp_path / "home-notes"
+    notes.mkdir(exist_ok=True)
+    (notes / name).write_text(text or _sections(23))
+    cfg = _cfg(project, 32_768)
+    cfg.memory_root = str(notes)
+    return notes, cfg
+
+
+def test_a_long_minni_md_is_held_to_the_same_rule(project, tmp_path):
+    """After 12,000 characters it ended with "[...memory file truncated...]", and nothing said what
+    was missing or where it stands."""
+    for name in ("MINNI.md", "MINNI.local.md"):
+        notes, cfg = _own(project, tmp_path, name)
+        prompt = loader.load_system_prompt(cfg)
+        part = host_notes.own(str(notes), name, cfg)
+        assert "truncated" not in prompt and LAST_RULE not in prompt
+        assert f"only {part.part} of {name}. Not loaded: Section" in prompt
+        assert f"read_file (path {notes / name}, start_line {part.shown + 1})" in prompt
+        assert part.text in prompt
+        cfg = _cfg(project, 1_000_000)
+        cfg.memory_root = str(notes)
+        assert LAST_RULE in loader.load_system_prompt(cfg)
+        (notes / name).unlink()
+
+
+def test_the_person_is_told_once_of_a_long_minni_md_too(project, tmp_path):
+    _notes, cfg = _own(project, tmp_path)
+    said = host_notes.line_for_person(cfg)
+    assert said.startswith("MINNI.md is too long for this model") and "lines 1 to" in said
+    assert host_notes.line_for_person(cfg) == ""
+
+
+def test_the_list_of_the_on_demand_files_is_never_cut_off(project, tmp_path):
+    listed = "# OnDemandMemory\n- deploy: open when deploy, ship"
+    text = f"{_sections(23)}\n{LIST_START}\n{listed}\n{LIST_END}\n"
+    _notes, cfg = _own(project, tmp_path, text=text)
+    prompt = loader.load_system_prompt(cfg)
+    assert listed in prompt and LAST_RULE not in prompt
+    assert "Merging (lines" in prompt and "OnDemandMemory (lines" not in prompt
+
+
+def test_recall_memory_gives_a_long_part_by_section(project, tmp_path):
+    notes, cfg = _own(project, tmp_path, text="# Shop\n")
+    folder = notes / ".minnicode" / "OnDemandMemory"
+    folder.mkdir(parents=True)
+    (folder / "README.md").write_text("| `deploy.md` | deploy |\n")
+    (folder / "deploy.md").write_text(_sections(23))
+    text = routes.recall_module(str(notes), "deploy")
+    assert "The text below is only lines 1 to" in text and "Merging (lines" in text
+    first = int(text.split("start_line ")[1].split(")")[0])
+    lines = (folder / "deploy.md").read_text().split("\n")
+    assert lines[first - 2].strip() or lines[first - 1].startswith("## ")
+    assert "\n".join(lines[: first - 1]).strip() in text and LAST_RULE in "\n".join(lines[first:])
+    (folder / "deploy.md").write_text("Ship on Mondays.\n")
+    assert routes.recall_module(str(notes), "deploy").endswith("Ship on Mondays.")

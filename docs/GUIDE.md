@@ -628,8 +628,10 @@ layers:
    the template below, written by `/init` and extended by `/remember`. The terminal never writes it
    into the project, and the split's `.minnicode/` folder sits beside it in the home. After a split
    (`/memory apply --write`) the prompt carries only
-   the core and the OnDemandMemory list; a module is added to your message when its trigger words
-   appear in it, or when the model calls `recall_memory("<name>")`. A topic file you add yourself
+   the core and the OnDemandMemory list. Your message brings the sections of the other files that it
+   needs, at most two, found by your words in their text, headings and trigger words. Steps come
+   together, and when they are too long the model is told to open them first, with
+   `recall_memory("<name>")`. A topic file you add yourself
    to `.minnicode/OnDemandMemory/` is adopted on the next `/memory apply --write` when it is listed
    in that folder's `README.md`. When the core is over budget or holds volatile text, MinniCode
    says once per conversation that `/memory apply` would help; it never splits on its own. With no
@@ -646,8 +648,9 @@ layers:
    hand `git add -A` never sweeps it into a commit; that never creates `.git` or `.git/info`
    itself. `/remember local <text>` writes here instead of `MINNI.md`, under Notes, and is never
    turned into an enforced rule the way `/remember rule`/`/remember always run ...` are, it is
-   scratch space, not project policy. Loaded right after project memory, capped the same way
-   (12k chars).
+   scratch space, not project policy. Loaded right after project memory. A long `MINNI.md` or
+   `MINNI.local.md` follows the rule of `AGENTS.md` above: whole when the model has room, else its
+   first sections, and the model reads the others when it needs them.
 6. **Tests**: the configured test command and the instruction to run it.
 
 **ENVIRONMENT** is not in the system prompt. It is the conversation's first message, fenced as

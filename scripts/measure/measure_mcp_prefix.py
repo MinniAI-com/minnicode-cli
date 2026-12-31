@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 # memory and no servers, so the rest runs on a fresh, empty home.
 REAL_HOME = Path(os.environ.get("MINNI_CODE_HOME") or Path.home() / ".minni_code")
 os.environ["MINNI_CODE_HOME"] = tempfile.mkdtemp(prefix="minni_measure_")
+os.environ["MINNI_CODE_TOKEN_STORE"] = "file"  # never the keychain of the person who runs this
 
 from minni_code.core.config import Config  # noqa: E402
 from minni_code.llm.providers import estimate_tokens  # noqa: E402

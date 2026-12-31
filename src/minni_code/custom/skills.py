@@ -39,7 +39,7 @@ from minni_code.tools.fs import ToolError
 PROJECT_DIR = ".minnicode/skills"
 CLAUDE_SKILLS = ".claude/skills"
 CLAUDE_COMMANDS = ".claude/commands"
-CAP_CHARS = 4_000  # the project module cap (memory/routes.py MODULE_CAP_CHARS)
+CAP_CHARS = 4_000
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 _NOTES = {
     "user": "(a skill from your own skills folder)",

@@ -574,6 +574,18 @@ def plan_split(root: str, layout: Layout) -> Plan | None:
     if is_stub_text(text):
         return plan_text(layout, text)
     plan = plan_text(layout, text, avoid=_existing_module_names(root, layout))
+    from minni_code.memory import routes
+
+    if routes.beside(root, layout.source, asked=True):
+        plan.findings.append(
+            Finding(
+                "O11",
+                "high",
+                layout.source,
+                "was split by MinniMemoryMCP, which keeps its list of modules in it; split it "
+                "again there (minnimemory apply)",
+            )
+        )
     if not plan.blocked and plan.modules and _exists(root, layout.readme):
         data = load_manifest(root, layout)
         if data is None or file_hash(root, layout.readme) != data.get("list_hash"):
@@ -1221,7 +1233,7 @@ def _refresh_touched(root: str, memory_file: str, rel_paths) -> None:
 
 def _list_lines(text: str) -> list[str]:
     """The OnDemandMemory list's entries, without their "- "."""
-    region = _list_region(text)
+    region = list_region(text)
     if region is None:
         return []
     start, end = region
@@ -1308,7 +1320,7 @@ def adoption_line(route: Route) -> str:
     return hook_line(route.name, _clean_triggers(route))
 
 
-def _list_region(text: str) -> tuple[int, int] | None:
+def list_region(text: str) -> tuple[int, int] | None:
     """(start of the list's start marker, start of its end marker), or None without both."""
     start = text.find(LIST_START)
     end = text.find(LIST_END, start) if start != -1 else -1
@@ -1320,7 +1332,7 @@ def _stub_has_list(root: str, layout: Layout) -> bool:
     if not os.path.isfile(path):
         return False
     text = _read(path)
-    return is_stub_text(text) and _list_region(text) is not None
+    return is_stub_text(text) and list_region(text) is not None
 
 
 def _unique_routes(routes: list[Route]) -> list[Route]:
@@ -1407,7 +1419,7 @@ def _add_list_lines(root: str, layout: Layout, routes: list[Route]) -> None:
     if not os.path.isfile(path):
         return
     text = _read(path)
-    region = _list_region(text)
+    region = list_region(text)
     if not is_stub_text(text) or region is None:
         return
     start, end = region

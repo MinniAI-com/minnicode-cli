@@ -150,8 +150,6 @@ REFUSED_IN_SH = [
     "docker run -v ~/.s{sh,x}:/y img",
     "docker run \\\n  -v ~/.ssh:/x img",
 ]
-if os.name != "nt":
-    REFUSED += REFUSED_IN_SH
 # What people type every day, in a project with a .env in it.
 FREE = [
     "docker run -v .:/app alpine ls /app",
@@ -186,6 +184,8 @@ FREE = [
     "docker compose down -v",
     "docker build -t app .",
     "docker build -t org/app:1.0 -f docker/Dockerfile .",
+    "docker run org/app:1.0",
+    "docker run --rm -v ./data:/data ghcr.io/org/app:1.0 npm test",
     "docker build ./backend",
     "docker buildx build --platform linux/amd64 -t app .",
     "docker cp web:/app/log.txt ./log.txt",
@@ -241,7 +241,6 @@ FREE = [
 ]
 # Everyday commands that Windows still refuses: a `:` or a `...` in a path can name a hidden file.
 KNOWN_ON_WINDOWS = {
-    "docker build -t org/app:1.0 -f docker/Dockerfile .",
     "docker run --rm -v ./src:/src -w /src golang:1.24 go test ./...",
     "minikube mount ./src:/src",
     'git commit -m "mount: ./data:/data"',
@@ -264,7 +263,8 @@ def project(tmp_path, monkeypatch):
 
 def test_what_is_private_is_given_to_nobody(project):
     root = str(project)
-    assert [c for c in REFUSED if not shell.command_escape_reason(root, c)] == []
+    asked = REFUSED + (REFUSED_IN_SH if os.name != "nt" else [])
+    assert [c for c in asked if not shell.command_escape_reason(root, c)] == []
 
 
 def test_everyday_commands_run_and_ask_nothing_new(project):

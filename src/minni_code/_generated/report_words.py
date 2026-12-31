@@ -74,13 +74,13 @@ debug debugger debugging decide decides decision decisions declare declaring dec
 decompressing decorate decoration decrypt decryption deepseek def default defaultbranch
 defaultheapid defaultkeycommand defaults defender defined degraded del delay delegate delegated
 delete deleted deletes deleting delimiter deliver delivered delivers delivery delta deltax
-deltay demand deno deny depend depth deptry dereference derived describe described describes
-description descriptor desktop dest destination destroy detach detached detail details detected
-detector determine dev devbox devcontainer developer developer's development deviated device
-devices devin devtools devtoolsactiveport dfa dff diagnose dialog diary dict dictcomp dictionary
-did didn diff differences different differently differs difffilter digest digests digit digits
-dim dir direct direction directions directly directories directory direnv dirname dirsfirst
-dirty disable disablecache disabled discard discarded discarding discipline disconnect
+deltay demand deno deny depend deploy depth deptry dereference derived describe described
+describes description descriptor desktop dest destination destroy detach detached detail details
+detected detector determine dev devbox devcontainer developer developer's development deviated
+device devices devin devtools devtoolsactiveport dfa dff diagnose dialog diary dict dictcomp
+dictionary did didn diff differences different differently differs difffilter digest digests
+digit digits dim dir direct direction directions directly directories directory direnv dirname
+dirsfirst dirty disable disablecache disabled discard discarded discarding discipline disconnect
 disconnected discover disguises disk diskpart diskutil dismiss dismissed disown dispatchevent
 dispatchkeyevent dispatchmouseevent display displayversion dispose dist ditto dlls dlx dnf
 dnosucc do doas docker docs doctl doctor doctype document documentation documentelement

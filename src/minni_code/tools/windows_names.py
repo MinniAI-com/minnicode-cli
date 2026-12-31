@@ -9,9 +9,10 @@ forms look the same and hide nothing:
 - `localhost:8000/health` for curl;
 - `tests/test_x.py::TestA::test_b` for pytest.
 
-Four that change something use such a word for what is no file here: `go fmt ./...`, the address in
+Some that change something use such a word for what is no file here: `go fmt ./...`, the address in
 `git clone git@github.com:org/repo.git`, the branch in `git push origin HEAD:feature/x`, and the
-folder in `docker run -v ./data:/data`, which given_out.py judges.
+folder in `docker run -v ./data:/data`, which given_out.py judges. The image in `docker run
+org/app:1.0` and in `docker build -t org/app:1.0 .` is no file either, where it stands as one.
 
 Any other program is judged as before: `echo x > feature/x:a.md` writes a hidden stream, and
 `rd /s ./...` removes the folder it stands in. **Add one only when it writes to no word it gets.**
@@ -27,6 +28,7 @@ from minni_code.tools.fs import RESERVED_DIRS, is_secret_path, unsafe_name_form
 
 VERSIONS, PACKAGES, ADDRESS, TESTS = "versions", "packages", "address", "tests"
 CLONED, PUSHED, MOUNTED = "cloned", "pushed", "mounted"
+IMAGE, MOUNTED_IMAGE = "image", "mounted, image"
 
 _GIT_READS = frozenset(
     "blame cat-file cherry diff log ls-tree range-diff rev-list rev-parse shortlog show".split()
@@ -59,6 +61,15 @@ _HOW = "ro|rw|z|Z|U|cached|delegated|consistent|nocopy|r?shared|r?slave|r?privat
 _MOUNT = re.compile(
     rf"(?P<name>[A-Za-z]:[\\/][^:]*|(?![A-Za-z]:)[^:]*):/[^:]*(?::(?:{_HOW})(?:,(?:{_HOW}))*)?"
 )
+# `org/app:1.0`, `ghcr.io/org/app:latest`, `localhost:5000/org/app:1.0`
+_IMAGE = re.compile(r"(?P<name>(?:[a-z0-9][\w.-]*(?::\d+)?/)+[a-z0-9][\w.-]*):\w[\w.-]*")
+_INSIDE = re.compile(r"\w[\w.-]*/[\w./-]*:\w")
+_ENDS_HOW = re.compile(rf":(?:{_HOW})(?:,(?:{_HOW}))*$")
+# `docker run --rm org/app:1.0`: an option with nothing behind it that belongs to it.
+_ALONE = re.compile(
+    r"-[ditP]+|--(?:detach|init|interactive|privileged|publish-all|read-only|rm|tty|no-healthcheck)"
+)
+_TAG = re.compile(r"-t|--tag")
 _REMOTE = re.compile(r"(?P<name>[\w.-]+@[\w.-]+):[\w./~-]+")
 _VERSION_AND_PATH = re.compile(r"(?P<name>[\w@][\w./@~^-]*):(?P<path>[\w.][\w./@+#~-]*)")
 _SINCE = re.compile(r"[\w@][\w./@~^-]*[\w@~^](?=\.\.\.?$)")
@@ -69,6 +80,7 @@ _FORMS = {
     ADDRESS: _HOST,
     CLONED: _REMOTE,
     MOUNTED: _MOUNT,
+    IMAGE: _IMAGE,
 }
 _ALL_BELOW = re.compile(r"(?:^|(?<=[\\/]))\.\.\.$")
 # After two colons Windows takes a kind of stream, and the name of each kind starts with a `$`.
@@ -81,7 +93,13 @@ def reads(program: str, rest: str) -> str:
     words = rest.split()
     written = rest.partition(">")[2]
     if program in _CONTAINERS and {"run", "create"} & {*words[:6]}:
-        return "" if _A_SECOND_NAME.search(written) else MOUNTED
+        if _A_SECOND_NAME.search(written):
+            return ""
+        return MOUNTED_IMAGE if _names_images(words, _ALONE) else MOUNTED
+    if program in _CONTAINERS and words[:1] in (["build"], ["buildx"]):
+        words = rest.replace("--tag=", "--tag ").split()
+        plain = not _A_SECOND_NAME.search(written)
+        return IMAGE if plain and _names_images(words, _TAG, after=True) else ""
     if not words or _MORE_THAN_READS.search(rest) or _A_SECOND_NAME.search(written):
         return ""
     if program == "git":
@@ -102,6 +120,21 @@ def reads(program: str, rest: str) -> str:
     if program == "pytest" or _RUNS_PYTEST.fullmatch(program) and _PYTEST.search(rest):
         return TESTS
     return ""
+
+
+def _names_images(words: list, options: re.Pattern, after=False) -> bool:
+    """There is a word like `org/app:1.0`, and each one stands where the program takes an image:
+    behind one of these options, or, but for `after`, behind a word that is no option."""
+    words = [w.strip("\"'") for w in words]
+    found = False
+    for before, word in zip(words, words[1:], strict=False):
+        if _IMAGE.fullmatch(word):
+            if not (options.fullmatch(before) or not after and before[:1] != "-"):
+                return False
+            found = True
+        elif _INSIDE.search(_ENDS_HOW.sub("", word)):
+            return False  # `--env-file=conf/a:x`
+    return found
 
 
 def _closed(cwd: str, name: str) -> bool:
@@ -127,11 +160,13 @@ def form_reason(cwd: str, token: str, takes: str = "") -> Optional[str]:
         return None
     if _ONE_TEST.fullmatch(token) or takes == TESTS and _A_TEST.fullmatch(token):
         return None
+    if takes == MOUNTED_IMAGE:
+        takes = IMAGE if _IMAGE.fullmatch(token) else MOUNTED
     form = _FORMS.get(takes)
     said = form and form.fullmatch(token)
     if said and (takes == MOUNTED or not _closed(cwd, said["name"])):
         # What the name and the path are is judged like any other: `main:src/ENV~1`.
-        pieces = [p for p in said.groupdict().values() if takes not in (ADDRESS, CLONED)]
+        pieces = [p for p in said.groupdict().values() if takes not in (ADDRESS, CLONED, IMAGE)]
         return next((r for p in pieces if (r := form_reason(cwd, p))), None)
     since = _SINCE.match(token) if takes == VERSIONS else None
     return None if since and not _closed(cwd, since.group()) else reason

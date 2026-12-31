@@ -155,6 +155,21 @@ def load_project_memory(root: str, memory_file: str) -> str:
     return _read_in_root(root, memory_file, MAX_MEMORY_FILE_CHARS)
 
 
+def read_own_notes(root: str, name: str) -> str:
+    """The whole text of the project's MINNI.md or its local twin, through the same jail and only
+    with the person's yes; "" without one. host_notes.own says how much of it is loaded."""
+    from minni_code.memory.compile import _safe
+    from minni_code.tools.fs import ToolError, is_secret_path, root_is_allowed
+
+    if not root_is_allowed(root) or not notes_trust.allows_own() or is_secret_path(name):
+        return ""
+    try:
+        with open(_safe(root, name), encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except (OSError, ToolError):
+        return ""
+
+
 def local_memory_file(memory_file: str) -> str:
     """ "MINNI.md" -> "MINNI.local.md" (a name ending in something other than
     ".md" just gets the suffix appended)."""
