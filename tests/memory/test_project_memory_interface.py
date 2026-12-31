@@ -1410,12 +1410,12 @@ def test_engine_routes_end_to_end_refuse_hostile_entries(proj):
         assert leaked not in text
 
 
-def test_read_module_reads_no_more_than_the_cap(tmp_path, monkeypatch):
+def test_a_huge_module_is_never_read_whole(tmp_path, monkeypatch):
     from minni_code.memory import routes
 
     big = tmp_path / ".minnicode/OnDemandMemory/big.md"
     big.parent.mkdir(parents=True)
-    big.write_bytes(b"x" * (routes.MODULE_CAP_CHARS * 50))
+    big.write_bytes(b"x" * (routes.MODULE_READ_CHARS + 50))
     sizes = []
     real_open = open
 
@@ -1434,36 +1434,35 @@ def test_read_module_reads_no_more_than_the_cap(tmp_path, monkeypatch):
             self.f.close()
 
     monkeypatch.setattr(routes, "open", lambda *a, **k: Spy(real_open(*a, **k)), raising=False)
-    text = routes.read_module(str(tmp_path), ".minnicode/OnDemandMemory/big.md")
-    assert "This part of the notes goes on" in text and f"path {big}, start_line 1)" in text
-    assert sizes and all(0 < n <= routes.MODULE_CAP_CHARS + 1 for n in sizes)
+    text = routes.read_text(str(tmp_path), ".minnicode/OnDemandMemory/big.md")
+    assert len(text) == routes.MODULE_READ_CHARS and sizes == [routes.MODULE_READ_CHARS]
 
 
 def test_a_cut_part_names_the_file_and_the_line_to_read_on_from(tmp_path):
     """The end of a long part was dropped, and nothing said where it is. Read as the note says, not
     a line is missing, in the project and in MinniCode's home."""
     from minni_code.core.config import notes_dir
-    from minni_code.memory import routes
-    from minni_code.tools import fs
+    from minni_code.tools import fs, memory_tools
 
-    lines = [f"- rule {n} of the release" for n in range(1, 400)]
-    project = tmp_path / "project"
-    project.mkdir()
-    notes = notes_dir(str(project))  # where the terminal keeps them
-    fs.allow_notes(str(notes), str(project))  # as the terminal does when it starts
-    for root in (project, notes):
-        for rel in (".minnicode/OnDemandMemory/release.md", "OnDemandMemory/release.md"):
-            part = root / rel
-            part.parent.mkdir(parents=True)
-            part.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
-            text = routes.read_module(str(root), rel)
-            shown, note = text.rsplit("\n", 1)
-            path, line = re.search(r"\(path (.+), start_line (\d+)\)", note).groups()
-            assert shown.split("\n") == lines[: int(line) - 1] and len(shown) > 3_900
-            rest = fs.read_file(str(project), path, start_line=int(line))
-            assert lines[int(line) - 1] in rest and lines[-1] in rest
-    part.write_text("\n".join(lines[:20]), encoding="utf-8", newline="\n")
-    assert routes.read_module(str(notes), rel) == "\n".join(lines[:20])
+    lines = [f"- rule {n} of the release" for n in range(1, 700)]
+    for kept_in in ("project", "home"):
+        project = tmp_path / kept_in
+        project.mkdir()
+        notes = project
+        if kept_in == "home":  # where the terminal keeps them, allowed as it does when it starts
+            notes = notes_dir(str(project))
+            fs.allow_notes(str(notes), str(project))
+        folder = notes / ".minnicode/OnDemandMemory"
+        folder.mkdir(parents=True)
+        _write_memory(notes, f"# Shop\n\n{mc.LIST_START}\n- release\n{mc.LIST_END}\n")
+        (folder / "README.md").write_text("| `release.md` | release |\n", encoding="utf-8")
+        (folder / "release.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        text = memory_tools.recall_memory(str(project), "release")
+        path, line = re.search(r"\(path (.+), start_line (\d+)\)", text).groups()
+        shown = [row for row in text.split("\n") if row.startswith("- rule")]
+        assert shown == lines[: int(line) - 1] and len(shown) > 100, kept_in
+        rest = fs.read_file(str(project), path, start_line=int(line))
+        assert lines[int(line) - 1] in rest and lines[-1] in rest
 
 
 def test_recall_uses_engine_routes_only_without_minni_md(tmp_path):

@@ -1,6 +1,7 @@
-"""The project's own agent notes, AGENTS.md else CLAUDE.md, as they go into the system prompt:
-whole when the model has room for them, else up to the end of a section, and then the model is
-told which lines it has and what stands in the others, and the person once."""
+"""The project's notes as they go into the system prompt: MinniCode's own MINNI.md, or without one
+the project's AGENTS.md, else CLAUDE.md. Whole when the model has room for them, else up to the end
+of a section, and then the model is told which lines it has and what stands in the others, and the
+person once."""
 
 from __future__ import annotations
 
@@ -27,6 +28,13 @@ _LEFT_SHOWN = 20  # sections named of those that were left out
 _TITLE_CHARS = 60
 _HEADING = re.compile(r"(#{1,6})[ \t]+(.*?)[ \t#]*$")
 _CODE_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
+# Said once, in the header of notes that have on-demand files. "What a message needs rides on it"
+# made Haiku say "not in my notes" of a line that stood in the rest of the file.
+PARTS_LINE = (
+    "Beside a message may stand the sections of them that share its words: project/deploy.md:12-30 "
+    "is lines 12 to 30 of deploy. When they do not answer all of it, or before you do work of "
+    'which they show one step, open the rest with recall_memory("deploy")'
+)
 
 
 class HostNotes(NamedTuple):
@@ -75,14 +83,26 @@ def load(root: str, cfg=None) -> Optional[HostNotes]:
             text = f.read()
     except (OSError, ToolError):
         return None
+    return _fitted(name, text, cfg)
+
+
+def own(root: str, name: str, cfg) -> Optional[HostNotes]:
+    """MinniCode's own notes about the project (MINNI.md, or its local twin), by the same rule. The
+    list of the on-demand files, which stands at their end, is always loaded."""
+    from minni_code.memory.project import read_own_notes
+
+    return _fitted(name, read_own_notes(root, name), cfg)
+
+
+def _fitted(name: str, text: str, cfg) -> Optional[HostNotes]:
     if not text.strip():
         return None
     if len(text.strip()) <= LEAST_CHARS or len(text.strip()) <= room(cfg):
         return HostNotes(name, text.strip())
-    return _cut(name, text.rstrip(), room(cfg))
+    return cut(name, text.rstrip(), room(cfg))
 
 
-def _headings(text: str) -> list:
+def headings(text: str) -> list:
     """Its Markdown headings; a # in a code block is none."""
     found, at, fence = [], 0, ""
     for number, line in enumerate(text.split("\n"), 1):
@@ -111,12 +131,19 @@ def _end(text: str, headings: list, limit: int) -> int:
     return limit
 
 
-def _cut(name: str, text: str, limit: int) -> HostNotes:
-    headings = _headings(text)
-    end = _end(text, headings, limit)
+def cut(name: str, text: str, limit: int) -> HostNotes:
+    """`text` up to the end of a section within `limit`, and the names of the others. The list of
+    the on-demand files stands at the end of a file that was split, and is always loaded."""
+    from minni_code.memory.compile import list_region
+
+    first, until = list_region(text) or (len(text), len(text))
+    found = [h for h in headings(text) if not first <= h.at < until]
+    end = _end(text, found, limit)
     shown = text[:end].rstrip()
     last, lines = shown.count("\n") + 1, text.count("\n") + 1
-    return HostNotes(name, shown.lstrip("\n"), last, lines, _left(headings, end, last, lines))
+    left = _left(found, end, last, lines)
+    listed = f"\n\n{text[first:until].strip()}" if end <= first < until else ""
+    return HostNotes(name, shown.lstrip("\n") + listed, last, lines, left)
 
 
 def _left(headings: list, end: int, last: int, lines: int) -> str:
@@ -145,15 +172,29 @@ def header(notes: HostNotes, root: str, cfg) -> str:
         f"PROJECT MEMORY ({notes.name}, the project's own agent notes, written by the "
         "project, not by MinniCode; MinniCode's memory commands never change it). "
     )
+    from minni_code.memory.compile import LIST_START
+
+    if LIST_START in notes.text:
+        opening += f"It names on-demand files. {PARTS_LINE}. "
     if not notes.shown:
         return (
             f"{opening}The text below is {notes.name} from its first line to its last, already "
             "loaded: answer from it without reading the file again"
         )
+    return f"{opening}{the_rest(notes, root, cfg)}"
+
+
+def the_rest(notes: HostNotes, root: str, cfg) -> str:
+    """What is not loaded, and how to read it."""
     same = os.path.realpath(root) == os.path.realpath(cfg.root)
-    path = notes.name if same else os.path.join(os.path.realpath(root), notes.name)
+    return the_rest_at(
+        notes, notes.name if same else os.path.join(os.path.realpath(root), notes.name)
+    )
+
+
+def the_rest_at(notes: HostNotes, path: str) -> str:
     return (
-        f"{opening}The text below is only {notes.part} of {notes.name}. Not loaded: {notes.left}. "
+        f"The text below is only {notes.part} of {notes.name}. Not loaded: {notes.left}. "
         "When a question or a change may touch one of these, or the text below does not answer, "
         f"read those lines first with read_file (path {path}, start_line {notes.shown + 1}). Never "
         "say that the notes do not mention something before you looked there"
@@ -172,9 +213,7 @@ def line_for_person(cfg) -> str:
     from minni_code.core import config as config_module
 
     root = config_module.host_root(cfg)
-    if _own_notes(cfg):
-        return ""
-    notes = load(root, cfg)
+    notes = own(config_module.mem_root(cfg), cfg.memory_file, cfg) or load(root, cfg)
     if notes is None or not notes.shown:
         return ""
     mark = hashlib.sha256(f"{notes.lines}\n{notes.text}\n{notes.left}".encode()).hexdigest()
@@ -194,11 +233,3 @@ def line_for_person(cfg) -> str:
     except OSError:
         pass  # said again next time
     return TOO_LONG.format(name=notes.name, part=notes.part)
-
-
-def _own_notes(cfg) -> bool:
-    """MINNI.md is there, so the project's own file is not loaded."""
-    from minni_code.core.config import mem_root
-    from minni_code.memory.project import load_project_memory
-
-    return bool(load_project_memory(mem_root(cfg), cfg.memory_file))

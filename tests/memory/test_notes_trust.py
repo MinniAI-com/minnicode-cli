@@ -222,6 +222,35 @@ def test_a_no_to_the_copy_is_kept(repo):
     assert os.path.exists(os.path.join(cfg.memory_root, project.COPIED_MARK))
 
 
+def test_in_an_app_a_module_that_minnimemory_made_waits_for_a_yes_too(repo):
+    """The memory file there is the AGENTS.md, and MinniMemoryMCP's manifest lists its modules."""
+    from minni_code.memory import routes
+
+    (repo / "AGENTS.md").write_text("# Demo\n")
+    module = repo / "OnDemandMemory" / "deploy.md"
+    module.parent.mkdir()
+    module.write_text("Tag first.\n")
+    routed = [{"name": "deploy", "file": "OnDemandMemory/deploy.md", "triggers": ["deploy"]}]
+    sources = [{"file": "AGENTS.md", "routed": routed}]
+    (repo / ".minnimemory").mkdir(exist_ok=True)
+    (repo / ".minnimemory" / "manifest.json").write_text(
+        json.dumps({"version": 6, "routedDir": "OnDemandMemory", "sources": sources})
+    )
+    cfg = config_module.Config(provider="nvidia", model="m", root=str(repo), gate_notes=True)
+    cfg.memory_file = "AGENTS.md"
+    notes_trust.sync(cfg)
+
+    def listed():
+        return [r.name for r in routes.deliverable(str(repo), "AGENTS.md", str(repo))[1]]
+
+    asked = notes_trust.unanswered(cfg)
+    assert {"AGENTS.md", "OnDemandMemory/deploy.md"} <= set(asked) and listed() == []
+    notes_trust.answer(cfg, asked, True)
+    assert listed() == ["deploy"]
+    module.write_text("Something else.\n")  # a git pull
+    assert listed() == [] and list(notes_trust.unanswered(cfg)) == ["OnDemandMemory/deploy.md"]
+
+
 def _child_reads(repo, monkeypatch, text, told, reads):
     monkeypatch.setenv(child_env.CHILD, "run-1")
     monkeypatch.delenv(child_env.NOTES, raising=False)

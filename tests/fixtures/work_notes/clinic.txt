@@ -1,0 +1,11 @@
+# message | the section it asks for | what each step holds, all of it must arrive
+ship the new build | Shipping a new build | green light && freeze --minutes 10 && /srv/keep/ && Under 20 MB && select count && manage.py migrate && on a phone && banner off && notes/reception.md
+it is Monday, please ship what is on main | Shipping a new build | green light && freeze --minutes 10 && /srv/keep/ && Under 20 MB && select count && manage.py migrate && on a phone && banner off && notes/reception.md
+add Dr. Lerche as a new vet | Adding a vet | eight digits && rooms.json && 600 pixels && --weeks 8 && newsletter
+we close for the holidays from 24 December to 2 January, set it up | Closing for holidays | closed.json && move-visits && emergency clinic && switch the phone back
+Mrs. Weber wants us to delete her data, do it | Deleting a client's data | Check who asks && export-client && ten years && forget <id> && last backup with the client && Answer the client with the date && privacy/<year>/
+delete all data of client 88 | Deleting a client's data | Check who asks && export-client && ten years && forget <id> && last backup with the client && Answer the client with the date && privacy/<year>/
+I have night duty today, walk me through it | Night duty | red phone && room 2 && 02:00 && not woken && every hour && Dr. Fink && two signatures && in person
+import the clients from the old system | Import from the old system | UTF-8 && tools/clean.py && rest.csv by hand && --try`. It writes nothing && for real && ten clients by eye && new password
+start the import of the old data | Import from the old system | UTF-8 && tools/clean.py && rest.csv by hand && --try`. It writes nothing && for real && ten clients by eye && new password
+check the new page against all our rules for colours and words | Colours and words | never red && never "appointment" && before names of owners && 14:30 && Mistakes are ours && exclamation && verbs && cannot see it && emergency number

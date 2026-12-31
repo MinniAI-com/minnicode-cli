@@ -17,8 +17,6 @@ WORDS = {
     "open braces": "{abcdefgh,",
     "paths": "ab/cd=../g",
 }
-if os.name == "nt":
-    del WORDS["paths"]  # 2,000 paths in one word: Windows takes 3 ms or more to look at each
 LENGTH = 20_000
 SECONDS = 5  # each takes well under one; before, base64 took 15 on the same computer
 
@@ -26,6 +24,8 @@ SECONDS = 5  # each takes well under one; before, base64 took 15 on the same com
 def test_a_long_word_is_judged_at_once(tmp_path):
     slow = {}
     for name, part in WORDS.items():
+        if name == "paths" and os.name == "nt":
+            continue  # 2,000 paths in one word: Windows takes 3 ms or more to look at each
         command = f"echo {(part * LENGTH)[:LENGTH]} | base64 -d > logo.png"
         started = time.monotonic()
         shell.command_escape_reason(str(tmp_path), command)

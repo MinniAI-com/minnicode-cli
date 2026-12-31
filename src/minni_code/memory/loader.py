@@ -30,8 +30,6 @@ from minni_code.core import tool_records
 from minni_code.memory import host_notes
 from minni_code.memory.compile import strip_markers as _strip_markers
 from minni_code.memory.project import (
-    load_local_memory,
-    load_project_memory,
     load_user_memory,
     local_memory_file,
 )
@@ -123,6 +121,11 @@ _FENCE_LOOKALIKE = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 PROJECT_NOTE = "(project memory, written by the project, not by MinniCode)"
+PART_NOTE = "(one section, written by the project, not by MinniCode)"
+CUT_NOTE = (
+    "(ONLY PART of lines {first}-{last}. Before you do or list what they describe, open all: "
+    'recall_memory("{name}"). Written by the project, not by MinniCode)'
+)
 _DELIVERED_FENCE = re.compile(r"^" + re.escape(MEMORY_FENCE) + r"(\S+) ===\r?$", re.MULTILINE)
 
 
@@ -323,8 +326,9 @@ def load_system_prompt(cfg=None) -> str:
     from minni_code.core.config import host_root, mem_root
 
     notes = mem_root(cfg)
-    memory = load_project_memory(notes, cfg.memory_file)
-    if memory:
+    own = host_notes.own(notes, cfg.memory_file, cfg)
+    if own:
+        memory = own.text
         # Honest provenance: /init and /reflect let the agent write this file,
         # so calling it "the owner's instructions" laundered model text into
         # authority over the next session.
@@ -339,26 +343,30 @@ def load_system_prompt(cfg=None) -> str:
                 "; this is only part of the notes: the modules in its OnDemandMemory list hold "
                 "the rest. For a question about this project the text below does not answer, "
                 "call recall_memory on the likeliest module first, before searching files or "
-                "saying you do not know"
+                f"saying you do not know. {host_notes.PARTS_LINE}"
             )
         header = (
             f"PROJECT MEMORY ({cfg.memory_file}, notes about this project{where}; "
             f"may have been written by you in an earlier session{split})"
         )
-        parts.append(f"{header}\n{neutralize(_strip_markers(memory))}")
+        if own.shown:
+            header += f" {host_notes.the_rest(own, notes, cfg)}"
+        parts.append(f"{neutralize(header)}\n{neutralize(_strip_markers(memory))}")
     elif not pre:  # 0.5.0 never read AGENTS.md or CLAUDE.md
         host = host_notes.load(host_root(cfg), cfg)
         if host:
             header = host_notes.header(host, host_root(cfg), cfg)
             parts.append(f"{neutralize(header)}\n{neutralize(_strip_markers(host.text))}")
-    local = load_local_memory(notes, cfg.memory_file)
+    local_name = local_memory_file(cfg.memory_file)
+    local = host_notes.own(notes, local_name, cfg)
     if local:
-        local_name = local_memory_file(cfg.memory_file)
         header = (
             f"PROJECT MEMORY, LOCAL ({local_name}, this machine only, not committed; may have "
             "been written by you in an earlier session)"
         )
-        parts.append(f"{header}\n{neutralize(_strip_markers(local))}")
+        if local.shown:
+            header += f" {host_notes.the_rest(local, notes, cfg)}"
+        parts.append(f"{neutralize(header)}\n{neutralize(_strip_markers(local.text))}")
     if cfg.test_command:
         parts.append(
             "TESTS\n"
@@ -644,28 +652,28 @@ def for_message(text: str, loaded: set, skip=()) -> tuple[str, list[str]]:
 def for_project_message(
     root: str, memory_file: str, text: str, loaded: set, host_root: str = ""
 ) -> tuple[str, list[str]]:
-    """(text to append to the user's message, labels delivered): each project module whose
-    trigger the message hits, once per session, fenced and neutralized as project data.
-    Costs no request: it rides on the message."""
-    from minni_code.memory import control, routes
+    """(text to append to the user's message, labels delivered): the parts of the project's
+    on-demand files that the message needs (parts.best), each once per session, fenced and
+    neutralized as project data. Costs no request: it rides on the message."""
+    from minni_code.memory import control, parts, routes
 
     if control.pre_interface():  # no project modules before the interface
         return "", []
-    stems = routes.message_stems(text)
     out, labels = "", []
     base, found = routes.deliverable(root, memory_file, host_root or root)
-    for route in found:
-        key = DELIVERED + route.label
-        if key in loaded or not routes.hits(route, stems):
-            continue
-        body = routes.read_module(base, route.file)
-        if not body:
+    for part in parts.best(text, found, lambda route: routes.read_text(base, route.file)):
+        key = DELIVERED + part.label
+        if key in loaded:
             continue
         loaded.add(key)
-        labels.append(route.label)
-        out += (
-            f"\n\n{MEMORY_FENCE}{route.label} ===\n{PROJECT_NOTE}\n{neutralize(body)}\n{MEMORY_END}"
-        )
+        labels.append(part.label)
+        above = f"{part.title}\n" if part.title else ""
+        body = neutralize(f"{above}{part.text}")
+        note = PROJECT_NOTE if part.whole else PART_NOTE
+        if part.of:
+            first, last = part.of
+            note = CUT_NOTE.format(first=first, last=last, name=part.route.name)
+        out += f"\n\n{MEMORY_FENCE}{part.label} ===\n{note}\n{body}\n{MEMORY_END}"
     return out, labels
 
 

@@ -6,6 +6,24 @@ date. Newest first. Versions follow `MAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
+## 0.30.0 (2026-12-30)
+
+Ask for work by the name your project's notes give it, and all its steps come with your message. For everything
+else, MinniCode brings only the sections it needs. Please update with `minnicode update`.
+
+- Project notes that are split into files: a message now brings the sections it needs, at most two, and not a
+  whole file. That usually takes fewer tokens. MinniCode also finds a fact by its own words, not only by the
+  words in the list.
+- Steps in the notes, such as a release checklist, come whole when you name the work. For example, "make the
+  release" brings all the steps of a section called Release. When they are too long for that, MinniCode is told
+  to open the rest before it starts. It can now read up to 12,000 characters of a notes file at once, three
+  times as much as before.
+- When a `MINNI.md` is too long for your model, MinniCode loads it up to the end of a section. The model then
+  knows what is missing and where to read it.
+- When MinniMemoryMCP has split your `AGENTS.md`, its list of notes stays in place while MinniCode works in the
+  project, and MinniCode reads those notes.
+- On Windows, `docker run org/app:1.0` and `docker build -t org/app:1.0 .` now run.
+
 ## 0.29.1 (2026-12-30)
 
 Repairs. Long project notes reach the model whole, two windows no longer lose each other's messages, and

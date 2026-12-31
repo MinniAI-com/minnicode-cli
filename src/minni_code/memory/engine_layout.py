@@ -125,8 +125,12 @@ def _adopt(root: str) -> str:
 def sync(root: str, memory_file: str) -> None:
     """Keep the engine's manifest in step after MinniCode rewrites the split. Only in a project
     that has one and whose memory file is the host: a compiled AGENTS.md in any other repo is
-    the engine's, read only."""
-    if memory_file == HOST and os.path.isfile(os.path.join(root, ENGINE_MANIFEST)):
+    the engine's, read only. One that MinniMemoryMCP wrote is never touched: it lists modules
+    that only it knows."""
+    from minni_code.memory import routes
+
+    here = os.path.isfile(os.path.join(root, ENGINE_MANIFEST))
+    if memory_file == HOST and here and not routes.theirs(root):
         try:
             write_manifest(root)
         except (OSError, ToolError):

@@ -246,6 +246,9 @@ def blocked(cfg) -> dict:
     if host:
         found.append(host)
         found += [r.file for r in routes.engine_routes(top, host)]
+    if kept_here():
+        theirs = [r.file for r in routes.beside(cfg.root, cfg.memory_file, asked=True)]
+        found += [_rel(top, os.path.join(cfg.root, rel)) or "" for rel in theirs]
     found += [rel for rel in (_rel(top, p) for p in project_skill_files(cfg.root)) if rel]
     looked = 0
     for here, dirs, files in os.walk(os.path.realpath(cfg.root)):
