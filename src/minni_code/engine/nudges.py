@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from functools import lru_cache
 from typing import TYPE_CHECKING, Optional
 
 from rich.console import Console
@@ -160,7 +161,7 @@ RUN_SHOWN_CHARS = 90
 
 def _unverified_question(stats: dict) -> str:
     files = list(dict.fromkeys(stats.get("changed_paths") or []))
-    runs = list(stats.get("runs_since_edit") or [])[-UNVERIFIED_SHOWN:]
+    runs = [r[:RUN_SHOWN_CHARS] for r in stats.get("runs_since_edit") or []][-UNVERIFIED_SHOWN:]
     more = f" and {len(files) - UNVERIFIED_SHOWN} more" if len(files) > UNVERIFIED_SHOWN else ""
     return UNVERIFIED_NUDGE.format(
         files=(", ".join(files[:UNVERIFIED_SHOWN]) + more) or "files",
@@ -185,7 +186,7 @@ def _note_work(stats: dict, name: str, args: dict) -> None:
         stats.setdefault("runs_since_edit", []).append("the tests (run_tests)")
     elif name == "run_shell":
         command = " ".join(str(args.get("command") or "").split())
-        stats.setdefault("runs_since_edit", []).append(command[:RUN_SHOWN_CHARS])
+        stats.setdefault("runs_since_edit", []).append(command)
     elif name == "look":
         # A look is a check too: Nemotron 3 Ultra looked at the frame it fixed
         # twice and then listed every drawn line as not verified, since only runs were named.
@@ -298,6 +299,7 @@ _OWN_NOTES = ("SWITCHED_BACK_NOTE",)
 _OWN_MIN_PREFIX = 20
 
 
+@lru_cache(maxsize=1)  # asked for every message of the conversation, three times a step
 def _own_prefixes() -> tuple:
     """The start of every message this module sends as a user message that is not the person's:
     each `*_NUDGE` constant here, _OWN_NOTES, project_facts.NUDGE and save_check.NUDGE. Read
@@ -375,12 +377,28 @@ def _open_work_due(reply: dict) -> bool:
     return bool(_LISTS_OPEN_WORK.search(text)) and not _asks_the_user(text)
 
 
+# They show, move or keep files and run none of the lines that were changed.
+_RUNS_NONE = shell.READERS | frozenset(
+    "awk chmod cmp cp diff git jq less mkdir mv nl printf pwd rm sed sort touch true uniq".split()
+)
+
+
+def _ran_something(stats: dict) -> bool:
+    """A test, a look or a command that runs a program came after the last change."""
+    for run in stats.get("runs_since_edit") or []:
+        started = {shell._first_word(part)[1] for part in shell._SEGMENT_SPLIT.split(run)}
+        if started - _RUNS_NONE - {""}:
+            return True
+    return False
+
+
 def _unverified_due(stats: Optional[dict], reply: dict) -> bool:
-    """True when this message changed files and its reply names nothing it left unverified.
+    """True when this message changed files, ran nothing after that (the question is one more
+    request, and a free key has 50 a day), and its reply names nothing it left unverified.
     Never in a one-shot run or a child agent, and never while it waits on the person."""
     from minni_code.safety import child_rules
 
-    if not stats or not stats.get("files_changed_this_turn"):
+    if not stats or not stats.get("files_changed_this_turn") or _ran_something(stats):
         return False
     text = reply.get("content")
     if shell.ONE_SHOT or child_rules.is_child() or _asks_the_user(text):

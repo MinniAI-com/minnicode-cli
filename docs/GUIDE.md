@@ -633,8 +633,10 @@ layers:
    to `.minnicode/OnDemandMemory/` is adopted on the next `/memory apply --write` when it is listed
    in that folder's `README.md`. When the core is over budget or holds volatile text, MinniCode
    says once per conversation that `/memory apply` would help; it never splits on its own. With no
-   `MINNI.md`, MinniCode reads `AGENTS.md` (else `CLAUDE.md`) as project memory and its memory
-   commands never write it, honoring a minnimemory manifest's modules if there is one; `/remember`
+   `MINNI.md`, MinniCode reads `AGENTS.md` (else `CLAUDE.md`) as project memory, whole when it takes
+   up to a tenth of the model's context (about 50,000 characters for a model with 128,000 tokens).
+   Of a longer one it loads the first sections and reads the others when it needs them. Its memory
+   commands never write the file, honoring a minnimemory manifest's modules if there is one; `/remember`
    asks before it creates a `MINNI.md` there, since from then on `MINNI.md` is what loads. A memory
    file or module reached through a symlink or junction is refused. When something looks wrong, the
    support runbook, `docs/SUPPORT.md`, lists each message with its cause and fix.

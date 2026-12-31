@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
-from minni_code.core import atomic, pids
+from minni_code.core import atomic, own_temp
 
 PREFIX = "minnicode-mcp-"
 LINE_MAX = 1_000  # characters: read_file pages by line, and JSON often comes as one
@@ -55,28 +55,11 @@ def readable(text: str) -> str:
     return "\n".join(p for one in lines for p in (_pieces(one) if len(one) > LINE_MAX else [one]))
 
 
-def _remove_left_behind() -> None:
-    """The folders of this user's MinniCodes that ended without a word (killed, or a window
-    closed on Windows)."""
-    try:
-        found = list(Path(tempfile.gettempdir()).glob(PREFIX + "*"))
-    except OSError:
-        return
-    for folder in found:
-        pid = re.fullmatch(re.escape(PREFIX) + r"(\d+)-\w+", folder.name)
-        try:
-            mine = not hasattr(os, "getuid") or folder.lstat().st_uid == os.getuid()
-        except OSError:
-            continue
-        if pid and mine and not folder.is_symlink() and not pids.running(int(pid.group(1))):
-            shutil.rmtree(folder, ignore_errors=True)
-
-
 def _new_folder() -> Optional[Path]:
     from minni_code.core import config
     from minni_code.tools import fs
 
-    _remove_left_behind()
+    own_temp.remove_left_behind(PREFIX)
     made = Path(os.path.realpath(tempfile.mkdtemp(prefix=f"{PREFIX}{os.getpid()}-")))
     if config.harden_acl(made) and fs.refused_location(str(made)) is None:
         return made

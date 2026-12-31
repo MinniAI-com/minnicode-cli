@@ -48,7 +48,8 @@ def test_any_error_while_waiting_kills_the_command(tmp_path, monkeypatch):
     killed = []
     real = shell._kill_tree
     monkeypatch.setattr(shell, "_kill_tree", lambda p: (killed.append(p.pid), real(p)))
-    monkeypatch.setattr(shell.interrupt, "interrupted", lambda: 1 / 0)
+    looks = iter([False])  # before it starts; then, while it runs, the error
+    monkeypatch.setattr(shell.interrupt, "interrupted", lambda: next(looks, None) is None and 1 / 0)
     with pytest.raises(ZeroDivisionError):
         shell._run_process(
             f'"{sys.executable}" -c "import time; time.sleep(30)"', str(tmp_path), 20

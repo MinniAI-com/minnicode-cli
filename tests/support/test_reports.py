@@ -1325,7 +1325,9 @@ def test_the_last_reviews_inputs_leave_nothing_private_in_a_built_report(tmp_pat
     shown = {k: report[k] for k in ("error_lines", "crash", "feedback")}
     print("\n" + reports.body(shown))
     text = reports.body(report).lower()
-    filled = reports.body({k: v for k, v in report.items() if k != "feedback"}).lower()
+    # The report's own id is random and can hold any four of the digits looked for below.
+    filled = {k: v for k, v in report.items() if k not in ("feedback", "report_id")}
+    filled = reports.body(filled).lower()
     for word in ("nebulapay", "orionfield", "tbalwin", "tbw-laptop7", "grace", "payroll"):
         assert word not in filled, word
     for word in ("4111", "4567", "6789", "1990", "12.04", "12/04"):

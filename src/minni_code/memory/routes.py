@@ -28,6 +28,10 @@ from minni_code.tools.fs import ToolError
 ENGINE_MANIFEST = ".minnimemory/manifest.json"
 HOST_FILES = ("AGENTS.md", "CLAUDE.md")
 MODULE_CAP_CHARS = 4_000  # whole-module delivery, the same cap as a nested MINNI.md
+GOES_ON = (
+    "[This part of the notes goes on. Read the rest with read_file (path {path}, start_line "
+    "{line}) before you say that the notes do not mention something.]"
+)
 # An engine module's name becomes part of a delivery fence line, so it is held to a plain
 # file-name shape: no spaces, no line breaks, nothing that could forge a fence.
 _ENGINE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -123,7 +127,8 @@ def hits(route: Route, stems: set[str]) -> bool:
 
 def read_module(root: str, rel: str) -> str:
     """A module's text through the tool jail (no path outside the root, no .git/, no link, no
-    secret file), capped; "" when it cannot be read."""
+    secret file), capped after a whole line, with the file and the line to read on from; "" when
+    it cannot be read."""
     from minni_code.tools.fs import is_secret_path
 
     if is_secret_path(rel):
@@ -140,7 +145,9 @@ def read_module(root: str, rel: str) -> str:
     except OSError:
         return ""
     if len(text) > MODULE_CAP_CHARS:
-        return text[:MODULE_CAP_CHARS].strip() + "\n[...memory module truncated...]"
+        shown = text[: text.rfind("\n", 0, MODULE_CAP_CHARS) + 1] or text[:MODULE_CAP_CHARS]
+        on = shown.count("\n") + 1
+        return f"{shown.strip()}\n{GOES_ON.format(path=os.path.realpath(full), line=on)}"
     return text.strip()
 
 

@@ -74,6 +74,26 @@ def test_the_answer_is_last_and_what_was_not_verified_above_it(send):
     assert [m["content"] for m in messages[-3::2]] == [REPORT, client.aside]
 
 
+def test_nothing_is_asked_when_something_was_run_after_the_change(send):
+    """The question is one more request, and a free key has 50 a day."""
+
+    def asked(*steps):
+        client = Talks([WRITE, *([step] for step in steps), REPORT])
+        said, _ = send(client)
+        assert REPORT in said[-1]
+        return len(client.asked)
+
+    def shell(command):
+        return ("run_shell", {"command": command})
+
+    assert asked(shell("cd . && python3 --version")) == 0
+    # These show the file and run nothing of it.
+    assert asked(shell("cat new.txt")) == 1
+    assert asked(shell("git status --short; sed -n 1,5p new.txt")) == 1
+    # What ran before the change says nothing about it.
+    assert asked(shell("python3 --version"), WRITE[0]) == 1
+
+
 def test_on_a_terminal_the_answer_is_shown_while_it_asks_and_printed_last(send):
     client = Talks([WRITE, REPORT])
     during = []

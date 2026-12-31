@@ -54,7 +54,13 @@ from minni_code.llm import limits as limits_mod
 from minni_code.llm.client import CUT as CUT_OFF
 from minni_code.llm.client import BackendError, answered_route
 from minni_code.llm.direct import DirectClient
-from minni_code.memory import ENV_ACK, ensure_environment, load_system_prompt, notes_trust
+from minni_code.memory import (
+    ENV_ACK,
+    ensure_environment,
+    host_notes,
+    load_system_prompt,
+    notes_trust,
+)
 from minni_code.memory import delivery as memory_delivery
 from minni_code.memory import loader as memory_loader
 from minni_code.safety import AutoApprove, SessionQuit, confirm_action, redact, typed_here
@@ -484,13 +490,21 @@ def _capture_snapshot(state: SessionState) -> dict:
     return capture_fields.snapshot(state.stats, state.messages, outside)
 
 
+# The same conversation was open in a second window, which saved it first.
+GOES_ON_APART = (
+    "This conversation is also open in another window. This window goes on as its own copy. Both "
+    "are saved, see /sessions."
+)
+
+
 def _save_session(
     state: SessionState, interrupted_at: int = 0, interrupted: Optional[dict] = None
 ) -> None:
     # state.save_sessions: --no-save, the config file, or /settings mid-session.
     if not state.save_sessions or not state.session_id:
         return
-    try:
+
+    def save() -> None:
         sessions.save(
             state.session_id,
             state.cfg,
@@ -503,7 +517,18 @@ def _save_session(
             delivered=memory_delivery.session_record(state.loaded_nested_memory),
             known_files=dict(getattr(state.auto, "known_files", {})),
             typed_here=getattr(state.auto, "typed_here", True),
+            known=state.saved_as,
         )
+
+    try:
+        try:
+            save()
+        except sessions.SavedElsewhere:
+            state.session_id = sessions.go_on_apart(state.session_id)
+            state.cfg._session_id = state.session_id
+            state.saved_as = sessions.Known()
+            state.console.print(f"[yellow]{GOES_ON_APART}[/yellow]")
+            save()
     except OSError as e:
         ui.print_error(state.console, f"Could not save the session: {e}")
 
@@ -518,6 +543,9 @@ def _last_assistant_text(messages: list[dict]) -> str:
             continue  # "Noted." after a reminder
         return m["content"]
     return ""
+
+
+host_notes.window_of = limits_mod.taken_at_once
 
 
 def make_client(cfg: Config, counter=None):
@@ -702,6 +730,7 @@ def start_session(
         auto.read_outside = True
         auto.session_read = True
     shell.ONE_SHOT = one_shot
+    shell.remove_left_logs()
     testing.configure(cfg.test_command, approved_commands(cfg))
     notes_trust.sync(cfg)
     custom_levels.unpin()  # identity.md is read again at each session start, then pinned
@@ -764,6 +793,7 @@ def start_session(
     state.left_out = left_out
     state.proposed = proposed
     if resume:
+        state.saved_as = resume.get(sessions.KNOWN_KEY) or state.saved_as
         capture_fields.restore(state.stats, resume)
     cfg._session_id = session_id  # a saved memory's `session` (_memory_origin)
     memory_loader.sync_delivered(state.loaded_nested_memory, messages)
@@ -1245,7 +1275,6 @@ def run_session(
     auto.typed_here = typed_here.person_types()
     if not auto.typed_here:
         auto.save_rule = None  # a pipe's answer never makes a command run unasked from then on
-    session_id = state.session_id
     if resume is not None and resume.get("moved"):
         # A session moved by /cd or change_folder is saved under its new folder at once, so
         # --continue there finds it even when no turn runs there (otherwise /cd, then /exit,
@@ -1277,7 +1306,7 @@ def run_session(
                         "result": _last_assistant_text(state.messages),
                         "usage": session_usage,
                         "changed_files": state.history.every_path(),
-                        "session_id": session_id if state.save_sessions else None,
+                        "session_id": state.session_id if state.save_sessions else None,
                         "provider": cfg.provider,
                         "model": cfg.model,
                         "calls": state.stats.get("tool_turns", 0),
@@ -1408,6 +1437,7 @@ def run_session(
         folder_move.hand_over(
             {
                 "id": state.session_id,
+                sessions.KNOWN_KEY: state.saved_as,
                 "messages": state.messages,
                 "usage": state.session_usage,
                 "calls": list(getattr(state.client, "calls", None) or []),

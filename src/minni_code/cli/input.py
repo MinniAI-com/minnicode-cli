@@ -12,6 +12,7 @@ through the same input system as the main prompt: one terminal mode, one
 set of key handlers, no mixing prompt_toolkit with the builtin input().
 """
 
+import math
 import sys
 import time
 from pathlib import Path
@@ -121,8 +122,8 @@ ESC_WAIT_S = 0.1
 RESIZE_SETTLE_S = 0.15
 # Rows of the open slash menu; the rest scroll.
 MENU_ROWS = 8
-# An approval menu takes no answer for this long after it opens: a key that soon was typed
-# before anyone could read it (choose(guard=True)).
+# An approval menu takes no answer for this long after it is first drawn: a key that soon was
+# typed before anyone could read it (choose(guard=True)).
 KEY_GUARD_S = 0.5
 
 # Reserved for a run tracker (extensions.RunTracker.commands): shown only while one offers them,
@@ -763,9 +764,16 @@ class InputReader:
             "sent": 0,
             "early": "",  # one number pressed before the menu could be read, and nothing since
         }
-        state["last"] = time.monotonic()  # the menu opened, or a key of a message came
+        # When the menu was first drawn, or a key of a message came. Until it is drawn nobody can
+        # read it, however long a busy computer takes.
+        state["last"] = math.inf
         kb = KeyBindings()
         top = list(to_formatted_text(ANSI(header))) if header else []
+
+        def again() -> None:
+            """The menu must be readable for KEY_GUARD_S from here."""
+            if state["last"] != math.inf:
+                state["last"] = time.monotonic()
 
         def typing() -> bool:
             """A key now is part of a message, not an answer."""
@@ -774,7 +782,7 @@ class InputReader:
             return bool(state["typed"]) or time.monotonic() - state["last"] < KEY_GUARD_S
 
         def add_typed(text: str) -> None:
-            state["last"] = time.monotonic()
+            again()
             state["early"] = ""
             state["typed"] = (state["typed"] + text)[-interrupt.MAX_DRAFT_CHARS :]
 
@@ -811,12 +819,12 @@ class InputReader:
         def _pick(event):
             if state["early"]:
                 state["typed"], state["early"] = "", ""  # no message, and no answer either
-                state["last"] = time.monotonic()
+                again()
                 return
             if guard and state["typed"].strip():
                 interrupt.queue_message(state["typed"])
                 state["typed"], state["sent"] = "", state["sent"] + 1
-                state["last"] = time.monotonic()  # a second Enter right after is no answer either
+                again()  # a second Enter right after is no answer either
                 return
             if typing():
                 state["typed"] = ""
@@ -877,6 +885,12 @@ class InputReader:
             erase_when_done=True,
             **self._io,
         )
+
+        def drawn(_app) -> None:
+            if state["last"] == math.inf:
+                state["last"] = time.monotonic()
+
+        app.after_render += drawn
         reflow_safe_resize(app, getattr(self._console, "replay", None))
         scrolled = menu_scrolls(fragments(), _window_width())
         try:

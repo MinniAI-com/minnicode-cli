@@ -117,6 +117,10 @@ def test_shell_gate_refuses_every_alias_form(tmp_path):
             "type .env:s\\",
             "type src:x\\.env",
             "dir MINNI_~1",
+            # No name of a secrets file at the end: `credentials.json::$DATA` is the file.
+            "type src\\credentials.json::$DATA",
+            'type src\\credentials.json::"$DATA"',
+            "rd /s /q ./...",
         ],
         tmp_path=tmp_path,
     )
@@ -135,6 +139,10 @@ def test_shell_gate_keeps_allowing_ordinary_commands(tmp_path):
         "command",
         [
             "python -m pytest tests/test_x.py::test_a -p no:cacheprovider",
+            "python -m pytest tests/test_x.py::TestA::test_a",
+            "go test ./...",
+            "git show feature/x:README.md",
+            "git log origin/main..",
             "git diff HEAD~1...HEAD",
             "git log HEAD~3..HEAD",
             'echo "done..."',

@@ -75,6 +75,15 @@ Never ask a customer to paste a key, a `.env` file or `MINNI.md` content that ma
 - **Fix:** nothing is wrong. To use MinniCode's split instead, `/init` writes a
   `MINNI.md` of its own; from then on `MINNI.md` is loaded instead of `AGENTS.md`.
 
+### "AGENTS.md is too long for this model to load completely. MinniCode has lines 1 to 298 of 476 and can read the rest when needed."
+- **Cause:** `AGENTS.md` (or `CLAUDE.md`) takes more than a tenth of what this model can take at once,
+  and it rides along with every request. MinniCode loads it up to the end of a section, and the
+  model knows which sections are missing and on which lines they are. Said once for the same file
+  and model; `/status` shows it at any time.
+- **Fix:** none needed. For the whole file, pick a model with a larger context (`/models`), or make
+  the file shorter. When the provider does not say how large a model's context is, MinniCode counts
+  with 128,000 tokens until it does.
+
 ### "MINNI.md: nothing to move; every section is stable core"
 - **Cause:** every heading is one MinniCode keeps always loaded (Overview, Commands, Layout,
   Conventions, or a heading naming a rule, style, policy and the like) and none is dated status.
@@ -1139,7 +1148,8 @@ section 1).
   drops the old advice. Never automatic; a split file never gets it. `/memory doctor` reports
   the overage as MM001.
 - With no `MINNI.md`, the ENVIRONMENT facts say `memory: MINNI.md absent (AGENTS.md loaded)`
-  when `AGENTS.md` (or `CLAUDE.md`) is the project memory.
+  when `AGENTS.md` (or `CLAUDE.md`) is the project memory, and `AGENTS.md lines 1 to 298 of 476
+  loaded` when the file is too long for the model.
 
 ### "Warning: could not lock …; saving anyway."
 - **Cause:** another MinniCode process held the lock on `config.json` (or the shared request
@@ -1851,6 +1861,13 @@ section 1).
   MinniCode closed (no network for Python or a package, a disk problem).
 - **Fix:** run `minnicode update` again. If MinniCode no longer starts, run the install line:
   `irm https://minniai.com/install | iex`. Settings and memory are untouched.
+
+### "This conversation is also open in another window. This window goes on as its own copy. Both are saved, see /sessions."
+- **Cause:** the same saved conversation was open in two windows (`minnicode --continue` in both),
+  and the other window saved it after this one had read it.
+- **Fix:** none needed. The other window kept the conversation's name. This one has all that was said
+  before and what you type here, under a new name. `/sessions` lists both, and
+  `minnicode --resume <id>` opens the one you want.
 
 ## 11. Claude (your own Anthropic key)
 

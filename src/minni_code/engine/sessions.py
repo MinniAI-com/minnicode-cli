@@ -8,6 +8,7 @@ One JSON file per session under <root>/.minni_code/sessions/. Nothing here is
 sent anywhere; it is the same message list the backend already saw.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -16,7 +17,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from minni_code.core import atomic
+from minni_code.core import atomic, filelock
 from minni_code.core.config import USER_CONFIG_DIR
 from minni_code.engine import lineage
 
@@ -47,6 +48,55 @@ def _path(session_id: str, sessions_dir: Path) -> Path:
     if not valid_session_id(session_id):
         raise ValueError(f"Invalid session id {session_id!r}")
     return sessions_dir / f"{session_id}.json"
+
+
+class SavedElsewhere(Exception):
+    """Another window saved this conversation since this process read or wrote it."""
+
+
+KNOWN_KEY = "read_as"  # a Known in what load returns; never in a file
+
+
+class Known:
+    """A session's file as one window last read or wrote it: its time, size and number on the
+    disk, and what it held. Two windows with one conversation would write over each other
+    otherwise."""
+
+    def __init__(self) -> None:
+        self.on_disk: Optional[tuple] = None
+        self.held = ""
+
+    @staticmethod
+    def look(path: Path) -> tuple:
+        found = os.stat(path)
+        return found.st_mtime_ns, found.st_size, found.st_ino
+
+    @staticmethod
+    def digest(text: str) -> str:
+        return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+
+    def note(self, on_disk: tuple, text: str) -> None:
+        self.on_disk, self.held = on_disk, self.digest(text)
+
+    def refuse_if_changed(self, path: Path) -> None:
+        try:
+            if self.on_disk is None or self.look(path) == self.on_disk:
+                return
+            # Copied, or touched by a backup: the same words are the same conversation.
+            same = self.digest(path.read_text(encoding="utf-8")) == self.held
+        except (OSError, ValueError):
+            return  # taken away, or not to be read: writing it loses nothing
+        if not same:
+            raise SavedElsewhere(path.stem)
+
+
+def go_on_apart(session_id: str) -> str:
+    """A new id for this window's own copy of a conversation, with its title and its agents."""
+    new = new_session_id()
+    if session_id in _TITLES:
+        _TITLES[new] = _TITLES[session_id]
+    lineage.seed(new, lineage.saved(session_id))
+    return new
 
 
 # The title a session was first given, by id: kept through /compact, which drops the message
@@ -134,6 +184,7 @@ def save(
     delivered: Optional[list] = None,
     known_files: Optional[dict] = None,
     typed_here: bool = True,
+    known: Optional[Known] = None,
 ) -> Path:
     sessions_dir = sessions_dir or SESSIONS_DIR
     sessions_dir.mkdir(parents=True, exist_ok=True)
@@ -180,8 +231,14 @@ def save(
     found = lineage.saved(session_id)
     if found:
         payload["lineage"] = found
-    new = not path.exists()
-    atomic.write_text(path, json.dumps(payload, indent=1))  # a crash never leaves half a file
+    text = json.dumps(payload, indent=1)
+    with filelock.locked(sessions_dir / "sessions"):
+        if known is not None:
+            known.refuse_if_changed(path)
+        new = not path.exists()
+        atomic.write_text(path, text)  # a crash never leaves half a file
+        if known is not None:
+            known.note(known.look(path), text)
     if new:  # saved after every call: the other sessions' files are read once, not each time
         _prune(sessions_dir)
     return path
@@ -192,10 +249,14 @@ def load(session_id: str, sessions_dir: Optional[Path] = None) -> dict:
     path = _path(session_id, sessions_dir)
     if not path.is_file():
         raise FileNotFoundError(f"No session '{session_id}' under {sessions_dir}")
-    data = json.loads(path.read_text(encoding="utf-8"))
+    on_disk = Known.look(path)  # before it is read: a save between the two counts as another's
+    text = path.read_text(encoding="utf-8")
+    data = json.loads(text)
     if not isinstance(data, dict):
         raise ValueError(f"Session file '{path.name}' is not a session object")
     data["id"] = path.stem  # trust the filename, not the contents
+    data[KNOWN_KEY] = Known()
+    data[KNOWN_KEY].note(on_disk, text)
     # Kept for the next save of this session, so reopening a chat never drops its lineage.
     try:
         lineage.seed(data["id"], data.get("lineage"))
@@ -399,12 +460,14 @@ def _prune(sessions_dir: Path) -> None:
     files = sorted(sessions_dir.glob("*.json"), key=lambda p: p.name, reverse=True)
     if len(files) <= MAX_SESSIONS_KEPT:
         return  # nothing to prune, and no file read on every save
-    mine, agents = [], []
+    mine, agents, pictures, unread = [], [], {}, False
     for path in files:
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            text = path.read_text(encoding="utf-8")
+            pictures[path] = set(_PICTURE.findall(text))
+            data = json.loads(text)
         except (OSError, ValueError):
-            data = None
+            data, unread = None, True
         data = data if isinstance(data, dict) else {}
         # A file saved before it said how it ran, in a worktree, may be an agent's: counted apart,
         # it pushes none of the developer's out.
@@ -413,5 +476,47 @@ def _prune(sessions_dir: Path) -> None:
     for stale in mine[MAX_SESSIONS_KEPT:] + agents[MAX_SESSIONS_KEPT:]:
         try:
             stale.unlink()
+            pictures.pop(stale, None)
         except OSError:
             pass
+    if not unread:  # what a file that cannot be read names is not known
+        _drop_pictures(sessions_dir, set().union(*pictures.values()))
+
+
+# A picture's name in MinniCode's own folder (engine/attachments.py), by what is in it, so two
+# conversations can have the same one.
+_PICTURE = re.compile(r"(?:pasted-[0-9a-f]{12}|[0-9a-f]{16})\.(?:png|jpe?g|gif|webp)")
+# One that is newer may be in a conversation that runs and is not saved, or not yet.
+_PICTURE_KEPT_S = 24 * 3600
+
+
+def _drop_pictures(sessions_dir: Path, named: set, only: Optional[set] = None) -> None:
+    """The pictures no saved conversation names any more, or of these `only`."""
+    try:
+        found = list((sessions_dir.parent / "attachments").iterdir())
+    except OSError:
+        return
+    for picture in found:
+        if not _PICTURE.fullmatch(picture.name) or picture.name in named:
+            continue
+        try:
+            old = time.time() - picture.stat().st_mtime > _PICTURE_KEPT_S
+            if picture.name in only if only is not None else old:
+                picture.unlink()
+        except OSError:
+            pass
+
+
+def delete(session_id: str, sessions_dir: Optional[Path] = None) -> None:
+    """Take one saved conversation away, and the pictures only it had. ValueError and OSError as
+    from _path and unlink."""
+    sessions_dir = sessions_dir or SESSIONS_DIR
+    path = _path(session_id, sessions_dir)
+    had = set(_PICTURE.findall(path.read_text(encoding="utf-8", errors="replace")))
+    path.unlink()
+    if had:
+        try:
+            others = [p.read_text(encoding="utf-8") for p in sessions_dir.glob("*.json")]
+        except (OSError, ValueError):
+            return
+        _drop_pictures(sessions_dir, set(_PICTURE.findall("\n".join(others))), only=had)

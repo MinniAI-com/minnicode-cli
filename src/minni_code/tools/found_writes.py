@@ -83,12 +83,23 @@ _CODE_HERE = re.compile(  # it starts in the folder it runs in
     r"[\"'`]\.?/?[\"'`]|\(\s*\)|cwd|chdir|(?<!\))(?:\.|\b)i?glob\w*\(\s*[\"'`]\*|\bDir\["
 )
 _CODE_PATH = re.compile(r"(?<![^\s\"'`=(,;])(?:/|[^\s\"'`]*\.\.)[^\s\"'`;,)]+")
+_CODE_FULL_PATH = re.compile(r"(?<![^\s\"'`=(,;])/[^\s\"'`;,)]+")  # the same without the ..
+_CODE_WORD = re.compile(r"[^\s\"'`]+")  # no path in code goes past a space or a quote
 _CODE_TYPES = frozenset("c cpp css go html java js kotlin php py ruby rust sh swift ts".split())
 _PIECES = re.compile(r"[\s\"'`=(),;:|&<>]+")
 _MAX_NAMES = 5000
 # They write whatever an archive, a patch or a commit has, below the folder they run in.
 _UNPACK_HERE = frozenset("bsdtar cpio git gtar patch pax tar unzip".split())
 _LIST_BYTES = 256_000
+
+
+def _paths_in(code: str) -> list:
+    """The paths code names. A word without a .. is not searched for one from each of its signs:
+    a long one took seconds."""
+    found = []
+    for word in _CODE_WORD.findall(code):
+        found += (_CODE_PATH if ".." in word else _CODE_FULL_PATH).findall(word)
+    return found
 
 
 def may_write(command: str, cwd: str) -> bool:
@@ -299,7 +310,7 @@ class _Reader(Reader):
             return True
         if _CODE_HERE.search(code) and any(c is None or self.places.touches(c) for c in part.cwds):
             return True
-        paths = [Word(p, UNKNOWN not in p, False, []) for p in _CODE_PATH.findall(code)]
+        paths = [Word(p, UNKNOWN not in p, False, []) for p in _paths_in(code)]
         return any(self._may_be(p, part.cwds) for p in paths)
 
     def _names(self, part: Part) -> bool:

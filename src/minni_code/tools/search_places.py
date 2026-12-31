@@ -13,6 +13,7 @@ from __future__ import annotations
 import functools
 import itertools
 import os
+import posixpath
 import re
 from typing import Callable, Optional
 
@@ -339,12 +340,19 @@ def is_one_file(place: str, command: str) -> bool:
 def git_place(place: str, here: str) -> Optional[tuple[str, str]]:
     """(the folder, the pattern below it or "") for a place that git reads in its own way: `:/`
     and the other `:(...)` look from the top of the repository, and a `*` that git gets takes in
-    every name below, hidden ones too. None for a plain path."""
+    every name below, hidden ones too. None for a plain path. Git cleans the place first, so
+    `src/./*`, `src//*` and `x/../src/*` are `src/*`, and `*/../src/*` is too."""
     if place[:1] == ":":
         top = repo_of(here)
         return (here if top == UNKNOWN else top), ""
-    m = _WILD.search(place)
-    return (os.path.join(here, place[: m.start()].rpartition("/")[0]), place) if m else None
+    if not _WILD.search(place):
+        return None
+    clean = posixpath.normpath(place.replace("\\", "/") if os.name == "nt" else place)
+    m = _WILD.search(clean)
+    if not m:  # `*/../src/.env`
+        return os.path.join(here, clean), ""
+    above, cut, _ = clean[: m.start()].rpartition("/")
+    return os.path.join(here, above + cut), clean[len(above + cut) :]
 
 
 def only_leaves_out(place: str) -> bool:

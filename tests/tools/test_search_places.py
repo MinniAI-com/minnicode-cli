@@ -30,6 +30,19 @@ REFUSED = [
     # git's own ways to say where, and to open what it finds
     "git grep --no-index KEY :/ there",
     "git grep --no-index KEY there src/*",
+    # git cleans a pattern before it uses it
+    "git grep --no-index KEY there 'src/./*'",
+    "git grep --no-index KEY there 'src/../src/*'",
+    "git grep --no-index KEY there 'src//*'",
+    "git grep --no-index KEY there './src/./.e*'",
+    "git grep --no-index KEY there '*/../src/*'",
+    "git grep --no-index KEY there '*/../src/.env'",
+    "git grep --no-index KEY there 'src/.[[:alpha:]]nv'",
+    "git grep --no-index KEY there ':(glob)src/./*'",
+    "git grep --no-index KEY -- there 'src/./*'",
+    "git grep --untracked --no-exclude-standard KEY -- 'src/./*'",
+    "git -C src grep --no-index KEY a.py '../src/*'",
+    "cd src && git grep --no-index KEY a.py '../src/*'",
     "git grep --no-index -Ocat KEY",
     "git grep --no-index -l -Ocat KEY",
     'git -c alias.g="grep --no-index" g KEY',
@@ -55,6 +68,8 @@ REFUSED_WINDOWS = [
     "git grep --no-index KEY src\\*",
     "git grep --no-index KEY there .\\src\\*",
     "git grep --no-index KEY src/plain src\\.e*",
+    "git grep --no-index KEY there src\\.\\*",
+    "git grep --no-index KEY there src\\..\\src\\*",
     "git diff ..\\other NUL",
 ]
 REFUSED_POSIX = [
@@ -131,6 +146,9 @@ FREE = [
     "git grep --no-index KEY plain",
     "git grep --no-index -l KEY",
     'git grep --no-index KEY "src/*.py"',
+    "git grep --no-index KEY there 'src/./*.py'",
+    "git grep --no-index KEY there 'src/../plain/*'",
+    "git -C src grep --no-index KEY a.py '../plain/*'",
     "git diff src plain",
     "git diff main",
     "git diff there ../other/a.txt",
@@ -272,12 +290,20 @@ def test_a_path_as_windows_writes_it_fits_gits_own_pattern(project, monkeypatch)
         ("src/*", [".env", "lib\\.env"], []),
         ("src\\*", [".env", "lib\\.env"], []),
         (".\\src\\*.py", ["a.py", "lib\\b.py"], [".env"]),
+        ("src\\..\\src\\.\\*", [".env", "lib\\.env"], []),
+        ("C:\\web\\src\\*", [".env", "lib\\.env"], []),
     ]:
         (place,) = search_places.named("git", ["-r", "KEY", written])
         folder, spec = search_places.git_place(place, "C:\\web")
-        fits = shell._git_fits("C:\\web", folder, spec)
+        fits = shell._git_fits(spec)
         assert ntpath.normpath(folder) == "C:\\web\\src"
         assert all(map(fits, printed)) and not any(map(fits, not_printed)), written
+
+
+def test_a_full_path_beside_a_second_file(project):
+    full = f'git grep --no-index KEY there "{project}/%s"'
+    assert _wrong(project, [full % "src/*", full % "src/./.e*"], True) == []
+    assert _wrong(project, [full % "src/*.py", full % "plain/*"], False) == []
 
 
 def test_gits_word_for_no_file_needs_no_file(project, monkeypatch):

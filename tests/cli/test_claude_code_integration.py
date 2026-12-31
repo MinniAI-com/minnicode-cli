@@ -181,7 +181,7 @@ def test_claude_md_header_says_it_is_the_whole_file(tmp_path):
 
     _write(tmp_path / "CLAUDE.md", "Always answer in short sentences.\n")
     prompt = loader.load_system_prompt(Config(provider="nvidia", model=None, root=str(tmp_path)))
-    assert "The text below is the whole of CLAUDE.md, already loaded" in prompt
+    assert "The text below is CLAUDE.md from its first line to its last, already loaded" in prompt
     assert "Always answer in short sentences." in prompt
 
 

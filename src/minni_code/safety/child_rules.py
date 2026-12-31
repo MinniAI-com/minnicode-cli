@@ -20,11 +20,10 @@ import os
 import re
 import shlex
 import sys
-import tempfile
 from typing import Optional
 
 from minni_code import extensions, safety
-from minni_code.core import child_agent, tool_records
+from minni_code.core import child_agent, own_temp, tool_records
 
 # MinniCode's help is the developer's: a child works one task, the developer's event
 # log and records are not its business, and nobody in a child answers "Read my errors" or
@@ -127,12 +126,12 @@ _MAC = sys.platform == "darwin"
 
 
 def _empty_home() -> str:
-    """The child's empty home, made once per process by mkdtemp (owner-only, a fresh name).
+    """The child's empty home, made once per process (owner-only, a fresh name) and gone with it.
     Never a fixed name in the shared temp folder, where another account could plant a
     cargo config or a git config first."""
     global _EMPTY_HOME
     if _EMPTY_HOME is None or not os.path.isdir(_EMPTY_HOME):
-        _EMPTY_HOME = tempfile.mkdtemp(prefix="minni-child-home-")
+        _EMPTY_HOME = own_temp.make("minni-child-home-")
     return _EMPTY_HOME
 
 
@@ -244,7 +243,7 @@ def tool_env(env: dict) -> dict:
     while GIT_CONFIG_GLOBAL keeps the user's own git settings (line endings, name)."""
     global _GH_DIR
     if _GH_DIR is None or not os.path.isdir(_GH_DIR):
-        _GH_DIR = tempfile.mkdtemp(prefix="minni-child-gh-")
+        _GH_DIR = own_temp.make("minni-child-gh-")
     _empty_home()
     netrc = os.path.join(_EMPTY_HOME, "empty-netrc")
     if not os.path.isfile(netrc) or os.path.getsize(netrc):
@@ -303,9 +302,70 @@ def _name(token: str) -> str:
 
 
 def _commands(command: str):
-    """Each simple command in the text as (program name, its arguments): split at every shell
-    operator and at $( ), backticks and parentheses, and read past `env`, `xargs` and the
-    like and past NAME=value. Conservative: a split inside quotes only makes more commands."""
+    """Each command in the text as (program name, its arguments), as two readers see it: what
+    either one finds is judged. The first splits at every sign, the second reads the text as the
+    shell does, so it also sees what an `if`, a loop, `{ }`, a function, `nice -n 5`, find's
+    -exec and `eval` run."""
+    yield from _split_up(command)
+    yield from _as_run(command)
+
+
+# `function f {` opens a body as `{` does, and ${X:+git push} puts in the words of a command.
+_FUNCTION = re.compile(r"\bfunction\s+[\w.-]+\s*(?:\(\s*\)\s*)?(?=\{)")
+_PUT_IN = re.compile(r"\$\{\w+:?[-+=]([^{}]*)\}")
+
+
+# These run the words behind them as a command.
+_START_ANOTHER = _WRAPPERS | frozenset(
+    "arch builtin busybox caffeinate coproc doas gtimeout ionice parallel setsid stdbuf timeout "
+    "unbuffer xcrun".split()
+)
+
+
+def _as_run(command: str):
+    from minni_code.tools.command_parts import Reader
+
+    text = _FUNCTION.sub("", command or "")
+    lines = [text, *_PUT_IN.findall(text)]
+    if "^" in text:  # cmd takes g^it for git
+        lines.append(text.replace("^", ""))
+    for line in lines:
+        reader = Reader(line, os.getcwd())
+        for words in [part.words for part in reader.parts] + reader.written:
+            yield from _programs([word.text for word in words])
+
+
+def _programs(words: list):
+    """The words of one command as (program name, its arguments), past what only starts another.
+    A word right after an option may be the option's value or the program (`timeout -s KILL 5 git`,
+    `time -p git`), so both are given."""
+    if words and " " in words[0].strip():  # env -S "git push", or V="git push"; $V
+        words = words[0].split() + words[1:]
+    if not words:
+        return
+    name = _name(words[0])
+    if name == "if":  # cmd's, with its command right behind: if not exist a.txt git ...
+        rest = [w for w in words[1:4] if w.lower() not in ("/i", "not")] + words[4:]
+        known = rest and rest[0].lower() in ("exist", "defined", "errorlevel")
+        yield from _programs(rest[3 if rest[1:2] == ["=="] else 2 if known else 1 :])
+    if name not in _START_ANOTHER and not _ASSIGNMENT.match(words[0]):
+        yield name, words[1:]
+        return
+    after_option = False
+    for i, word in enumerate(words[1:], 1):
+        if word.startswith("-") or name == "start" and word[:1] in ("", "/"):  # start "" /b git
+            after_option = True
+        elif not word[:1].isdigit():
+            yield from _programs(words[i:])
+            if not after_option:
+                return
+            after_option = False
+
+
+def _split_up(command: str):
+    """Split at every shell operator and at $( ), backticks and parentheses, and read past `env`,
+    `xargs` and the like and past NAME=value. Conservative: a split inside quotes only makes more
+    commands."""
     for segment in safety._SEGMENTS.split(command or ""):
         for piece in _PIECES.split(segment):
             try:
@@ -341,6 +401,8 @@ def _git_refusal(args: list) -> Optional[str]:
             i += 1
             continue
         sub = token.lower()
+        if not sub.isprintable():  # a part only the shell can fill in (command_parts.UNKNOWN)
+            return "what this git command does cannot be told before it runs"
         if sub not in READ_ONLY_GIT:
             return f"git {sub} is not read-only"
         if sub == "grep" and any(
