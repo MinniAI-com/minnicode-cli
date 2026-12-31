@@ -285,7 +285,8 @@ def test_the_refusal_says_what_would_do(project):
 
     assert "./src" in why("docker run -v ~:/x img") and "home folder" in why("docker cp ~ web:/x")
     assert "a secrets file" in why("docker run -v ./.env:/x img")
-    assert "other/.env" in why("docker run -v ..:/x img")
+    # Two lie there, other/.env and project/.env: the first one that the system lists is named.
+    assert "/.env among it" in why("docker run -v ..:/x img")
     assert "write the folder's name" in why("docker run -v $(cat where):/x img")
 
 
