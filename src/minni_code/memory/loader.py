@@ -27,9 +27,9 @@ from pathlib import Path
 
 from minni_code import extensions
 from minni_code.core import tool_records
+from minni_code.memory import host_notes
 from minni_code.memory.compile import strip_markers as _strip_markers
 from minni_code.memory.project import (
-    load_host_memory,
     load_local_memory,
     load_project_memory,
     load_user_memory,
@@ -347,18 +347,10 @@ def load_system_prompt(cfg=None) -> str:
         )
         parts.append(f"{header}\n{neutralize(_strip_markers(memory))}")
     elif not pre:  # 0.5.0 never read AGENTS.md or CLAUDE.md
-        host = load_host_memory(host_root(cfg))
+        host = host_notes.load(host_root(cfg), cfg)
         if host:
-            name, text = host
-            # Name the file first and say this is all of it (Haiku answered "I can't see a
-            # CLAUDE.md" while quoting it from under a header that did neither).
-            header = (
-                f"PROJECT MEMORY ({name}, the project's own agent notes, written by the "
-                "project, not by MinniCode; MinniCode's memory commands never change it). "
-                f"The text below is the whole of {name}, already loaded: answer from it "
-                "without reading the file again"
-            )
-            parts.append(f"{header}\n{neutralize(_strip_markers(text))}")
+            header = host_notes.header(host, host_root(cfg), cfg)
+            parts.append(f"{neutralize(header)}\n{neutralize(_strip_markers(host.text))}")
     local = load_local_memory(notes, cfg.memory_file)
     if local:
         local_name = local_memory_file(cfg.memory_file)
@@ -476,9 +468,10 @@ def environment_block(cfg, now=None) -> str:
         except Exception:  # noqa: BLE001 - a memory hint must never stop a turn
             hint = ""
     if memory_state == "absent" and not pre:
-        host = load_host_memory(host_root(cfg))
+        host = host_notes.load(host_root(cfg), cfg)
         if host:
-            memory_state = f"absent ({host[0]} loaded)"
+            part = f" {host.part}" if host.part else ""
+            memory_state = f"absent ({host.name}{part} loaded)"
     # Every value is one line (project-settable ones included: model, provider, memory_file,
     # protected_paths) and the body between the fences is neutralized, so nothing in it can
     # end the block early or open a second one.

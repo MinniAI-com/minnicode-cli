@@ -9,9 +9,10 @@ import sys
 import time
 from typing import Optional
 
-from minni_code.core import eventlog, interrupt, kept_output, toolresult
+from minni_code.core import eventlog, interrupt, kept_output, pids, toolresult
 from minni_code.tools import (
     copies,
+    given_out,
     handed_on,
     inner_commands,
     left_out,
@@ -24,6 +25,7 @@ from minni_code.tools import (
     search_patterns,
     search_places,
     wildcards,
+    windows_names,
     written_links,
 )
 from minni_code.tools.fs import (
@@ -46,7 +48,6 @@ from minni_code.tools.fs import (
     may_be_code,
     one_line,
     refused_location,
-    unsafe_name_form,
     wildcard_location,
 )
 from minni_code.tools.shell_text import parse
@@ -292,10 +293,11 @@ _ANSI_C = re.compile(r"\$'((?:\\.|[^'\\])*)'")
 _QUOTED_ECHO = re.compile(
     r"\$\(\s*(?:echo|printf)\s+([^()`$;|&<>]*)\)|`\s*(?:echo|printf)\s+([^`$;|&<>()]*)`"
 )
-_BRACED = re.compile(
-    r"((?:\\.|[^\s\\;|&<>(){}])*)\{((?:\\.|[^\s\\{}])*,(?:\\.|[^\s\\{}])*)\}"
-    r"((?:\\.|[^\s\\;|&<>()])*)"
-)
+# {a,b} from its `{` on, and the rest of its word. Never a pattern that starts with the word's
+# head: it begins anew at each letter, and one word of 20,000 letters held the session for 20 s.
+_BRACE_BODY = re.compile(r"\{((?:\\.|[^\s\\{}])*)\}")
+_BRACE_TAIL = re.compile(r"(?:\\.|[^\s\\;|&<>()])*")
+_ENDS_A_HEAD = frozenset("\\;|&<>(){}")
 _MAX_BRACES = 200
 _PIPED_DECODE = re.compile(
     r"\bbase64\b[^|;&\n]*(?:\s-[A-Za-z]*[dD]\b|\s--decode\b)[^|;&\n]*\|\s*"
@@ -310,16 +312,41 @@ def _unescape(m) -> str:
         return m.group(1)
 
 
+def _braced(text: str):
+    """The first {a,b} of the text, or None."""
+    at = text.find("{") if "," in text else -1
+    while at >= 0:
+        m = _BRACE_BODY.match(text, at)
+        if m and "," in re.sub(r"\\.", "", m.group(1)):
+            return m
+        at = text.find("{", at + 1)
+    return None
+
+
+def _head_of(text: str, at: int) -> int:
+    """Where the word begins that has its `{` at `at`; a backslash keeps what follows it in."""
+    start, here, after = at, at - 1, (True, False)  # can the word go on from here+1, here+2
+    while here >= 0 and any(after):
+        c = text[here]
+        held = c == "\\" and after[1] and text[here + 1] != "\n"
+        fits = held or (after[0] and not (c in _ENDS_A_HEAD or c.isspace()))
+        start = here if fits else start
+        here, after = here - 1, (fits, after[0])
+    return start
+
+
 def _braces(text: str) -> str:
     """The words of {a,b} written out, for the check only. Bounded: the text of a command that
     nests past the limit is judged as far as it got."""
     for _ in range(_MAX_BRACES):
-        m = _BRACED.search(text)
+        m = _braced(text)
         if m is None:
             break
-        head, body, tail = m.groups()
-        parts = re.split(r"(?<!\\),", body)[:_MAX_BRACES]
-        text = text[: m.start()] + " ".join(head + p + tail for p in parts) + text[m.end() :]
+        start = _head_of(text, m.start())
+        head, end = text[start : m.start()], _BRACE_TAIL.match(text, m.end()).end()
+        parts = re.split(r"(?<!\\),", m.group(1))[:_MAX_BRACES]
+        tail = text[m.end() : end]
+        text = text[:start] + " ".join(head + p + tail for p in parts) + text[end:]
         if len(text) > 20_000:
             break
     return text
@@ -515,6 +542,9 @@ def _colon_is_code(cwd: str, token: str) -> bool:
     return seen
 
 
+_GIT_WORD = re.compile(r"\bgit\b", re.IGNORECASE)  # `git show HEAD:credentials.json`
+
+
 def _alias_or_resolved_reason(root: str, text: str, waive: bool = True) -> Optional[str]:
     """Filename aliases (8.3 short names, ADS, trailing dots) are refused by
     form; every remaining path-like token is then RESOLVED against the root
@@ -523,8 +553,12 @@ def _alias_or_resolved_reason(root: str, text: str, waive: bool = True) -> Optio
     talk their way around. `waive`: the text starts a command (_starts_command), so the
     program it runs may live in a system folder."""
     program = _program_in_system_folder(root, text) if waive else None
+    takes = windows_names.reads(*_program_run(text)) if waive and os.name == "nt" else ""
     for token in _path_tokens(text):
+        token = windows_names.folder_of_packages(token, takes)
         has_separator = "/" in token or "\\" in token
+        if ":" in token and is_secret_path(token.rpartition(":")[2]) and _GIT_WORD.search(text):
+            return f"'{token}' is a secrets file; its contents must not reach the model"
         # A bare word with a colon is usually an option (no:cacheprovider) or
         # prose (done:); an alternate data stream is name:stream where name
         # is a real file. Pytest node ids (file.py::test) keep working.
@@ -535,22 +569,7 @@ def _alias_or_resolved_reason(root: str, text: str, waive: bool = True) -> Optio
             if after.startswith(":$"):
                 return f"'{token}': an alternate data stream hides which file is really read"
         if has_separator:
-            reason = unsafe_name_form(token)
-            if (
-                reason
-                and "8.3" in reason
-                and "~" in token
-                and not os.path.exists(os.path.join(root, token))
-            ):
-                reason = None  # git's HEAD~1 style refs are not files
-            if reason and "trailing dot" in reason and os.name != "nt":
-                reason = None  # only Windows drops it; `sed 's|^\\./||'` is no path at all
-            if reason and "::" in token and token.count(":") == 2:
-                reason = None  # tests/test_x.py::test_a
-            if reason and "data stream" in reason and os.name != "nt":
-                # A colon is an ordinary character off Windows, and there are no streams: a
-                # `try:` inside python3 -c is not a stream.
-                reason = None
+            reason = windows_names.form_reason(root, token, takes)
             if reason and "data stream" in reason and _colon_only_mid_path(token):
                 # A stream is only ever the last part of a path; a colon in a middle part is
                 # code text ("x):\n" in python -c), a path Windows refuses anyway.
@@ -801,7 +820,9 @@ CLEANS_RECORDS = (
 )
 # A part of a command that is given what it works on by another part.
 _GIVEN = re.compile(r"\$|`|\bxargs\b|%\w")
-_REDIRECT = re.compile(r"\d*>(?:[>|]|&(?![\d-]))?\s*(?!&)(\"[^\"]*\"|'[^']*'|[^\s|&;<>]+)")
+_REDIRECT = re.compile(
+    r"(?:(?<!\d)\d+)?>(?:[>|]|&(?![\d-]))?\s*(?!&)(\"[^\"]*\"|'[^']*'|[^\s|&;<>]+)"
+)
 
 
 def _records_in(folder: str) -> list[str]:
@@ -1034,7 +1055,15 @@ def _reads_below(
         creates = any(c in mode for c in "cru") or _has_flag(
             args, "cru", "--create", "--append", "--update"
         )
-        return words if creates else None
+        # `--directory=x` and `-Cx`; `-C x` is one of the words.
+        inside = [m[1] for a in args if (m := re.fullmatch(r"(?:--directory=|-C)(.+)", a))]
+        return words + inside if creates else None
+    if program in _SENDERS:
+        verb = next((n for n, w in enumerate(words) if w in _SENDERS[program]), len(words))
+        sent = words[verb + 1 :]
+        # What stands before the other side (`s3://b`, `pod:/x`); behind it, it comes from there.
+        far = next((n for n, w in enumerate(sent) if re.match(r"[\w./-]+:(?!\\)", w)), 0)
+        return sent[:far] or None
     if program in ("zip", "7z", "7za"):
         return words
     if program in ("find", "gfind", "fd"):
@@ -1064,6 +1093,13 @@ def _spec_folder(word: str) -> str:
 
 _PS_RECURSE = re.compile(r"-r(?:e(?:c(?:u(?:r(?:s(?:e)?)?)?)?)?)?", re.IGNORECASE)
 _PS_LISTERS = frozenset({"get-childitem", "gci", "ls", "dir"})
+_SENDERS = {
+    **dict.fromkeys(("kubectl", "oc"), frozenset(["cp"])),
+    "aws": frozenset(["cp", "mv", "sync"]),
+    "gsutil": frozenset(["cp", "mv", "rsync"]),
+    "gcloud": frozenset(["cp", "mv", "rsync"]),
+    "rclone": frozenset(["copy", "copyto", "move", "moveto", "sync", "bisync"]),
+}
 _PS_COPIERS = frozenset({"copy-item", "cpi", "copy"})
 
 
@@ -1291,7 +1327,7 @@ def _reads_too_much(
         ordered = not left_out.files_first(text)
         if prints and not (ordered and left_out.names_only(options_of, args)):
             for place, path, spec in folders:
-                fits = _git_fits(here, path, spec) if spec else None
+                fits = _git_fits(spec) if spec else None
                 found = _env_file_below(path, program, args, ordered, every, place, fits)
                 if found:
                     finder = {"git": "git grep", "diff": "git diff"}.get(options_of, program)
@@ -1354,14 +1390,18 @@ def _also_searched(
     ]
 
 
-def _git_fits(here: str, folder: str, spec: str):
-    """Whether a file below `folder` is one that git's own pattern fits: its `*` takes in a `/`
-    and a leading dot. The pattern has a `/` on every system, a path on Windows has none."""
-    here = os.path.realpath(here)
-    return lambda path: fnmatch.fnmatchcase(
-        os.path.relpath(os.path.join(folder, path), here).replace(os.sep, "/"),
-        spec.removeprefix("./"),
-    )
+_A_CLASS = re.compile(r"\[[!^]?\]?(?:\[:\w+:\]|[^\]\[])*\[:\w+:\][^\]]*\]")  # `[[:alpha:]_]`
+
+
+def _git_fits(spec: str):
+    """Whether a file below the folder in front of git's own pattern (search_places.git_place) is
+    one that it fits: its `*` takes in a `/` and a leading dot. The pattern has a `/` on every
+    system, and so has the path (handed_on.secret_files). Any case, as `:(icase)` and the disks of
+    macOS and Windows have it."""
+    spec = _A_CLASS.sub("?", spec)
+    spec = re.sub(r"\\(.)", lambda m: f"[{m[1]}]" if m[1] in "*?[" else m[1], spec)
+    spec = spec.replace("[^", "[!").lower()
+    return lambda path: fnmatch.fnmatchcase(path.lower(), spec)
 
 
 _FIND_BRANCHES = re.compile(r"\s(?:-o|-or|-prune|,)\s")
@@ -1395,10 +1435,15 @@ def _way_through(finder: str, env: str, command: str) -> str:
     )
 
 
+TOO_DEEP = "it runs a command in a command so many times over that this gate cannot follow it"
+
+
 def _handed_on_reason(root: str, command: str, judged=frozenset()) -> Optional[str]:
     """A .env that one part of the command finds and another prints: `find . -exec cat {} +`."""
     try:
         found = handed_on.printed(root, command, judged)
+    except handed_on.TooLong:
+        return TOO_DEEP
     except one_look.TooMany:
         if judged or not _only_lists(command):
             raise
@@ -1506,6 +1551,30 @@ def _first_word(segment: str) -> tuple[str, str]:
     return raw, (name[:-4] if name.endswith(".exe") else name)
 
 
+# `powershell rd ./... -c go`: a word that is no switch ends the shell's own switches.
+_TO_THE_COMMAND = re.compile(
+    rf"[\"']?\s+(?:-ex\w*\s+\w+\s+|(?!(?:{_COMMAND_FLAG.pattern})\s)[-/][\w:]+\s+)*"
+    rf"(?:{_COMMAND_FLAG.pattern})\s+[\"']?",
+    re.IGNORECASE,
+)
+
+
+def _program_run(segment: str) -> tuple[str, str]:
+    """(the program a segment runs, by the name _first_word gives it, what it is given), behind
+    the shell it is handed to (`cmd /c "go test ./..."`)."""
+    for _ in range(_MAX_NESTING):
+        raw, word = _first_word(segment)
+        rest = _past_redirects(segment)
+        end = rest.find(raw) + len(raw)
+        if word not in _WINDOWS_SHELLS | _SHELLS:
+            return word, rest[end:].lstrip("\"'")
+        flag = _TO_THE_COMMAND.match(rest, end)
+        if not flag:
+            break
+        segment = rest[flag.end() :]
+    return "", ""
+
+
 # A redirect that writes nowhere.
 _NO_TARGET = frozenset({"nul", "/dev/null", "$null"})
 # The programs that only read: the ones a command may use on a folder where programs are
@@ -1522,7 +1591,7 @@ READERS = frozenset(
         "cd", "chdir", "pushd", "popd", "echo",
     }
 )  # fmt: skip
-_FD_COPY = re.compile(r"\d*>&\d+")  # 2>&1 writes no file
+_FD_COPY = re.compile(r"(?:(?<!\d)\d+)?>&\d+")  # 2>&1 writes no file
 # What runs a second command inside the first, where no first word shows it.
 _HIDDEN_COMMAND = ("`", "$(", "<(", ">(", "${", "^", "@(", "{", "}")
 # Four readers have flags that change or run things (find -delete and -exec, rg --pre, tree -o,
@@ -1680,7 +1749,7 @@ def _inner_reason(root: str, command: str, own, judged: frozenset[str]) -> Optio
         return None
     texts, words, lost = inner_commands.read(command, os.path.realpath(root))
     if lost:
-        return "it runs a command in a command so many times over that this gate cannot follow it"
+        return TOO_DEEP
     if "case" not in command:  # `mount)` in a case is a word, and no program
         name = lambda word: _first_word(shlex.quote(word))[1]  # noqa: E731
         for word, *given in inner_commands.programs(words, name):
@@ -1719,6 +1788,7 @@ def _judged_reason(root: str, command: str, judged: frozenset[str]) -> Optional[
         reason = NOT_PLAIN.format(wild=copied) if copied else None
     if reason is None:
         reason = written_links.reason(root, command or "")
+    reason = reason or given_out.reason(root, command or "")
     if reason is None and wildcards.ON:
         taken = wildcards.taken_in(root, _expand_env(command or ""))
         if taken:
@@ -2075,6 +2145,9 @@ def run_shell(
     script_note = ""
     if not background:
         command, script_note = script_command(workdir, command)
+    if (elevated or background) and interrupt.interrupted():  # neither waits, so neither looks
+        ran.ended(ran.STOPPED)
+        return INTERRUPTED_NOTE
     if elevated:
         try:
             timeout = max(1, min(int(timeout or DEFAULT_TIMEOUT), MAX_TIMEOUT))
@@ -2731,8 +2804,12 @@ def _run_process(command, cwd: str, timeout: int) -> tuple[Optional[int], str, s
     """Run a shell command and return (exit code, combined output, how), where
     how is "done", "timeout" or "interrupted". Polls instead of one blocking
     wait so Esc (interrupt.interrupted) can stop it; a stopped or timed-out
-    command is killed with its whole process tree, not just the shell. A list is a program
-    and its arguments, started as they are with no shell between (run_powershell_line)."""
+    command is killed with its whole process tree, not just the shell, and one that Esc came
+    before never starts. A list is a program and its arguments, started as they are with no
+    shell between (run_powershell_line)."""
+    if interrupt.interrupted():
+        ran.ended(ran.STOPPED)
+        return None, "", "interrupted"
     popen_kwargs = {}
     if sys.platform != "win32":
         popen_kwargs["start_new_session"] = True  # own process group, for killpg
@@ -2833,6 +2910,21 @@ def _log_dir() -> str:
     folder = os.path.join(str(config.user_home_dir()), "background")
     os.makedirs(folder, exist_ok=True)
     return folder
+
+
+def remove_left_logs() -> None:
+    """What the background programs of a MinniCode that was killed had printed. A file's name
+    begins with the number of the process that made it."""
+    from minni_code.core import config
+
+    folder = os.path.join(str(config.user_home_dir()), "background")
+    for name in os.listdir(folder) if os.path.isdir(folder) else ():
+        made_by = re.fullmatch(r"(\d+)-[0-9a-f]{32}\.log(?:\.exit)?", name)
+        if made_by and not pids.running(int(made_by.group(1))):
+            try:
+                os.remove(os.path.join(folder, name))
+            except OSError:
+                pass  # Windows: its program still runs and writes to it
 
 
 def _new_log_path() -> str:
@@ -3010,6 +3102,7 @@ def stop_all_background() -> int:
         _BACKGROUND.pop(p["pid"], None)
     for pid in list(_LOGS):
         _remove_log(_LOGS.pop(pid)["path"])
+    _ENDED.clear()  # the next session in this process may be another project's
     _remove_held_logs()
     return len(running)
 

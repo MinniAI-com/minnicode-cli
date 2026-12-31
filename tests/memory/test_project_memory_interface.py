@@ -1435,8 +1435,35 @@ def test_read_module_reads_no_more_than_the_cap(tmp_path, monkeypatch):
 
     monkeypatch.setattr(routes, "open", lambda *a, **k: Spy(real_open(*a, **k)), raising=False)
     text = routes.read_module(str(tmp_path), ".minnicode/OnDemandMemory/big.md")
-    assert text.endswith("[...memory module truncated...]")
+    assert "This part of the notes goes on" in text and f"path {big}, start_line 1)" in text
     assert sizes and all(0 < n <= routes.MODULE_CAP_CHARS + 1 for n in sizes)
+
+
+def test_a_cut_part_names_the_file_and_the_line_to_read_on_from(tmp_path):
+    """The end of a long part was dropped, and nothing said where it is. Read as the note says, not
+    a line is missing, in the project and in MinniCode's home."""
+    from minni_code.core.config import notes_dir
+    from minni_code.memory import routes
+    from minni_code.tools import fs
+
+    lines = [f"- rule {n} of the release" for n in range(1, 400)]
+    project = tmp_path / "project"
+    project.mkdir()
+    notes = notes_dir(str(project))  # where the terminal keeps them
+    fs.allow_notes(str(notes), str(project))  # as the terminal does when it starts
+    for root in (project, notes):
+        for rel in (".minnicode/OnDemandMemory/release.md", "OnDemandMemory/release.md"):
+            part = root / rel
+            part.parent.mkdir(parents=True)
+            part.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+            text = routes.read_module(str(root), rel)
+            shown, note = text.rsplit("\n", 1)
+            path, line = re.search(r"\(path (.+), start_line (\d+)\)", note).groups()
+            assert shown.split("\n") == lines[: int(line) - 1] and len(shown) > 3_900
+            rest = fs.read_file(str(project), path, start_line=int(line))
+            assert lines[int(line) - 1] in rest and lines[-1] in rest
+    part.write_text("\n".join(lines[:20]), encoding="utf-8", newline="\n")
+    assert routes.read_module(str(notes), rel) == "\n".join(lines[:20])
 
 
 def test_recall_uses_engine_routes_only_without_minni_md(tmp_path):

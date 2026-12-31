@@ -5,8 +5,10 @@ questions with it: the letters and the Enter said yes to auto mode, and the requ
 Every menu now keeps what is typed for the prompt, and an Enter after typing answers nothing."""
 
 import io
+import types
 
 import pytest
+from prompt_toolkit.application import Application
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
 from rich.console import Console
@@ -21,6 +23,7 @@ from minni_code.core.config import Config
 from minni_code.safety import AutoApprove
 from tests.cases import each_case
 
+RUN = Application.run
 TOO_EARLY = "now say yes to nothing and fix the test"
 
 
@@ -196,29 +199,71 @@ def test_the_session_starts_with_the_request_in_the_prompt(tmp_path, monkeypatch
     )
 
 
+def _pressed_one_by_one(monkeypatch, pipe, keys, before_drawn=0.0):
+    """Send each of `keys` a second after the one before it was taken, the first before the menu
+    is drawn. The menu's clock is the test's, so a busy computer changes nothing. Esc comes last,
+    so a menu that nothing answered ends."""
+    clock = types.SimpleNamespace(at=100.0)
+    monkeypatch.setattr(input_mod, "time", types.SimpleNamespace(monotonic=lambda: clock.at))
+    monkeypatch.setattr(input_mod, "KEY_GUARD_S", 0.5)
+    waiting = [*keys, "\x1b"]
+    left, opened = [0], []
+
+    def send():
+        if waiting:
+            left[0] = len(waiting[0])
+            pipe.send_text(waiting.pop(0))
+
+    def pressed(_processor):
+        left[0] -= 1
+        if left[0] == 0 and not opened[0].future.done():
+            clock.at += 1.0
+            send()
+
+    def run_app(app, *args, **kwargs):
+        opened[:] = [app]
+        clock.at += before_drawn
+        app.key_processor.after_key_press += pressed
+        send()
+        return RUN(app, *args, **kwargs)
+
+    monkeypatch.setattr(Application, "run", run_app)
+
+
 def test_a_number_pressed_too_early_answers_when_it_is_pressed_again(tmp_path, monkeypatch):
     """The first press is too early to be an answer. Before this it stayed as typed text, and
     every later number was added to it: the question could not be answered with a number."""
-    monkeypatch.setattr(input_mod, "KEY_GUARD_S", 0.3)
     rows = [
         (["1", "1"], True, ""),
         (["2", "2"], False, ""),
         (["1", "\r", "1"], True, ""),  # Enter after it is no answer and sends no "1"
         (["1", "2"], False, ""),
-        (["11", "1", "\x1b"], False, "111"),  # typing that starts with a number stays typing
-        (["1. fix it", "1", "\x1b"], False, "1. fix it1"),
+        (["11", "1"], False, "111"),  # typing that starts with a number stays typing
+        (["1. fix it", "1"], False, "1. fix it1"),
     ]
 
     def case(keys, on, left, tmp_path, monkeypatch):
-        import threading
-
         with create_pipe_input() as pipe:
             reader, console = _reader(tmp_path, pipe)
             state = _state(tmp_path, monkeypatch, console)
-            pipe.send_text(keys[0])
-            for n, key in enumerate(keys[1:], 1):
-                threading.Timer(0.5 * n, pipe.send_text, [key]).start()
+            _pressed_one_by_one(monkeypatch, pipe, keys)
             assert bool(_auto(state, reader, monkeypatch)) is on
         assert interrupt.take_leftover() == left
 
     each_case(case, "keys, on, left", rows, tmp_path=tmp_path, monkeypatch=monkeypatch)
+
+
+def test_a_key_typed_before_the_question_was_drawn_answers_nothing(tmp_path, monkeypatch):
+    """On a computer that needs a second to draw it, "y", "1" and Enter said yes to auto mode:
+    the half second in which nothing answers was over before anyone saw the question."""
+
+    def case(key, tmp_path, monkeypatch):
+        with create_pipe_input() as pipe:
+            reader, console = _reader(tmp_path, pipe)
+            state = _state(tmp_path, monkeypatch, console)
+            _pressed_one_by_one(monkeypatch, pipe, [key], before_drawn=2.0)
+            assert not _auto(state, reader, monkeypatch)
+            assert commands.auto_mode_unasked(state)
+
+    keys = ["y", "1", "\r", "1. fix it", "yes\r"]
+    each_case(case, "key", keys, tmp_path=tmp_path, monkeypatch=monkeypatch)

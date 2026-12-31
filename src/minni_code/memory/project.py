@@ -174,24 +174,6 @@ def load_local_memory(root: str, memory_file: str) -> str:
     return _read_in_root(root, local_memory_file(memory_file), MAX_MEMORY_FILE_CHARS)
 
 
-def load_host_memory(root: str) -> tuple[str, str] | None:
-    """(name, text) of the project's own agent notes, AGENTS.md else CLAUDE.md, for a root with
-    no MINNI.md. Read only: MinniCode never writes, splits or audits these files.
-    The file is found by
-    routes.host_file, through the tool jail, so a link is never followed and /memory apply
-    names the same file this loads."""
-    from minni_code.memory import routes
-    from minni_code.tools.fs import root_is_allowed
-
-    if not root_is_allowed(root):
-        return None
-    name = routes.host_file(root)
-    if name is None or not notes_trust.allows(root, name):
-        return None
-    text = _read_in_root(root, name, MAX_MEMORY_FILE_CHARS)
-    return (name, text) if text else None
-
-
 def ensure_local_excluded(root: str, memory_file: str) -> bool:
     """Add the local memory file, the local modules, their manifest and the archive to
     .git/info/exclude so a hand `git add -A` never sweeps them into a commit, without ever

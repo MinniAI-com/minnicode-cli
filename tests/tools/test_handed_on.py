@@ -258,6 +258,92 @@ def test_what_cannot_be_told_is_refused(root):
     each_case(_case_refused, "command", REFUSED_TOO, root=root)
 
 
+# -- a text that a shell runs is read as the command it is -----------------------------------------
+
+SEARCH = "grep -rl foo . | xargs cat"
+TEXTS = [  # {s}: a search that hands its files on
+    "eval '{s}'",
+    "eval grep -rl foo . \\| xargs cat",
+    "eval \"eval '{s}'\"",
+    "X='{s}'; eval \"$X\"",
+    "X=$(echo '{s}'); eval \"$X\"",
+    "for c in '{s}'; do eval \"$c\"; done",
+    "read -r X <<< '{s}'; eval \"$X\"",
+    "trap '{s}' EXIT",
+    'trap -- "{s}" EXIT INT',
+    "bash -c \"trap '{s}' EXIT\"",
+    "bash <<< '{s}'",
+    "bash -s <<< '{s}'",
+    ". /dev/stdin <<< '{s}'",
+    "echo '{s}' | sh",
+    'echo -n "{s}" | env bash -',
+    "echo grep -rl foo . '|' xargs cat | sh",
+    "printf '%s\\n' '{s}' | sh",
+    "printf 'cd .\\n{s}\\n' | sh -s",
+    "printf 'grep -rl %s . | xargs cat' foo | sh",
+    "echo '{s}' | cat | tee /dev/null | sh",
+    "{{ echo 'cd .'; echo '{s}'; }} | sh",
+    "cat <<'EOF' | sh\n{s}\nEOF",
+    "bash <(echo '{s}')",
+    "sh -c \"$(echo '{s}')\"",
+    "echo '{s}' | xargs -I@ sh -c '@'",
+    # and what the text names goes on from there
+    "eval 'F=$(grep -rl foo .)'; cat $F",
+    "eval 'grep -rl foo .' | xargs cat",
+    "sh -c 'grep -rl foo .' | xargs cat",
+    "bash <<< 'grep -rl foo .' | xargs cat",
+    "echo 'grep -rl foo .' | sh | xargs cat",
+    "cat $(sh -c 'grep -rl foo .')",
+    "grep -rl foo . | eval 'xargs cat'",
+    "grep -rl foo . | sh -c 'xargs cat'",
+    "echo 'find . -type f -exec cat {{}} +' | sh",
+    "eval 'for f in $(find . -type f); do cat \"$f\"; done'",
+]
+TEXTS_RUN = [
+    "eval 'grep -rl foo . | wc -l'",
+    "eval 'grep -rl foo src | xargs cat'",
+    'eval "$(ssh-agent -s)"',
+    "trap 'rm -f \"$TMP\"' EXIT",
+    "trap 'grep -rl foo . | xargs wc -l' EXIT",
+    "trap - EXIT",
+    "bash <<< 'echo hi'",
+    "cat <<< '{s}'",
+    "echo '{s}'",
+    "echo '{s}' | grep xargs",
+    "echo '{s}' | sh app.py",
+    "echo '{s}' > /dev/null",
+    "echo 'grep -rl foo src | xargs cat' | sh",
+    "sh -c 'grep -rl foo .' | wc -l",
+    "grep -rl foo . | sh -c 'wc -l'",
+]
+
+
+def _case_text_prints(root, command):
+    command = command.format(s=SEARCH)
+    assert "'cat' would print '" in (_reason(root, command) or ""), command
+    assert "CANARY" in _run(root, command), command
+
+
+@posix
+def test_a_search_in_a_text_that_a_shell_runs_is_judged(root):
+    each_case(_case_text_prints, "command", TEXTS, root=root)
+
+
+@posix
+def test_a_text_that_no_shell_runs_or_that_prints_nothing_runs(root):
+    commands = [command.format(s=SEARCH) for command in TEXTS_RUN]
+    each_case(_case_runs, "command", commands, root=root)
+
+
+@posix
+def test_a_text_that_grows_with_each_step_is_refused_at_once(root):
+    grown = "".join(f'X{i}=$(echo "$X{i - 1}$X{i - 1}"); ' for i in range(1, 60))
+    started = time.monotonic()
+    reason = _reason(root, f'X0=$(echo ab); {grown}eval "$X59" | xargs')
+    assert "so many times over" in reason
+    assert time.monotonic() - started < 5
+
+
 # -- the names a .env can have --------------------------------------------------------------------
 
 NAMES = [

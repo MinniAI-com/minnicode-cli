@@ -6,6 +6,29 @@ date. Newest first. Versions follow `MAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
+## 0.29.1 (2026-12-30)
+
+Repairs. Long project notes reach the model whole, two windows no longer lose each other's messages, and
+everyday commands on Windows run. Please update with `minnicode update`.
+
+- A long `AGENTS.md` or `CLAUDE.md` now reaches the model whole on most models. Before, everything after
+  12,000 characters was left out without a word, and the model could say that a rule was not there. If the file
+  is too long for your model, MinniCode loads it up to the end of a section and tells you once. The model then
+  knows where the rest is and can read it.
+- You can have the same conversation open in two windows without losing messages. The window that saves second
+  goes on as a conversation of its own and says so.
+- A command with one very long word in it, such as a small picture as text, no longer freezes the session. When
+  you press Esc before a command has started, it does not start.
+- A key you press before a question is on the screen no longer answers it.
+- On Windows, everyday commands that MinniCode refused now run. Examples are `go test ./...`,
+  `git show main:src/app.py`, `git clone git@github.com:org/repo.git`, `git push origin HEAD:feature/x`,
+  `docker run -v ./data:/data`, `curl localhost:8000/health` and `pytest tests/test_x.py::TestA::test_b`.
+- MinniCode asks the model what it did not check only when nothing was run after the last change. That saves one
+  request in most messages that change a file.
+- When MinniCode deletes an old conversation, the pictures in it are deleted too. What background programs had
+  printed before MinniCode was closed by force is deleted at the next start.
+- More commands that would show a private file, such as `.env`, are refused.
+
 ## 0.29.0 (2026-12-30)
 
 When a command prints a key, MinniCode now hides it from the model. The model learns that a key was there and

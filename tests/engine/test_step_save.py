@@ -39,6 +39,10 @@ def chat(tmp_path, monkeypatch):
         folder = root
 
         def start(self, script=(), during=None, resume=None):
+            for window in opened:  # one that was closed saves nothing any more
+                if window.step_saver is not None:
+                    window.step_saver()
+                    window.step_saver = None
             client = Scripted(script, during)
             monkeypatch.setattr(session_life, "make_client", lambda cfg, counter=None: client)
             cfg = config_module.Config(provider="nvidia", model="m", root=str(root))

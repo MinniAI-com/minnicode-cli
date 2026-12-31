@@ -963,6 +963,7 @@ def _execute_tool(
         if name == "save_memory" and _asked_words(auto):
             line = memorydir.line_from(_asked_words(auto))
             preview = f"later sessions see your own words: {line}\n{preview}"
+        interrupt.check()  # Esc while the call was looked at: no box for it
         approved = confirm_action(console, name, args, preview, auto)
         if not approved:
             ui.print_tool_call(console, name, args)
@@ -975,6 +976,7 @@ def _execute_tool(
         ui.print_tool_call(console, name, args)
         ui.print_tool_result(console, result, name=name, args=args)
         return result
+    interrupt.check()  # and what Esc came before never starts
     # Every call gets its header in the transcript, an approved one too: the approval
     # prompt is gone from the screen once answered. A call that only reads waits for its
     # result and is printed with it, as one line (ui.FOLDED_TOOLS).

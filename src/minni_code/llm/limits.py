@@ -186,3 +186,22 @@ class ModelLimits:
         threading.Thread(
             target=self.refresh, args=(fetch,), name="model-limits", daemon=True
         ).start()
+
+
+# NVIDIA's list says no size. Its chat models have this or more, and one that has less says so when
+# it refuses a request, which counts from then on.
+NOT_KNOWN = 128_000
+
+
+def taken_at_once(provider: Optional[str], model: Optional[str]) -> int:
+    """The tokens a model takes at once, for what is made to fit it before the first request
+    (memory/host_notes.py). A local model that has not said it yet counts as none: a small one drops
+    what does not fit without a word."""
+    from minni_code.core.config import user_home_dir
+
+    limits = ModelLimits(user_home_dir())
+    known = limits.window(provider, model)
+    if known is None and provider == "nvidia":  # OpenRouter's list has many of them
+        model = model or default_model(provider)
+        known = limits.window("openrouter", model) or limits.window("openrouter", f"{model}:free")
+    return known or (0 if provider == "local" else NOT_KNOWN)

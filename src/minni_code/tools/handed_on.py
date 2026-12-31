@@ -11,6 +11,8 @@ another way, so they are held to the same rule here:
 - a wildcard in the command (`-name '*.json'`) asks the same for each secrets file it fits, and one
   that a program gets in quotes (`git diff -- '*.json'`) hands it those files;
 - the names go on through pipes, $(...), <(...), variables, loops and xargs;
+- a text that a shell is given is read as the command it is: `sh -c`, eval, trap, `bash <<< '...'`,
+  `echo '...' | sh`, and what it names goes on from there;
 - a program that only counts, lists, moves or checks files (`wc -l`, `ls`, `grep -l`) may have
   them. Any other may print them, and the command is refused.
 
@@ -49,7 +51,12 @@ _EVERY_FOLDER = 20_000
 _MAX_FILES = 200  # .env files looked at below one folder
 _DEEP = 8  # a command in a command in a command
 _MAX_PLACES = 1000  # that one wildcard names
+_MAX_SCRIPT = 100_000  # characters of a text that a shell is given
 _GIT_SECONDS = 5
+
+
+class TooLong(Exception):
+    """A text that a shell is given grows with each step: `X1="$X0$X0"; X2="$X1$X1"; ...`."""
 
 
 # `secrets.*` is a secrets file, but in a project's code it is a module: grep --include='*.py' runs
@@ -175,6 +182,7 @@ class _File:
     paths: tuple = ()  # how it may be written on the line that names it; () is not known
     folder: bool = False  # what is handed on is a folder above it
     contents: bool = False  # an archive that holds it, not its name
+    script: str = ""  # no file: a text that an echo or a here-document gives, for a shell to run
 
     @property
     def name(self) -> str:
@@ -214,6 +222,9 @@ _GIT_NO_TEXT = frozenset(
     "update-index".split()
 )
 _SEARCHES = left_out.GREPS | {"find", "gfind", "rg", "ls-files"}
+_RUNS_TEXT = frozenset("eval trap watch source .".split())
+_ITS_INPUT = ("-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0", "<()")  # shell_text's `<(...)`
+_FILTERS = frozenset("sed gsed awk gawk grep egrep fgrep perl".split())
 _EDITORS = {"sed": r"-[nErsuz]*i|--in-place", "perl": r"-[pnlaw0]*i", "ruby": r"-[pnlaw]*i"}
 _SAME_LINES = frozenset("sort gsort head tail uniq tac tee cat shuf tr".split())
 _TAR = frozenset({"tar", "bsdtar", "gtar"})
@@ -504,7 +515,9 @@ class _Reader:
                 if isinstance(feed, str):
                     incoming += self._walk(feed, cwd, dict(held), [])
                 else:
-                    incoming += self._word(feed, cwd, held).files
+                    word = self._word(feed, cwd, held)
+                    incoming += word.files + [_said(text) for text in _texts(word)]
+            incoming += [_said(text) for text in command.here]
             words = [self._word(w, cwd, held) for w in command.words]
             names = last if before == ")" else []
             while words and words[0].text in OPENS | CLOSES | BETWEEN:
@@ -517,7 +530,9 @@ class _Reader:
                     _cwd, out, given = groups.pop()
                 if key in ("for", "select") and len(words) > 1:
                     listed = words[3:] if len(words) > 2 else []
-                    held[words[1].text] = _files(listed) if listed else held.get("@", [])
+                    said = [_said(w.text) for w in listed if w.sure and " " in w.text]
+                    listed_files = [*_files(listed), *dict.fromkeys(said)]
+                    held[words[1].text] = listed_files if listed else held.get("@", [])
                     words = []
                 words = words[1:]
             listed_in, array = array, ""
@@ -562,7 +577,7 @@ class _Reader:
         self.values.pop(m.group(1), None)
         if word.files:
             held[m.group(1)] = word.files
-        elif word.sure and word.text != m.group():
+        elif word.sure and word.text != m.group() and len(word.text) < _MAX_SCRIPT:
             self.values[m.group(1)] = word.text[m.end() :]
         return m.group(1)
 
@@ -570,8 +585,9 @@ class _Reader:
 
     def _command(self, command: Command, words: list[Word], incoming, cwd, held) -> list[_File]:
         streams = [f for f in incoming if f.contents]
-        incoming = [f for f in incoming if not f.contents]
-        opened = _files([self._word(w, cwd, held) for w in command.opened])
+        scripts = [f for f in incoming if f.script]
+        incoming = [f for f in incoming if not (f.contents or f.script)]
+        opened = _names([self._word(w, cwd, held) for w in command.opened])
         if opened:
             self._opens(words or [Word("read", True, False, [])], opened, cwd, held)
         if not words:
@@ -585,7 +601,7 @@ class _Reader:
         if program in _READS_NAMES:
             options, rest = _after_options(args, "adnptuNi" if program == "read" else "dnOsuCc")
             names = [n for n in (options.get("a"), *(w.text for w in rest)) if n]
-            held.update(dict.fromkeys(names or ["REPLY"], incoming))
+            held.update(dict.fromkeys(names or ["REPLY"], incoming + scripts))
             return []
         if program == "set":
             held.update(dict.fromkeys("123456789@*", _files(args)))
@@ -595,22 +611,55 @@ class _Reader:
                 if _ASSIGNED.match(word.text):
                     self._set(word, held)
             return []
-        if program in SHELLS and command.here:
-            for text in command.here:
-                self._walk(text, cwd, dict(held), [])
+        if program in SHELLS | _RUNS_TEXT:
+            ran = self._runs_text(program, args, incoming, scripts, cwd, held)
+        elif program in _SAME_LINES | _FILTERS:
+            ran = scripts  # `cat <<EOF | sh`
+        else:
+            ran = _spoken(program, args)
         if program in ("find", "gfind"):
             return self._find(program, args, cwd, held)
         if program in ("xargs", "gxargs", "parallel"):
             self._xargs(program, args, incoming, cwd, held)
+            options, inner = _after_options(args, "nPILsdEaJRS", _XARGS_LONG)
+            mark = options.get("I") or options.get("J") or options.get("replace")
+            for text in [f.script for f in scripts if mark]:  # `echo '...' | xargs -I{} sh -c {}`
+                filled = [replace(w, text=w.text.replace(mark, text)) for w in inner]
+                incoming = incoming + self._command(Command(), bare_words(filled), [], cwd, held)
             return incoming
         if program in SHELLS and incoming and all(a.text.startswith("-") for a in args):
             self._say(program, incoming)  # `... | sed 's/^/cat /' | sh`: the names are its commands
-        handed = _files(args)
+        handed = _names(args)
         taken = self._taken_in(program, args, cwd)
-        if handed or taken or program in SHELLS:
+        if handed or taken:
             self._opens(words, handed + taken, cwd, held)
         kept = _lines_left(program, [a.text for a in args], incoming)
-        return streams + self._listed(program, args, cwd) + handed + kept
+        return streams + self._listed(program, args, cwd) + handed + kept + ran
+
+    def _runs_text(self, program, args: list[Word], incoming, scripts, cwd, held) -> list[_File]:
+        """What the commands in a text that a shell runs name on their output. `incoming`: the
+        names on its input, which those commands get. `scripts`: the texts on its input."""
+        if program in _RUNS_TEXT and program not in ("source", "."):
+            if program != "eval":
+                args = _after_options(args, "n")[1][: 1 if program == "trap" else None]
+            texts = _joined(args)
+            given = held if program == "eval" else dict(held)  # eval sets this shell's variables
+        else:
+            at = next((i for i, a in enumerate(args) if re.fullmatch(r"-\w*c", a.text)), None)
+            named = dict.fromkeys((*"0123456789@*", "={}", "=" + _HERE), _names(args))
+            given = {**held, **named} if named["0"] else dict(held)
+            if at is not None and program in SHELLS:
+                texts = [t for a in args[at + 1 : at + 2] for t in _texts(a)]
+            else:
+                options, plain = _after_options(args, "oO")
+                texts = [f.script for a in args for f in a.files if f.script]  # bash <(echo ...)
+                if "s" in options or not plain or plain[0].text in _ITS_INPUT:
+                    texts += [f.script for f in scripts]
+                incoming = []
+        out: list[_File] = []
+        for text in texts:
+            out += self._walk(text, cwd, given, incoming)
+        return out
 
     def _find(self, program: str, args: list[Word], cwd: str, held: dict) -> list[_File]:
         start, extended = 0, False
@@ -720,6 +769,48 @@ class _Reader:
 _XARGS_LONG = frozenset(
     "max-args max-procs max-lines max-chars delimiter arg-file eof replace".split()
 )
+
+
+def _said(text: str) -> _File:
+    return _File("", "", script=text)
+
+
+def _texts(word: Word) -> list[str]:
+    """What a word stands for, with the text of an `$(echo ...)` in its place."""
+    scripts = [f.script for f in word.files if f.script]
+    holes = word.text.count(_HERE)
+    if len(scripts) > _MAX_FILES or any(len(text) * holes > _MAX_SCRIPT for text in scripts):
+        raise TooLong
+    return [word.text.replace(_HERE, text) for text in scripts] or [word.text]
+
+
+def _joined(words: list[Word]) -> list[str]:
+    """The words as one text, as eval and echo put them together."""
+    texts = [_texts(w) for w in words]
+    longest = max(map(len, texts), default=0)
+    return [" ".join(t[min(n, len(t) - 1)] for t in texts) for n in range(longest)]
+
+
+def _spoken(program: str, args: list[Word]) -> list[_File]:
+    """The text an echo or a printf prints, which the shell behind its pipe runs."""
+    if program == "echo":
+        while args and re.fullmatch(r"-[neE]+", args[0].text):
+            args = args[1:]
+        texts = _joined(args)
+    elif program == "printf" and args:
+        shape, given = args[0].text, [t for a in args[1:] for t in _texts(a)]
+        texts = [""]
+        for _ in range(max(1, min(len(given), _MAX_FILES))):
+            texts[0] += re.sub(r"%[-\d.]*[sbq]", lambda _m: given.pop(0) if given else "", shape)
+            if not given:
+                break
+    else:
+        return []
+    return [_said(text.replace("\\n", "\n")) for text in texts if text]
+
+
+def _names(words: list[Word]) -> list[_File]:
+    return [f for f in _files(words) if not f.script]
 
 
 def _last(path: str) -> str:

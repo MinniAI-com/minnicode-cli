@@ -69,7 +69,12 @@ _REF = re.compile(r"^[\w.][\w./-]*$")
 _NUMBER = re.compile(r"^-\d+$")
 _PYTHON = re.compile(r"^(?:python|pypy|py)[\d.]*$")
 _SCRIPT = re.compile(r"^[A-Za-z0-9][\w.:-]*$")
-_BRACES = re.compile(r"\{[^}]*(?:,|\.\.)[^}]*\}")
+
+
+def _has_braces(word: str) -> bool:
+    """{a,b} or {1..9} stands in the word. In one pass, however long the word is."""
+    insides = (piece.partition("{")[2] for piece in word.split("}")[:-1])
+    return any("," in inside or ".." in inside for inside in insides)
 
 
 def _name(word: str) -> str:
@@ -109,7 +114,7 @@ def _option_ok(word: str, options: set) -> bool:
 
 def _as_typed(word: str, cwd: str) -> bool:
     """False when the shell may turn this word into another one that is an option."""
-    if "$" in word[:-1] or "^" in word[:1] or _BRACES.search(word) or word.startswith("@"):
+    if "$" in word[:-1] or "^" in word[:1] or _has_braces(word) or word.startswith("@"):
         return False
     if word[:1] in ("*", "?", "["):
         try:

@@ -40,6 +40,16 @@ ENTRIES = (
     },
     {
         "section": "1. Splitting MINNI.md (`/memory apply`)",
+        "heading": '"AGENTS.md is too long for this model to load completely. MinniCode has lines 1 to 298 of 476 and can read the rest when needed."',
+        "patterns": (
+            "AGENTS\\.md\\s+is\\s+too\\s+long\\s+for\\s+this\\s+model\\s+to\\s+load\\s+completely\\.\\s+MinniCode\\s+has\\s+lines\\s+1\\s+to\\s+298\\s+of\\s+476\\s+and\\s+can\\s+read\\s+the\\s+rest\\s+when\\s+needed\\.",
+        ),
+        "cause": "`AGENTS.md` (or `CLAUDE.md`) takes more than a tenth of what this model can take at once, and it rides along with every request. MinniCode loads it up to the end of a section, and the model knows which sections are missing and on which lines they are. Said once for the same file and model; `/status` shows it at any time.",
+        "fix": "none needed. For the whole file, pick a model with a larger context (`/models`), or make the file shorter. When the provider does not say how large a model's context is, MinniCode counts with 128,000 tokens until it does.",
+        "id": "agents-md-is-too-long-for-this-2ef86b",
+    },
+    {
+        "section": "1. Splitting MINNI.md (`/memory apply`)",
         "heading": '"MINNI.md: nothing to move; every section is stable core"',
         "patterns": (
             "MINNI\\.md:\\s+nothing\\s+to\\s+move;\\s+every\\s+section\\s+is\\s+stable\\s+core",
@@ -2098,6 +2108,16 @@ ENTRIES = (
         "cause": "",
         "fix": "run `minnicode update` again. If MinniCode no longer starts, run the install line: `irm https://minniai.com/install | iex`. Settings and memory are untouched.",
         "id": "the-update-to-x-did-not-finish-uv-exit-n",
+    },
+    {
+        "section": "10. Network, crashes and updates (after 0.8.0)",
+        "heading": '"This conversation is also open in another window. This window goes on as its own copy. Both are saved, see /sessions."',
+        "patterns": (
+            "This\\s+conversation\\s+is\\s+also\\s+open\\s+in\\s+another\\s+window\\.\\s+This\\s+window\\s+goes\\s+on\\s+as\\s+its\\s+own\\s+copy\\.\\s+Both\\s+are\\s+saved,\\s+see\\s+/sessions\\.",
+        ),
+        "cause": "the same saved conversation was open in two windows (`minnicode --continue` in both), and the other window saved it after this one had read it.",
+        "fix": "none needed. The other window kept the conversation's name. This one has all that was said before and what you type here, under a new name. `/sessions` lists both, and `minnicode --resume <id>` opens the one you want.",
+        "id": "this-conversation-is-also-open-95b7ee",
     },
     {
         "section": "11. Claude (your own Anthropic key)",

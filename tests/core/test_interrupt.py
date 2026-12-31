@@ -127,6 +127,28 @@ def test_esc_kills_a_running_shell_command(tmp_path):
     assert "started" in out
 
 
+def _esc_while_checked(monkeypatch):
+    """Esc lands while the guard still reads the command."""
+    real = shell.check_command
+
+    def slow(root, command):
+        real(root, command)
+        interrupt.WATCHER.fired.set()
+
+    monkeypatch.setattr(shell, "check_command", slow)
+    interrupt.WATCHER.start(read_key=_keys())
+
+
+def test_a_command_never_starts_after_esc(tmp_path, monkeypatch):
+    _esc_while_checked(monkeypatch)
+    out = shell.run_shell(str(tmp_path), "echo hello > ran.txt")
+    assert out.startswith(shell.INTERRUPTED_NOTE)
+    interrupt.WATCHER.fired.clear()
+    out = shell.run_shell(str(tmp_path), "echo hello > ran.txt", background=True)
+    assert out.startswith(shell.INTERRUPTED_NOTE)
+    assert not (tmp_path / "ran.txt").exists() and not shell.background_processes()
+
+
 # --- the turn ---
 
 
@@ -217,6 +239,33 @@ def test_esc_between_tool_calls_answers_every_call(tmp_path, monkeypatch):
         "content": agent_mod.INTERRUPTED_NOTE,
         "tool_calls": None,
     }
+
+
+def test_esc_while_a_change_is_looked_at_asks_nothing_and_changes_nothing(tmp_path, monkeypatch):
+    _watch_with_fake_keys(monkeypatch)
+    asked = []
+
+    def preview(root, **args):
+        interrupt.WATCHER.fired.set()
+        return "+ x"
+
+    class Client:
+        def turn_stream(self, messages, **kwargs):
+            call = _call("c1", "new.txt")
+            call["function"] = {
+                "name": "write_file",
+                "arguments": json.dumps({"path": "new.txt", "content": "x"}),
+            }
+            msg = {"role": "assistant", "content": None, "tool_calls": [call]}
+            yield ("done", {"message": msg, "finish_reason": "tool_calls", "usage": None})
+
+    monkeypatch.setitem(agent_mod.PREVIEWS, "write_file", preview)
+    monkeypatch.setattr(agent_mod, "confirm_action", lambda *a, **k: asked.append(a) or True)
+    messages = [{"role": "system", "content": "s"}]
+    console = Console(file=io.StringIO(), force_terminal=False)
+    ok = agent_mod.run_turn(console, _cfg(tmp_path), Client(), AutoApprove(), messages, {}, "go")
+    assert ok is False and asked == [] and not (tmp_path / "new.txt").exists()
+    assert "Interrupted by the user" in messages[-2]["content"]
 
 
 # --- Alt+V while a turn runs ---

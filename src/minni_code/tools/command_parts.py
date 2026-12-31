@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections import Counter
 from typing import Optional
 
 from minni_code.tools import copies, handed_on, left_out
@@ -51,6 +52,8 @@ class Reader:
         self.lost = False  # a command in a command in a command, too deep to follow
         self.function = False  # one is defined: what its commands print can go anywhere
         self.values: dict[str, str] = {}
+        self.taken_apart: object = None  # the names that ${NAME...} takes apart, True for all
+        self.named: Counter = Counter()  # how often a name stands without its $
         self.go(command, (cwd,), 0, False)
 
     def takes(self, words: list, cwds: tuple, loop: bool) -> None:
@@ -63,9 +66,14 @@ class Reader:
         taken apart."""
         if name == "PWD" and len(cwds) == 1:
             return cwds[0] or UNKNOWN
-        if re.search(rf"\$\{{[#!]?{re.escape(name)}[^}}\w]|\$\{{[#!]", self.command):
+        if self.taken_apart is None:  # once: a word can hold thousands of names
+            text = self.command
+            apart = re.findall(r"\$\{(\w+|[@*])(?=[^}\w])", text)
+            self.taken_apart = True if re.search(r"\$\{[#!]", text) else set(apart)
+            self.named = Counter(re.findall(r"(?<![\w${])\w+", text))
+        if self.taken_apart is True or name in self.taken_apart:
             return UNKNOWN
-        set_here = len(re.findall(rf"(?<![\w${{]){re.escape(name)}\b", self.command))
+        set_here = self.named[name]
         if set_here:
             return self.values.get(name, UNKNOWN) if set_here == 1 else UNKNOWN
         return UNKNOWN if name in ("_", "OLDPWD") else os.environ.get(name, UNKNOWN)

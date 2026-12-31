@@ -167,6 +167,8 @@ class SessionState:
     session_usage: dict
     history: FileHistory = field(default_factory=FileHistory)
     session_id: str = ""
+    # Its file as this window last read or wrote it (engine/sessions.py).
+    saved_as: sessions.Known = field(default_factory=sessions.Known)
     last_plan: Optional[str] = None
     stats: dict = field(default_factory=dict)
     save_sessions: bool = True
@@ -1984,11 +1986,12 @@ def _status(state: SessionState) -> None:
     )
     if memory_state == "absent":
         # The repo's own notes, loaded in MINNI.md's place (e.g. a loaded CLAUDE.md).
-        from minni_code.memory.project import load_host_memory
+        from minni_code.memory import host_notes
 
-        host = load_host_memory(config_module.host_root(cfg))
+        host = host_notes.load(config_module.host_root(cfg), cfg)
         if host:
-            console.print(f"agent notes: {clean(host[0])} (the project's own, loaded, read only)")
+            how = f"read only, {host.part} loaded" if host.part else "loaded, read only"
+            console.print(f"agent notes: {clean(host.name)} (the project's own, {how})")
     # The doctor's findings.
     try:
         findings = memory_compile.doctor(
@@ -3414,7 +3417,7 @@ def offer_instruction(state: SessionState, text: str, reader=None) -> None:
 def settle_notes(state: SessionState, reader=None) -> None:
     """Before a message: the gate on the repo's own notes and skills (notes_trust.py, every
     mode), and the question asked where there is someone to ask."""
-    from minni_code.memory import load_system_prompt, notes_trust
+    from minni_code.memory import host_notes, load_system_prompt, notes_trust
 
     reload = notes_trust.sync(state.cfg)
     if reload:
@@ -3440,6 +3443,8 @@ def settle_notes(state: SessionState, reader=None) -> None:
             reload = True
     if reload:
         state.messages[0] = {"role": "system", "content": load_system_prompt(state.cfg)}
+    if reader is not None and (line := host_notes.line_for_person(state.cfg)):
+        state.console.print(f"[yellow]{clean(line)}[/yellow]")
 
 
 def start_github(state: SessionState) -> None:
