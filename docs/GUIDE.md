@@ -474,8 +474,8 @@ terminal or a crash loses no more than the command that ran;
 `minni --continue` picks up where you left off, always with the current system prompt.
 
 **Approvals.** Each risky step is shown in a box (the file and its numbered diff, or the command) with an arrow-key menu under it: Yes; Yes and don't ask again (all edits this session, or this command in this folder); No, try something else; or No and stop to tell MinniCode what to do instead (Esc). Numbers and the typed answers below work too. File edits start on Yes and are undoable with
-`/undo`. A change to the project's notes after a web page starts on No. Anything that runs code, destroys data or leaves the machine -- `run_shell`, `delete_file`,
-`git_push`, `pr_create`, `fetch_url` -- starts on No (in a script, the typed prompt reads `[y/N]`): a bare Enter
+`/undo`. A change to the project's notes after a web page starts on No. Anything that runs code, destroys data or leaves the machine (`run_shell`, `delete_file`,
+`git_push`, `pr_create`, `fetch_url`) starts on No (in a script, the typed prompt reads `[y/N]`): a bare Enter
 declines, so a keystroke meant for the previous prompt cannot approve a command. A shell command's
 prompt also offers `s`, always allow: MinniCode shows the rule it would save (`pytest` for
 `pytest -q tests/`, `git status` for `git status -s`; the exact command for every program
@@ -1405,7 +1405,7 @@ reply or tool result can retitle your window, write your clipboard (OSC 52) or c
 **`run_shell` has a command gate, plus the approval prompt.** The fs/git tools above are
 validated in code: they refuse system and program folders, MinniCode's own folders and
 credential folders, and the git tools push nowhere but the current repo's own `origin` (the
-folder MinniCode was launched from, see "2. Start it in your project"), no matter what the
+folder MinniCode was launched from, see "Start a project" in the README), no matter what the
 model asks for. A shell command resolves its own paths, so `tools/shell.py::check_command`
 inspects the command text before it runs and refuses: a path in a system or program folder
 (`C:\Windows`, Program Files, `/etc`), MinniCode's own folder or install folder, a credential
@@ -1518,7 +1518,7 @@ one-line stub, keeping the last rounds whole. Only when the trimmed history is s
 that point are older turns collapsed into one durable-facts summary via an extra model call, and
 a summary that takes more than 20 seconds gives way to the trim. `KEEP_RECENT_MESSAGES` (10) is a
 *search window*, not a literal keep count.
-compaction scans backward that far and cuts at the first safe `"user"`-role boundary it finds, so
+Compaction scans backward that far and cuts at the first safe `"user"`-role boundary it finds, so
 what's actually kept verbatim is often fewer than 10 messages (whatever's left after the most
 recent user turn). The summarization call itself sends the older messages flattened to plain text,
 not their raw `tool_calls`/`tool`-role structure, some providers (Anthropic) reject
