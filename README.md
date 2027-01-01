@@ -8,7 +8,7 @@
 
 <p align="center">The open source, low-cost, open-model coding agent for your terminal.</p>
 
-<p align="center">Made by <a href="https://minniai.com">Minni AI</a>. In beta.</p>
+<p align="center">Made by <a href="https://minniai.com">Minni AI</a>.</p>
 
 <p align="center">
   <a href="CHANGELOG.md"><img alt="Version" src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2FMinniAI-com%2Fminnicode-cli%2Fmain%2Fpyproject.toml&query=%24.project.version&style=flat-square&label=version&color=8c7dff"></a>
@@ -107,8 +107,8 @@ To change a key later (say, a new API key): `/models`, then **NVIDIA**, **OpenRo
 | Option | Cost | Good to know |
 |---|---|---|
 | **NVIDIA key** | free, about 40 requests a minute | the key starts with `nvapi-` |
-| **OpenRouter key** | free, 50 requests a day | the key starts with `sk-or-`; one task takes about 5 to 10 requests |
-| **Anthropic key** | paid per use, billed by Anthropic | runs Claude; the key starts with `sk-ant-` ([details](docs/GUIDE.md#use-claude-on-your-own-anthropic-key)) |
+| **OpenRouter key** | free, 50 requests a day | the key starts with `sk-or-`. One task takes about 5 to 10 requests |
+| **Anthropic key** | paid per use, billed by Anthropic | runs Claude. The key starts with `sk-ant-` ([details](docs/GUIDE.md#use-claude-on-your-own-anthropic-key)) |
 | **A model on your computer** | free, works offline | needs Ollama, LM Studio or similar ([details](docs/LOCAL_MODELS.md)) |
 | **MinniCode Pro** | our paid plan | no key of your own, signed in ([minniai.com](https://minniai.com/pricing)) |
 
@@ -117,7 +117,7 @@ To get a free key (MinniCode opens the page for you): open
 or create a free account, create a key and paste it into MinniCode.
 
 With both keys, NVIDIA goes first and OpenRouter takes over when NVIDIA is busy. The first option
-you set up is what sessions start on; the screen's **Start on** row changes it.
+you set up is what sessions start on. The screen's **Start on** row changes it.
 
 ## Ask for something
 
